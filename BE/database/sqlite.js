@@ -132,16 +132,42 @@ export function initDatabase() {
       thoi_gian_tao DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- 10. Bảng ánh xạ Device Push Token <-> Tài khoản đang đăng nhập (1 token thuộc 1 user tại 1 thời điểm)
+    CREATE TABLE IF NOT EXISTS thiet_bi_thong_bao (
+      token TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      platform TEXT DEFAULT 'android',
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_su_co_trang_thai ON su_co(trang_thai);
     CREATE INDEX IF NOT EXISTS idx_ghi_chu_su_co ON ghi_chu_su_co(su_co_id);
     CREATE INDEX IF NOT EXISTS idx_nhat_ky_thoi_gian ON nhat_ky_he_thong(thoi_gian);
     CREATE INDEX IF NOT EXISTS idx_tin_nhan_thoi_gian ON tin_nhan_noi_bo(thoi_gian);
     CREATE INDEX IF NOT EXISTS idx_log_du_phong_sync ON log_du_phong(da_dong_bo, thoi_gian_tao);
+    CREATE INDEX IF NOT EXISTS idx_push_username ON thiet_bi_thong_bao(LOWER(username));
   `;
 
   db.exec(schema);
+  ensureSchemaMigrations();
   seedInitialData();
   migrateOldIncidentsFile();
+}
+
+/**
+ * Bổ sung cột mới an toàn cho DB đã khởi tạo từ phiên bản trước
+ */
+function ensureSchemaMigrations() {
+  const chatCols = db.prepare('PRAGMA table_info(tin_nhan_noi_bo)').all().map(c => c.name);
+  if (!chatCols.includes('nguoi_nhan')) {
+    db.exec("ALTER TABLE tin_nhan_noi_bo ADD COLUMN nguoi_nhan TEXT DEFAULT 'ALL'");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_chat_pair ON tin_nhan_noi_bo(nguoi_gui, nguoi_nhan, thoi_gian)');
+
+  const incidentCols = db.prepare('PRAGMA table_info(su_co)').all().map(c => c.name);
+  if (!incidentCols.includes('nguoi_phu_trach')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN nguoi_phu_trach TEXT');
+  }
 }
 
 /**
@@ -315,14 +341,17 @@ export function ghiLichSuCron(tenTacVu, trangThai, thoiLuongMs = 0, ketQua = '')
 }
 
 /**
- * Lưu tin nhắn nội bộ SRE (Admin / Viewer)
+ * Lưu tin nhắn nội bộ SRE (Kênh chung ALL hoặc chat 1-1 giữa Admin / Viewer)
  */
-export function luuTinNhanNoiBo({ id, nguoiGui, vaiTro, tenHienThi, noiDung, dinhKemLog }) {
+export function luuTinNhanNoiBo({ id, nguoiGui, vaiTro, tenHienThi, noiDung, dinhKemLog, nguoiNhan = 'ALL' }) {
   try {
     const msgId = id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const cleanRecipient = nguoiNhan && String(nguoiNhan).trim().toUpperCase() !== 'ALL'
+      ? String(nguoiNhan).trim()
+      : 'ALL';
     const stmt = db.prepare(`
-      INSERT INTO tin_nhan_noi_bo (id, nguoi_gui, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO tin_nhan_noi_bo (id, nguoi_gui, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, nguoi_nhan)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       msgId,
@@ -330,11 +359,13 @@ export function luuTinNhanNoiBo({ id, nguoiGui, vaiTro, tenHienThi, noiDung, din
       vaiTro || 'viewer',
       tenHienThi || 'Người dùng',
       noiDung,
-      dinhKemLog ? (typeof dinhKemLog === 'string' ? dinhKemLog : JSON.stringify(dinhKemLog)) : null
+      dinhKemLog ? (typeof dinhKemLog === 'string' ? dinhKemLog : JSON.stringify(dinhKemLog)) : null,
+      cleanRecipient
     );
     return {
       id: msgId,
       nguoi_gui: nguoiGui,
+      nguoi_nhan: cleanRecipient,
       vai_tro: vaiTro,
       ten_hien_thi: tenHienThi,
       noi_dung: noiDung,
@@ -348,18 +379,37 @@ export function luuTinNhanNoiBo({ id, nguoiGui, vaiTro, tenHienThi, noiDung, din
 }
 
 /**
- * Lấy danh sách tin nhắn nội bộ gần nhất (lấy N tin mới nhất, sắp xếp tăng dần để render chat)
+ * Lấy danh sách tin nhắn nội bộ theo kênh chung ('ALL') hoặc hội thoại 1-1 với `peer`
  */
-export function layDanhSachTinNhanNoiBo(limit = 50) {
+export function layDanhSachTinNhanNoiBo(limit = 50, currentUsername = '', peer = 'ALL') {
   try {
-    const rows = db.prepare(`
-      SELECT id, nguoi_gui, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, thoi_gian FROM (
-        SELECT rowid AS _rid, id, nguoi_gui, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, thoi_gian
-        FROM tin_nhan_noi_bo
-        ORDER BY thoi_gian DESC, rowid DESC
-        LIMIT ?
-      ) ORDER BY thoi_gian ASC, _rid ASC
-    `).all(limit);
+    const cleanPeer = (peer || 'ALL').toString().trim();
+    const isChannelAll = !cleanPeer || cleanPeer.toUpperCase() === 'ALL';
+
+    let rows;
+    if (isChannelAll) {
+      rows = db.prepare(`
+        SELECT id, nguoi_gui, nguoi_nhan, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, thoi_gian FROM (
+          SELECT rowid AS _rid, id, nguoi_gui, COALESCE(nguoi_nhan, 'ALL') AS nguoi_nhan, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, thoi_gian
+          FROM tin_nhan_noi_bo
+          WHERE COALESCE(nguoi_nhan, 'ALL') = 'ALL'
+          ORDER BY thoi_gian DESC, rowid DESC
+          LIMIT ?
+        ) ORDER BY thoi_gian ASC, _rid ASC
+      `).all(limit);
+    } else {
+      if (!currentUsername) return [];
+      rows = db.prepare(`
+        SELECT id, nguoi_gui, nguoi_nhan, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, thoi_gian FROM (
+          SELECT rowid AS _rid, id, nguoi_gui, COALESCE(nguoi_nhan, 'ALL') AS nguoi_nhan, vai_tro, ten_hien_thi, noi_dung, dinh_kem_log, thoi_gian
+          FROM tin_nhan_noi_bo
+          WHERE (LOWER(nguoi_gui) = LOWER(?) AND LOWER(nguoi_nhan) = LOWER(?))
+             OR (LOWER(nguoi_gui) = LOWER(?) AND LOWER(nguoi_nhan) = LOWER(?))
+          ORDER BY thoi_gian DESC, rowid DESC
+          LIMIT ?
+        ) ORDER BY thoi_gian ASC, _rid ASC
+      `).all(currentUsername, cleanPeer, cleanPeer, currentUsername, limit);
+    }
 
     return rows.map(r => ({
       ...r,
@@ -419,6 +469,52 @@ export function danhDauLogDuPhongDaDongBo(ids = []) {
     console.error('[SQLite] Lỗi đánh dấu log dự phòng:', err.message);
     return 0;
   }
+}
+
+/**
+ * Gán (hoặc ghi đè) device push token cho đúng tài khoản đang đăng nhập
+ */
+export function upsertPushToken({ token, username, platform = 'android' }) {
+  const cleanToken = (token || '').toString().trim();
+  const cleanUser = (username || '').toString().trim();
+  if (!cleanToken || !cleanUser) return false;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO thiet_bi_thong_bao (token, username, platform, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(token) DO UPDATE SET
+      username = excluded.username,
+      platform = excluded.platform,
+      updated_at = excluded.updated_at
+  `).run(cleanToken, cleanUser, String(platform || 'android'), now);
+  return true;
+}
+
+/**
+ * Gỡ bỏ device push token (khi đăng xuất hoặc token hết hạn)
+ */
+export function removePushToken(token) {
+  const cleanToken = (token || '').toString().trim();
+  if (!cleanToken) return 0;
+  const info = db.prepare('DELETE FROM thiet_bi_thong_bao WHERE token = ?').run(cleanToken);
+  return info.changes || 0;
+}
+
+/**
+ * Lấy danh sách token của 1 user hoặc toàn bộ user ngoại trừ người gửi
+ */
+export function getPushTokens({ targetUsername = null, excludeUsername = null } = {}) {
+  if (targetUsername) {
+    return db.prepare(
+      'SELECT token, username, platform FROM thiet_bi_thong_bao WHERE LOWER(username) = LOWER(?)'
+    ).all(String(targetUsername).trim());
+  }
+  if (excludeUsername) {
+    return db.prepare(
+      'SELECT token, username, platform FROM thiet_bi_thong_bao WHERE LOWER(username) != LOWER(?)'
+    ).all(String(excludeUsername).trim());
+  }
+  return db.prepare('SELECT token, username, platform FROM thiet_bi_thong_bao').all();
 }
 
 // Tự động khởi tạo ngay khi import module

@@ -13,10 +13,10 @@ process.env.ENABLE_DEMO_STREAMER = 'false';
 const { httpServer, io } = await import('../search-api/index.js');
 const { app: collectorApp, validateLogPayload } = await import('../collector/index.js');
 const { redisConnection, redisPub, redisSub, rawLogsQueue } = await import('../queue/config.js');
-const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong } = await import('../database/sqlite.js');
+const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, getPushTokens } = await import('../database/sqlite.js');
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
-const { stopCronJobs } = await import('../search-api/cronService.js');
-const { alertConfig, loadConfigFromSqlite } = await import('../search-api/alertService.js');
+const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
+const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml } = await import('../search-api/alertService.js');
 
 let apiBaseUrl;
 let collectorServer;
@@ -284,6 +284,167 @@ test('Alert Config: Kế thừa SMTP / Receiver Email từ env khi SQLite rỗng
     if (prevPass === undefined) delete process.env.SMTP_PASSWORD; else process.env.SMTP_PASSWORD = prevPass;
     if (prevAdmin === undefined) delete process.env.ADMIN_EMAIL; else process.env.ADMIN_EMAIL = prevAdmin;
   }
+});
+
+test('User Management CRUD & RBAC, Incident Assignee, SRE 1-1 DM & Minimalist Email HTML', async () => {
+  // 1. RBAC chặn ẩn danh (401) và Viewer (403) trên quản lý tài khoản & giao việc
+  const unauthUsers = await reqJson(`${apiBaseUrl}/users`);
+  assert.equal(unauthUsers.status, 401);
+  const viewerUsers = await reqJson(`${apiBaseUrl}/users`, {
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(viewerUsers.status, 403);
+  const viewerAssign = await reqJson(`${apiBaseUrl}/anomalies/inc_assign_1/assignee`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ assignee: 'viewer' })
+  });
+  assert.equal(viewerAssign.status, 403);
+
+  // 2. Admin tạo tài khoản viewer2, đăng nhập bằng viewer2, sau đó cập nhật
+  const created = await reqJson(`${apiBaseUrl}/users`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      username: 'viewer2',
+      displayName: 'Giám Sát Viên 2',
+      password: 'password2',
+      role: 'viewer'
+    })
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.user.username, 'viewer2');
+
+  const v2Login = await reqJson(`${apiBaseUrl}/auth/login`, {
+    method: 'POST',
+    body: JSON.stringify({ username: 'viewer2', password: 'password2' })
+  });
+  assert.equal(v2Login.status, 200);
+  const viewer2Token = v2Login.body.token;
+
+  const updated = await reqJson(`${apiBaseUrl}/users/${created.body.user.id}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ displayName: 'Viewer 2 Updated', role: 'viewer' })
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.user.displayName, 'Viewer 2 Updated');
+
+  // 3. Giao việc sự cố cho viewer2
+  const assignRes = await reqJson(`${apiBaseUrl}/anomalies/inc_assign_1/assignee`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ assignee: 'viewer2' })
+  });
+  assert.equal(assignRes.status, 200);
+  assert.equal(assignRes.body.incident.assignedTo, 'viewer2');
+
+  // 4. Danh bạ Chat & Tin nhắn riêng tư 1-1 giữa viewer -> viewer2 không lộ sang kênh ALL
+  const chatDir = await reqJson(`${apiBaseUrl}/chat/users`, {
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(chatDir.status, 200);
+  assert.ok(chatDir.body.users.some(u => u.username === 'viewer2'));
+
+  const unauthDmRead = await reqJson(`${apiBaseUrl}/chat/messages?peer=viewer2`);
+  assert.equal(unauthDmRead.status, 401);
+
+  const sendDm = await reqJson(`${apiBaseUrl}/chat/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ content: 'Tin nhắn riêng tư viewer -> viewer2', recipient: 'viewer2' })
+  });
+  assert.equal(sendDm.status, 200);
+  assert.equal(sendDm.body.nguoi_nhan, 'viewer2');
+
+  const v2DmHistory = await reqJson(`${apiBaseUrl}/chat/messages?peer=viewer`, {
+    headers: { Authorization: `Bearer ${viewer2Token}` }
+  });
+  assert.equal(v2DmHistory.status, 200);
+  assert.ok(v2DmHistory.body.some(m => m.noi_dung === 'Tin nhắn riêng tư viewer -> viewer2'));
+
+  const allChannel = await reqJson(`${apiBaseUrl}/chat/messages?peer=ALL`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(allChannel.status, 200);
+  assert.equal(allChannel.body.some(m => m.noi_dung === 'Tin nhắn riêng tư viewer -> viewer2'), false);
+
+  // 5. Chặn Admin tự xóa mình & cho phép xóa viewer2
+  const adminMe = db.prepare("SELECT id FROM nguoi_dung WHERE ten_dang_nhap = 'admin'").get();
+  const selfDel = await reqJson(`${apiBaseUrl}/users/${adminMe.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(selfDel.status, 400);
+
+  const delV2 = await reqJson(`${apiBaseUrl}/users/${created.body.user.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delV2.status, 200);
+
+  // 6. Email HTML tối giản chống XSS & bỏ thiết kế Indigo cũ
+  const alertHtml = buildAlertEmailHtml({
+    service: 'auth-service',
+    level: 'FATAL',
+    anomaly_score: 0.92,
+    message: 'Out of memory <script>alert(1)</script>'
+  });
+  assert.ok(alertHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(alertHtml.includes('LogPulse Operations'));
+  assert.equal(alertHtml.includes('#6366f1'), false);
+
+  const digestHtml = buildDailyDigestEmailHtml({
+    from: new Date(Date.now() - 86400000).toISOString(),
+    to: new Date().toISOString(),
+    totalLogs: 1250,
+    anomalyCount: 4,
+    levels: { INFO: 1200, WARN: 40, ERROR: 8, FATAL: 2 },
+    topServices: [{ service: 'payment-api', count: 500 }]
+  });
+  assert.ok(digestHtml.includes('24H DIGEST'));
+  assert.equal(digestHtml.includes('#6366f1'), false);
+});
+
+test('API JSON 404 & Push Token: Chuyển quyền sở hữu token khi đổi tài khoản và gỡ khi logout', async () => {
+  // 1. Route /api/* không tồn tại phải trả JSON 404 (không trả HTML <!DOCTYPE>)
+  const notFound = await reqJson(`${apiBaseUrl}/route-does-not-exist`);
+  assert.equal(notFound.status, 404);
+  assert.ok(notFound.body.error && notFound.body.error.includes('không tồn tại'));
+
+  // 2. Đăng ký token cho viewer -> đăng ký lại cùng token cho admin -> chỉ còn thuộc admin
+  const deviceToken = `fcm_test_token_${Date.now()}`;
+  const unauthPush = await reqJson(`${apiBaseUrl}/push/register`, {
+    method: 'POST',
+    body: JSON.stringify({ token: deviceToken })
+  });
+  assert.equal(unauthPush.status, 401);
+
+  const regViewer = await reqJson(`${apiBaseUrl}/push/register`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ token: deviceToken, platform: 'android' })
+  });
+  assert.equal(regViewer.status, 200);
+  assert.equal(getPushTokens({ targetUsername: 'viewer' }).some(t => t.token === deviceToken), true);
+
+  const regAdmin = await reqJson(`${apiBaseUrl}/push/register`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ token: deviceToken, platform: 'android' })
+  });
+  assert.equal(regAdmin.status, 200);
+  assert.equal(getPushTokens({ targetUsername: 'viewer' }).some(t => t.token === deviceToken), false);
+  assert.equal(getPushTokens({ targetUsername: 'admin' }).some(t => t.token === deviceToken), true);
+
+  // 3. Unregister khi đăng xuất
+  const unreg = await reqJson(`${apiBaseUrl}/push/unregister`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ token: deviceToken })
+  });
+  assert.equal(unreg.status, 200);
+  assert.equal(getPushTokens({ targetUsername: 'admin' }).some(t => t.token === deviceToken), false);
 });
 
 test('Rate Limiter: Trả HTTP 429 khi vượt ngưỡng đăng nhập liên tiếp', async () => {

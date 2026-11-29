@@ -6,7 +6,7 @@ import cron from 'node-cron';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import { opensearchClient } from '../storage/opensearch.js';
-import { alertConfig } from './alertService.js';
+import { alertConfig, escapeHtml, renderOperationalEmailShell } from './alertService.js';
 import { ghiLichSuCron } from '../database/sqlite.js';
 
 dotenv.config();
@@ -147,6 +147,80 @@ async function sendDiscordDigest(data) {
 }
 
 /**
+ * Tạo HTML báo cáo Daily Digest 24h tối giản
+ */
+export function buildDailyDigestEmailHtml(data) {
+  const fromStr = new Date(data.from).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const toStr = new Date(data.to).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const criticalCount = (data.levels.ERROR || 0) + (data.levels.FATAL || 0);
+
+  const topServicesRows = data.topServices.length > 0
+    ? data.topServices.map((s) => `
+      <tr>
+        <td style="padding: 8px 12px; border-bottom: 1px solid #ececee; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; color: #1d1d1f;">${escapeHtml(s.service)}</td>
+        <td align="right" style="padding: 8px 12px; border-bottom: 1px solid #ececee; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: #1d1d1f;">${Number(s.count || 0).toLocaleString('vi-VN')}</td>
+      </tr>`).join('')
+    : `<tr><td colspan="2" style="padding: 10px 12px; font-size: 12.5px; color: #86868b;">Chưa phát sinh dữ liệu trong chu kỳ</td></tr>`;
+
+  const bodyHtml = `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e0e0e0; border-radius: 5px; border-collapse: separate; border-spacing: 0; margin-bottom: 20px;">
+      <tr>
+        <td width="33.33%" style="padding: 14px 12px; border-right: 1px solid #ececee; text-align: left;">
+          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">Tổng log 24h</div>
+          <div style="margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: #1d1d1f;">${Number(data.totalLogs || 0).toLocaleString('vi-VN')}</div>
+        </td>
+        <td width="33.33%" style="padding: 14px 12px; border-right: 1px solid #ececee; text-align: left;">
+          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">Sự cố Anomaly</div>
+          <div style="margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${data.anomalyCount > 0 ? '#b45309' : '#1d1d1f'};">${Number(data.anomalyCount || 0).toLocaleString('vi-VN')}</div>
+        </td>
+        <td width="33.33%" style="padding: 14px 12px; text-align: left;">
+          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">ERROR / FATAL</div>
+          <div style="margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${criticalCount > 0 ? '#b91c1c' : '#1d1d1f'};">${criticalCount.toLocaleString('vi-VN')}</div>
+        </td>
+      </tr>
+    </table>
+
+    <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: #6e6e73; margin-bottom: 8px;">
+      Phân bổ theo mức độ log
+    </div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e0e0e0; border-radius: 5px; border-collapse: collapse; margin-bottom: 20px; font-size: 12.5px;">
+      <tr style="background-color: #f5f5f7;">
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">INFO</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">WARN</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">ERROR</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">FATAL</th>
+      </tr>
+      <tr>
+        <td style="padding: 9px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: #1d1d1f;">${Number(data.levels.INFO || 0).toLocaleString('vi-VN')}</td>
+        <td style="padding: 9px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: #b45309;">${Number(data.levels.WARN || 0).toLocaleString('vi-VN')}</td>
+        <td style="padding: 9px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: #c2410c;">${Number(data.levels.ERROR || 0).toLocaleString('vi-VN')}</td>
+        <td style="padding: 9px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: #b91c1c; font-weight: 600;">${Number(data.levels.FATAL || 0).toLocaleString('vi-VN')}</td>
+      </tr>
+    </table>
+
+    <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: #6e6e73; margin-bottom: 8px;">
+      Dịch vụ phát sinh log cao nhất
+    </div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e0e0e0; border-radius: 5px; border-collapse: collapse;">
+      <tr style="background-color: #f5f5f7;">
+        <th align="left" style="padding: 7px 12px; font-size: 11.5px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">Dịch vụ</th>
+        <th align="right" style="padding: 7px 12px; font-size: 11.5px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">Số bản ghi</th>
+      </tr>
+      ${topServicesRows}
+    </table>
+  `;
+
+  return renderOperationalEmailShell({
+    badgeText: '24H DIGEST',
+    badgeColor: '#0066cc',
+    title: 'Báo cáo tổng kết vận hành 24 giờ',
+    subtitle: `Kỳ giám sát: ${fromStr} – ${toStr} (UTC+7)`,
+    bodyHtml,
+    footerText: 'Báo cáo tổng kết ca trực tự động từ LogPulse SRE Engine.'
+  });
+}
+
+/**
  * Gửi báo cáo Daily Digest qua Email (Gmail SMTP)
  */
 async function sendEmailDigest(data) {
@@ -154,71 +228,7 @@ async function sendEmailDigest(data) {
     return;
   }
 
-  const topSvcHtml = data.topServices.length > 0
-    ? data.topServices.map(s => `<li style="margin-bottom: 4px;"><strong>${s.service}</strong>: <span style="color: #6366f1; font-weight: 600;">${s.count.toLocaleString()}</span> logs</li>`).join('')
-    : '<li>Chưa có dữ liệu</li>';
-
-  const html = `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="utf-8">
-    <title>LogPulse 24h Digest</title>
-  </head>
-  <body style="margin: 0; padding: 24px; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-    <div style="max-width: 620px; margin: 0 auto; background-color: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-      
-      <!-- Header bar -->
-      <div style="background-color: #6366f1; padding: 16px 24px; color: #ffffff;">
-        <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.9;">LogPulse Sentinel</div>
-        <h2 style="margin: 4px 0 0; font-size: 18px; font-weight: 700; color: #ffffff;">
-          Báo Cáo Tổng Kết Hoạt Động 24 Giờ
-        </h2>
-      </div>
-
-      <!-- Main Content -->
-      <div style="padding: 24px;">
-        <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #475569;">
-          Bản tóm tắt tình trạng giám sát log hệ thống từ <strong>${new Date(data.from).toLocaleString('vi-VN')}</strong> đến <strong>${new Date(data.to).toLocaleString('vi-VN')}</strong>:
-        </p>
-        
-        <!-- KPI Cards Grid -->
-        <table style="width: 100%; border-collapse: separate; border-spacing: 8px; margin: 16px 0;">
-          <tr>
-            <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; text-align: center;">
-              <div style="font-size: 12px; color: #64748b; font-weight: 500;">Tổng Log Thu Thập</div>
-              <div style="font-size: 20px; font-weight: 700; color: #0284c7; margin-top: 4px;">${data.totalLogs.toLocaleString()}</div>
-            </td>
-            <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; text-align: center;">
-              <div style="font-size: 12px; color: #64748b; font-weight: 500;">Sự Cố Anomaly</div>
-              <div style="font-size: 20px; font-weight: 700; color: #f59e0b; margin-top: 4px;">${data.anomalyCount.toLocaleString()}</div>
-            </td>
-            <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; text-align: center;">
-              <div style="font-size: 12px; color: #64748b; font-weight: 500;">Log ERROR / FATAL</div>
-              <div style="font-size: 20px; font-weight: 700; color: #dc2626; margin-top: 4px;">${(data.levels.ERROR + data.levels.FATAL).toLocaleString()}</div>
-            </td>
-          </tr>
-        </table>
-
-        <!-- Top services section -->
-        <div style="margin-top: 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;">
-          <div style="font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 8px;">Top dịch vụ phát sinh nhiều log nhất:</div>
-          <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #475569; line-height: 1.6;">${topSvcHtml}</ul>
-        </div>
-
-        <!-- Level summary -->
-        <div style="margin-top: 14px; font-size: 13px; color: #64748b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
-          <strong>Phân bổ log:</strong> INFO: ${data.levels.INFO.toLocaleString()} | WARN: ${data.levels.WARN.toLocaleString()} | ERROR: ${data.levels.ERROR.toLocaleString()} | FATAL: ${data.levels.FATAL.toLocaleString()}
-        </div>
-
-        <div style="border-top: 1px solid #f1f5f9; margin-top: 24px; padding-top: 16px; font-size: 12px; color: #94a3b8; line-height: 1.5;">
-          Báo cáo tự động được tạo và gửi định kỳ hàng ngày bởi hệ thống LogPulse Sentinel.
-        </div>
-      </div>
-    </div>
-  </body>
-  </html>
-  `;
+  const html = buildDailyDigestEmailHtml(data);
 
   try {
     const transporter = nodemailer.createTransport({

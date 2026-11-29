@@ -31,6 +31,7 @@ export function getIncidentState(id) {
     return {
       status: 'NEW',
       priority: 'P2',
+      assignedTo: null,
       root_cause: null,
       action_taken: null,
       acknowledgedBy: null,
@@ -44,6 +45,7 @@ export function getIncidentState(id) {
   return {
     status: incident.trang_thai,
     priority: incident.muc_do_uu_tien || 'P2',
+    assignedTo: incident.nguoi_phu_trach || null,
     root_cause: incident.nguyen_nhan_goc,
     action_taken: incident.bien_phap_xu_ly,
     acknowledgedBy: incident.nguoi_tiep_nhan,
@@ -181,6 +183,52 @@ export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE')
 }
 
 /**
+ * Phân công người xử lý sự cố (Chỉ Admin)
+ * @param {string} id
+ * @param {string|null} assigneeUsername
+ * @param {Object} [actor]
+ */
+export function assignIncident(id, assigneeUsername, actor = {}) {
+  if (!id) throw new Error('Thiếu Incident ID');
+  const cleanAssignee = assigneeUsername ? String(assigneeUsername).trim() : '';
+  let resolvedAssignee = null;
+
+  if (cleanAssignee) {
+    const targetUser = db.prepare('SELECT ten_dang_nhap FROM nguoi_dung WHERE LOWER(ten_dang_nhap) = LOWER(?)').get(cleanAssignee);
+    if (!targetUser) {
+      throw new Error(`Không tìm thấy tài khoản phụ trách: ${cleanAssignee}`);
+    }
+    resolvedAssignee = targetUser.ten_dang_nhap;
+  }
+
+  const now = new Date().toISOString();
+  const actorName = actor.displayName || actor.username || 'Admin';
+  const existing = getIncidentStmt.get(id);
+
+  if (!existing) {
+    db.prepare(`
+      INSERT INTO su_co (id, trang_thai, nguoi_phu_trach, ngay_cap_nhat)
+      VALUES (?, 'NEW', ?, ?)
+    `).run(id, resolvedAssignee, now);
+  } else {
+    db.prepare('UPDATE su_co SET nguoi_phu_trach = ?, ngay_cap_nhat = ? WHERE id = ?')
+      .run(resolvedAssignee, now, id);
+  }
+
+  const noteId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+  const noteMsg = resolvedAssignee
+    ? `Đã phân công sự cố cho @${resolvedAssignee}`
+    : 'Đã gỡ phân công người phụ trách';
+  db.prepare(`
+    INSERT INTO ghi_chu_su_co (id, su_co_id, tac_gia, vai_tro, loai_ghi_chu, noi_dung, thoi_gian_tao)
+    VALUES (?, ?, ?, ?, 'NOTE', ?, ?)
+  `).run(noteId, id, actorName, actor.role || 'admin', noteMsg, now);
+
+  ghiNhatKyHeThong(actorName, 'ASSIGN_INCIDENT', 'Incident', { id, assignee: resolvedAssignee });
+  return getIncidentState(id);
+}
+
+/**
  * Gắn thêm thông tin vòng đời vào danh sách Anomaly từ OpenSearch
  * @param {Array<Object>} anomalies 
  */
@@ -195,6 +243,7 @@ export function enrichAnomaliesWithIncidentState(anomalies) {
       ...item,
       incident_status: incidentState.status,
       incident_priority: incidentState.priority || 'P2',
+      assigned_to: incidentState.assignedTo || null,
       root_cause: incidentState.root_cause || null,
       action_taken: incidentState.action_taken || null,
       acknowledged_by: incidentState.acknowledgedBy,

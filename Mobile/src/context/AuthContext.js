@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient, setAuthToken } from '../api/client';
+import { registerPushDeviceForUser, unregisterPushDevice } from '../services/pushNotifications';
 
 const USER_STORAGE_KEY = 'logpulse_mobile_auth_user';
 
@@ -23,7 +24,9 @@ export const AuthProvider = ({ children }) => {
       try {
         const savedUser = await AsyncStorage.getItem(USER_STORAGE_KEY);
         if (savedUser) {
-          setCurrentUser(JSON.parse(savedUser));
+          const parsedUser = JSON.parse(savedUser);
+          setCurrentUser(parsedUser);
+          registerPushDeviceForUser(parsedUser?.username).catch(() => {});
         }
       } catch (err) {
         console.warn('Lỗi khôi phục phiên đăng nhập:', err);
@@ -47,6 +50,7 @@ export const AuthProvider = ({ children }) => {
       await setAuthToken(data.token);
       await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
       setCurrentUser(data.user);
+      registerPushDeviceForUser(data.user.username).catch(() => {});
       return data.user;
     } catch (err) {
       throw err;
@@ -55,6 +59,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
+      await unregisterPushDevice();
       await setAuthToken(null);
       await AsyncStorage.removeItem(USER_STORAGE_KEY);
     } catch (err) {

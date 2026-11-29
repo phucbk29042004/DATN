@@ -19,11 +19,12 @@ import {
 } from './opensearchQueries.js';
 import { chatWithAI, explainLog } from './aiService.js';
 import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaintenanceMode, getMaintenanceMode, saveConfigToSqlite } from './alertService.js';
-import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong } from '../database/sqlite.js';
-import { loginUser, changePassword, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
+import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken } from '../database/sqlite.js';
+import { loginUser, changePassword, listUsers, listChatDirectory, createUser, updateUser, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
-import { updateIncidentStatus, addIncidentNote, enrichAnomaliesWithIncidentState } from './incidentService.js';
+import { updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
 import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs } from './cronService.js';
+import { sendChatPushNotification, sendIncidentAssignedPush } from './pushService.js';
 import { redisSub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
 
 dotenv.config();
@@ -219,8 +220,36 @@ redisSub.on('message', (channel, message) => {
   }
 });
 
+// Helper giải quyết người nhận tin nhắn ('ALL' hoặc username tồn tại trong SQLite) & phát qua Socket.IO
+function resolveChatRecipient(rawRecipient) {
+  const clean = (rawRecipient || 'ALL').toString().trim();
+  if (!clean || clean.toUpperCase() === 'ALL') return 'ALL';
+  const target = db.prepare('SELECT ten_dang_nhap FROM nguoi_dung WHERE LOWER(ten_dang_nhap) = LOWER(?)').get(clean);
+  if (!target) {
+    throw new Error(`Không tìm thấy người nhận: ${clean}`);
+  }
+  return target.ten_dang_nhap;
+}
+
+function emitSreChatMessage(saved) {
+  if (!saved) return;
+  const recipient = saved.nguoi_nhan || 'ALL';
+  if (recipient === 'ALL') {
+    io.emit('sre_chat_message', saved);
+  } else {
+    const senderRoom = `user:${String(saved.nguoi_gui || '').toLowerCase()}`;
+    const targetRoom = `user:${String(recipient).toLowerCase()}`;
+    io.to(senderRoom).to(targetRoom).emit('sre_chat_message', saved);
+  }
+  sendChatPushNotification(saved).catch(() => {});
+}
+
 io.on('connection', (socket) => {
   console.log(`[Socket.IO] Client kết nối: ${socket.id}`);
+
+  if (socket.user?.username) {
+    socket.join(`user:${String(socket.user.username).toLowerCase()}`);
+  }
 
   // Tự động kích hoạt luồng phát log Realtime cho client trực tuyến
   startCloudLogStreamer();
@@ -230,7 +259,7 @@ io.on('connection', (socket) => {
     socket.emit('log_buffer', recentLogBuffer.slice(0, 50));
   }
 
-  // Lắng nghe chat nội bộ SRE (Admin <-> Viewer) — yêu cầu JWT hợp lệ qua handshake
+  // Lắng nghe chat nội bộ SRE (Kênh chung ALL hoặc 1-1 Admin/Viewer) — yêu cầu JWT hợp lệ qua handshake
   socket.on('sre_chat_send', (data) => {
     try {
       if (!socket.user) {
@@ -241,17 +270,20 @@ io.on('connection', (socket) => {
       const logAttachment = data?.logAttachment || null;
       if (!content && !logAttachment) return;
 
+      const recipient = resolveChatRecipient(data?.recipient);
       const saved = luuTinNhanNoiBo({
         nguoiGui: socket.user.username,
         vaiTro: socket.user.role || 'viewer',
         tenHienThi: socket.user.displayName || socket.user.username,
         noiDung: content || 'Đã đính kèm thẻ log sự cố',
-        dinhKemLog: logAttachment
+        dinhKemLog: logAttachment,
+        nguoiNhan: recipient
       });
       if (saved) {
-        io.emit('sre_chat_message', saved);
+        emitSreChatMessage(saved);
       }
     } catch (err) {
+      socket.emit('sre_chat_error', { error: err.message });
       console.error('[SRE Chat Socket Error]:', err.message);
     }
   });
@@ -289,6 +321,42 @@ app.post('/api/v1/auth/change-password', authenticateToken, async (req, res) => 
     const currentPass = currentPassword || oldPassword;
     const result = await changePassword(req.user.id, currentPass, newPassword);
     return res.status(200).json(result);
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── USER MANAGEMENT (ADMIN CRUD) ─────────────────────────────────────────────
+app.get('/api/v1/users', requireAdmin, (req, res) => {
+  try {
+    return res.status(200).json({ users: listUsers() });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/v1/users', requireAdmin, (req, res) => {
+  try {
+    const created = createUser(req.body || {}, req.user.username);
+    return res.status(201).json({ success: true, user: created });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+app.patch('/api/v1/users/:id', requireAdmin, (req, res) => {
+  try {
+    const updated = updateUser(req.params.id, req.body || {}, req.user);
+    return res.status(200).json({ success: true, user: updated });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/v1/users/:id', requireAdmin, (req, res) => {
+  try {
+    const removed = deleteUser(req.params.id, req.user);
+    return res.status(200).json(removed);
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -422,6 +490,30 @@ app.post('/api/v1/anomalies/:id/notes', authenticateToken, (req, res) => {
     const { note, type = 'NOTE' } = req.body;
     const newNote = addIncidentNote(id, req.user, note, type);
     return res.status(200).json({ success: true, note: newNote });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+/**
+ * Giao việc sự cố cho thành viên (Assignee — Chỉ Admin)
+ * PATCH /api/v1/anomalies/:id/assignee
+ */
+app.patch('/api/v1/anomalies/:id/assignee', requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const assignee = req.body?.assignee ?? req.body?.assigned_to ?? null;
+    const updated = assignIncident(id, assignee, req.user);
+    if (updated?.assignedTo) {
+      const actorName = req.user.displayName || req.user.username;
+      io.to(`user:${String(updated.assignedTo).toLowerCase()}`).emit('incident_assigned', {
+        incidentId: id,
+        assignee: updated.assignedTo,
+        assignedBy: actorName
+      });
+      sendIncidentAssignedPush({ incidentId: id, assignee: updated.assignedTo, actorName }).catch(() => {});
+    }
+    return res.status(200).json({ success: true, incident: updated });
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -666,12 +758,28 @@ app.post('/api/v1/ai/query', aiLimiter, (req, res) => {
 
 // ── SRE INTERNAL CHAT (ADMIN <-> VIEWER MESSENGER) ───────────────────────────
 /**
- * Lấy lịch sử tin nhắn nội bộ SRE
+ * Lấy danh sách thành viên hệ thống để chat 1-1 / giao việc
  */
-app.get('/api/v1/chat/messages', (req, res) => {
+app.get('/api/v1/chat/users', authenticateToken, (req, res) => {
+  try {
+    return res.status(200).json({ users: listChatDirectory() });
+  } catch (err) {
+    return res.status(500).json({ error: 'Không thể lấy danh sách thành viên' });
+  }
+});
+
+/**
+ * Lấy lịch sử tin nhắn nội bộ SRE (Kênh chung ?peer=ALL hoặc chat 1-1 ?peer=<username>)
+ */
+app.get('/api/v1/chat/messages', optionalAuth, (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit || 50, 10), 100);
-    const msgs = layDanhSachTinNhanNoiBo(limit);
+    const peer = (req.query.peer || 'ALL').toString().trim();
+    const isChannelAll = !peer || peer.toUpperCase() === 'ALL';
+    if (!isChannelAll && !req.user) {
+      return res.status(401).json({ error: 'Yêu cầu đăng nhập để xem tin nhắn riêng tư' });
+    }
+    const msgs = layDanhSachTinNhanNoiBo(limit, req.user?.username || '', isChannelAll ? 'ALL' : peer);
     return res.status(200).json(msgs);
   } catch (err) {
     return res.status(500).json({ error: 'Không thể lấy danh sách tin nhắn' });
@@ -679,30 +787,32 @@ app.get('/api/v1/chat/messages', (req, res) => {
 });
 
 /**
- * Gửi tin nhắn nội bộ SRE (hỗ trợ đính kèm thẻ log sự cố)
+ * Gửi tin nhắn nội bộ SRE (hỗ trợ kênh chung 'ALL' hoặc 1-1 tới `recipient` & đính kèm log)
  */
 app.post('/api/v1/chat/messages', authenticateToken, (req, res) => {
   try {
-    const { content, logAttachment } = req.body;
+    const { content, logAttachment, recipient } = req.body;
     if (!content && !logAttachment) {
       return res.status(400).json({ error: 'Nội dung tin nhắn hoặc đính kèm không được để trống' });
     }
 
+    const cleanRecipient = resolveChatRecipient(recipient);
     const saved = luuTinNhanNoiBo({
       nguoiGui: req.user.username,
       vaiTro: req.user.role || 'viewer',
       tenHienThi: req.user.displayName || req.user.username,
       noiDung: content || '',
-      dinhKemLog: logAttachment || null
+      dinhKemLog: logAttachment || null,
+      nguoiNhan: cleanRecipient
     });
 
     if (saved) {
-      io.emit('sre_chat_message', saved);
+      emitSreChatMessage(saved);
       return res.status(200).json(saved);
     }
     return res.status(500).json({ error: 'Không thể lưu tin nhắn vào cơ sở dữ liệu' });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return res.status(400).json({ error: err.message });
   }
 });
 
@@ -837,6 +947,41 @@ app.post('/api/v1/simulator/generate', async (req, res) => {
     console.error('[Simulator Error]:', err.message);
     return res.status(500).json({ error: err.message || 'Không thể phát sinh log mẫu' });
   }
+});
+
+// ── MOBILE PUSH TOKEN REGISTRATION (CHỐNG CHỒNG THÔNG BÁO GIỮA CÁC TÀI KHOẢN) ──
+app.post('/api/v1/push/register', authenticateToken, (req, res) => {
+  try {
+    const { token, platform = 'android' } = req.body || {};
+    if (!token || !String(token).trim()) {
+      return res.status(400).json({ error: 'Thiếu device push token' });
+    }
+    upsertPushToken({
+      token: String(token).trim(),
+      username: req.user.username,
+      platform
+    });
+    return res.status(200).json({ success: true, username: req.user.username });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/v1/push/unregister', authenticateToken, (req, res) => {
+  try {
+    const { token } = req.body || {};
+    if (token) removePushToken(token);
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Catch-all JSON 404 cho các route /api/* chưa tồn tại (tránh trả HTML <!DOCTYPE>) ──
+app.use('/api', (req, res) => {
+  return res.status(404).json({
+    error: `API endpoint không tồn tại: ${req.method} ${req.originalUrl}`
+  });
 });
 
 // ── Start server (Chỉ listen khi chạy trực tiếp file này) ─────────────────────

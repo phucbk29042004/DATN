@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import CustomSelect from './CustomSelect.jsx';
+import { API_BASE, safeParseJson } from '../config.js';
 import {
   FileText,
   Send,
@@ -14,6 +15,7 @@ import {
   Tag,
   Wrench,
   HelpCircle,
+  UserCheck,
 } from 'lucide-react';
 
 const ROOT_CAUSES = [
@@ -45,11 +47,16 @@ export default function IncidentNoteModal({
   anomaly,
   onAddNote,
   onUpdateStatus,
+  onAssignIncident,
   currentUser,
   lang,
 }) {
   const [noteText, setNoteText] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Assignee state
+  const [assignableUsers, setAssignableUsers] = useState([]);
+  const [selectedAssignee, setSelectedAssignee] = useState('');
 
   // Resolution Form Mode
   const [isResolving, setIsResolving] = useState(false);
@@ -57,6 +64,24 @@ export default function IncidentNoteModal({
   const [selectedActionTaken, setSelectedActionTaken] = useState(ACTIONS_TAKEN[0].label);
   const [selectedPriority, setSelectedPriority] = useState('P2');
   const [resolutionNote, setResolutionNote] = useState('');
+
+  useEffect(() => {
+    setSelectedAssignee(anomaly?.assigned_to || '');
+  }, [anomaly?.id, anomaly?.hash_id, anomaly?.assigned_to]);
+
+  useEffect(() => {
+    if (!isOpen || currentUser?.role !== 'admin') return;
+    const token = sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
+    if (!token) return;
+    fetch(`${API_BASE}/chat/users`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(async res => (res.ok ? safeParseJson(res) : null))
+      .then(data => {
+        if (data?.users) setAssignableUsers(data.users);
+      })
+      .catch(() => {});
+  }, [isOpen, currentUser?.role]);
 
   if (!isOpen || !anomaly) return null;
 
@@ -155,13 +180,56 @@ export default function IncidentNoteModal({
               )}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Độ ưu tiên:</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Phụ trách:</span>
+              <span className="badge" style={{ background: 'rgba(59,130,246,0.12)', color: anomaly.assigned_to ? '#3b82f6' : 'var(--text-muted)', border: '1px solid rgba(59,130,246,0.28)', fontSize: '0.74rem' }}>
+                <UserCheck size={11} /> {anomaly.assigned_to ? `@${anomaly.assigned_to}` : 'Chưa giao'}
+              </span>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600, marginLeft: '0.25rem' }}>Độ ưu tiên:</span>
               <span className="badge" style={{ background: currentPriorityObj.bg, color: currentPriorityObj.color, border: `1px solid ${currentPriorityObj.color}40`, fontSize: '0.75rem', fontWeight: 700 }}>
                 {currentPriorityObj.label}
               </span>
             </div>
           </div>
+
+          {/* ASSIGN INCIDENT BAR (Admin) */}
+          {isAdmin && onAssignIncident && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.45rem 0.8rem', background: 'var(--bg-card)', borderRadius: '8px', border: '1px solid var(--border-color)', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: 1, minWidth: '200px' }}>
+                <UserCheck size={14} color="var(--accent-primary)" />
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap' }}>Giao xử lý:</span>
+                <CustomSelect
+                  className="select-filter"
+                  style={{ flex: 1, minWidth: '150px' }}
+                  value={selectedAssignee}
+                  onChange={e => setSelectedAssignee(e.target.value)}
+                  options={[
+                    { value: '', label: '-- Chưa phân công --' },
+                    ...assignableUsers.map(u => ({
+                      value: u.username,
+                      label: `${u.displayName || u.username} (@${u.username})`
+                    }))
+                  ]}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ padding: '0.35rem 0.85rem', fontSize: '0.78rem' }}
+                disabled={loading}
+                onClick={async () => {
+                  setLoading(true);
+                  try {
+                    await onAssignIncident(anomaly.id || anomaly.hash_id, selectedAssignee || null);
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                <Check size={13} /> Lưu Phân Công
+              </button>
+            </div>
+          )}
 
           {/* Anomaly Log Summary */}
           <div style={{ background: 'var(--bg-card)', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>

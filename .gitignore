@@ -9,6 +9,8 @@ node_modules/
 *.env
 !.env.example
 !*/.env.example
+*-firebase-adminsdk-*.json
+BE/config/*firebase*.json
 
 # Production & Build outputs
 dist/

@@ -2,6 +2,25 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [29/11/2026 20:05] — Tab Tài Khoản Infinite Scroll, Sửa Lỗi UI/Light Mode, JSON 404 & Thông Báo Đẩy Mobile Firebase
+- **Loại**: Nâng cấp UI/UX, Xử lý lỗi API/CORS-404 & Tích hợp Push Notification Mobile (`ui_tabs_contrast_404_fcm_plan.md`)
+- **File**: `.gitignore`, `BE/database/sqlite.js`, `BE/search-api/pushService.js`, `BE/search-api/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/config.js`, `FE/src/components/UsersTab.jsx`, `FE/src/components/AiAssistant.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/App.jsx`, `FE/src/index.css`, `Mobile/app.json`, `Mobile/package.json`, `Mobile/src/services/pushNotifications.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/navigation/RootNavigator.js`, `tiendo.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. Backend & Lỗi 404/JSON: Thêm catch-all JSON 404 cho `/api/*`, thêm `safeParseJson` trên Web FE chặn lỗi `Unexpected token '<'`; bổ sung bảng `thiet_bi_thong_bao` & `pushService.js` gửi FCM HTTP v1 (`datn-ec0c7`), ẩn key Service Account vào `.gitignore`.
+  2. Web UI/UX: Chuyển danh sách tài khoản thành Tab riêng `UsersTab.jsx` hỗ trợ **Cuộn vô hạn (Infinite Scroll)** `+12` dòng; sửa co dấu `>` 2 tab đầu (`flexShrink: 0`); đồng bộ chiều cao `38px` 2 nút RCA/SRE Chat; tối ưu tương phản thẻ Log Đính Kèm trong SRE Chat ở Light Mode.
+  3. Mobile Push (Expo Go + FCM): Cài `expo-notifications`, cấu hình `com.logpulse.mobile` + `google-services.json`, tích hợp `GlobalNotificationBridge` + `/push/register` & `/push/unregister` theo đúng tài khoản đăng nhập để chống chồng thông báo.
+- **Kết quả**: `BE npm test` đạt **13/13 pass**, `FE vite build` đạt **2341 modules**, `esbuild` kiểm tra JSX Mobile (3/3) 0 lỗi.
+
+### [29/11/2026 19:25] — Quản Lý Tài Khoản (Web & Mobile), Giao Việc Sự Cố, SRE Chat 1-1 Messenger, Fix Gemini Vision 404 & Redesign Gmail
+- **Loại**: Nâng cấp tính năng RBAC/SRE, Đồng bộ Web/Mobile & Sửa lỗi AI/Email (`iam_dm_gemini_email_plan.md`)
+- **File**: `BE/database/sqlite.js`, `BE/search-api/authService.js`, `BE/search-api/incidentService.js`, `BE/search-api/index.js`, `BE/search-api/aiService.js`, `BE/search-api/alertService.js`, `BE/search-api/cronService.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/components/UserManagementModal.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/App.jsx`, `Mobile/src/screens/profile/UserManagementScreen.js`, `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/navigation/AppStackNavigator.js`, `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `tiendo.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. Quản lý tài khoản (Admin CRUD): Bổ sung `GET/POST/PATCH/DELETE /api/v1/users` (chặn tự xóa/hạ quyền Admin cuối, ghi kiểm toán SQLite), màn Web `UserManagementModal.jsx` và màn Mobile Stack `UserManagementScreen.js`.
+  2. Giao việc sự cố (`nguoi_phu_trach`): Thêm migration cột `nguoi_phu_trach` trên `su_co`, endpoint `PATCH /api/v1/anomalies/:id/assignee` và UI chọn/hiển thị người phụ trách trên Web & Mobile.
+  3. SRE Messenger 1-1: Thêm cột `nguoi_nhan` trên `tin_nhan_noi_bo`, `GET /api/v1/chat/users`, route room Socket.IO `user:<username>` cho tin nhắn riêng tư và nâng cấp giao diện 2 cột Messenger trên Web + Danh sách hội thoại ↔ Phòng chat trên Mobile.
+  4. Gemini Vision & Email SRE: Cập nhật chuỗi Gemini sang `gemini-3.8-flash` / `gemini-3.6-flash` / `gemini-3.5-flash-lite` (lọc bỏ `gemini-2.0-flash` khai tử); thiết kế lại HTML email trong `alertService.js` & `cronService.js` theo phong cách tối giản kỹ thuật chống XSS.
+- **Kết quả**: `BE` `npm test` đạt **12/12 pass**, `FE` `vite build` đạt **2341 modules**, `esbuild` kiểm tra JSX Mobile (6/6 file mới/sửa) 0 lỗi.
+
 ### [28/11/2026 21:10] — Khắc Phục AI Fallback, Cloud Log Streamer, SMTP `.env`, Lưu Lịch Sử Chat & 5 Tab Di Động Web
 - **Loại**: Sửa lỗi Deploy Cloud & Tối ưu UX Web (`web_deploy_and_ux_fixes_plan.md`)
 - **File**: `BE/search-api/aiService.js`, `BE/search-api/index.js`, `BE/database/sqlite.js`, `BE/search-api/alertService.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/index.css`, `FE/src/components/AiAssistant.jsx`, `FE/src/components/SreMessengerModal.jsx`, `tiendo.md`

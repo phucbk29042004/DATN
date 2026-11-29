@@ -26,6 +26,7 @@ import {
   Wrench,
   X,
   MessageSquare,
+  UserCheck,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -80,6 +81,11 @@ export default function IncidentDetailScreen({ route, navigation }) {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [messengerOpen, setMessengerOpen] = useState(false);
 
+  // Assign Incident Modal state
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignUsers, setAssignUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+
   if (!anomaly || !anomaly.timestamp) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
@@ -93,6 +99,47 @@ export default function IncidentDetailScreen({ route, navigation }) {
   const priority = anomaly.incident_priority || 'P2';
   const scorePercent = anomaly.anomaly_score ? `${(anomaly.anomaly_score * 100).toFixed(0)}%` : '0%';
   const priorityObj = PRIORITIES.find((p) => p.id === priority) || PRIORITIES[1];
+
+  const openAssignModal = async () => {
+    setAssignModalOpen(true);
+    setLoadingUsers(true);
+    try {
+      const data = await apiClient('/chat/users');
+      setAssignUsers(data.users || []);
+    } catch (err) {
+      showToast(err.message || 'Không tải được danh sách thành viên', 'error');
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const handleAssignUser = async (assigneeUsername) => {
+    if (updatingStatus) return;
+    setUpdatingStatus(true);
+    try {
+      const res = await apiClient(`/anomalies/${incidentId}/assignee`, {
+        method: 'PATCH',
+        body: JSON.stringify({ assignee: assigneeUsername || null }),
+      });
+      const updated = res.incident || {};
+      setAnomaly((prev) => ({
+        ...prev,
+        assigned_to: updated.assignedTo || null,
+      }));
+      if (Array.isArray(updated.notes)) {
+        setNotes(updated.notes);
+      }
+      setAssignModalOpen(false);
+      showToast(
+        updated.assignedTo ? `Đã giao sự cố cho @${updated.assignedTo}` : 'Đã gỡ phân công sự cố',
+        'success'
+      );
+    } catch (err) {
+      showToast(err.message || 'Không thể giao xử lý sự cố', 'error');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   // Submit Note (Admin or Viewer)
   const handleAddNote = async () => {
@@ -250,6 +297,13 @@ export default function IncidentDetailScreen({ route, navigation }) {
           </View>
 
           <View style={styles.cardRow}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Người phụ trách:</Text>
+            <Text style={[styles.value, { color: anomaly.assigned_to ? (colors.link || colors.primary) : colors.textMuted, fontWeight: '700' }]}>
+              {anomaly.assigned_to ? `@${anomaly.assigned_to}` : 'Chưa phân công'}
+            </Text>
+          </View>
+
+          <View style={styles.cardRow}>
             <Text style={[styles.label, { color: colors.textSecondary }]}>Thời gian ghi nhận:</Text>
             <Text style={[styles.value, { color: colors.text }]}>
               {anomaly.timestamp ? new Date(anomaly.timestamp).toLocaleString('vi-VN') : '—'}
@@ -307,6 +361,20 @@ export default function IncidentDetailScreen({ route, navigation }) {
               </TouchableOpacity>
             )}
           </View>
+        )}
+
+        {/* Admin Giao Việc Sự Cố */}
+        {isAdmin && (
+          <TouchableOpacity
+            style={[styles.btnAction, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }]}
+            onPress={openAssignModal}
+            activeOpacity={0.8}
+          >
+            <UserCheck size={16} color={colors.link || colors.primary} />
+            <Text style={[styles.btnActionText, { color: colors.text, fontWeight: '600' }]}>
+              {anomaly.assigned_to ? `Đổi người phụ trách (@${anomaly.assigned_to})` : 'Giao Người Phụ Trách'}
+            </Text>
+          </TouchableOpacity>
         )}
 
         {/* Trao đổi trong SRE Chat */}
@@ -486,6 +554,66 @@ export default function IncidentDetailScreen({ route, navigation }) {
                 )}
               </TouchableOpacity>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* MODAL CHỌN NGƯỜI PHỤ TRÁCH (ADMIN) */}
+      <Modal visible={assignModalOpen} transparent animationType="slide" onRequestClose={() => setAssignModalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Giao Người Xử Lý Sự Cố</Text>
+              <TouchableOpacity onPress={() => setAssignModalOpen(false)}>
+                <X size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+            {loadingUsers ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
+            ) : (
+              <ScrollView style={{ maxHeight: 320, marginBottom: 16 }}>
+                <TouchableOpacity
+                  style={[
+                    styles.choicePill,
+                    {
+                      backgroundColor: !anomaly.assigned_to ? colors.primaryLight : colors.surfaceVariant,
+                      borderColor: !anomaly.assigned_to ? (colors.link || colors.primary) : colors.borderSubtle,
+                      marginBottom: 8,
+                    },
+                  ]}
+                  onPress={() => handleAssignUser(null)}
+                >
+                  <Text style={[styles.choiceText, { color: colors.text }]}>-- Chưa phân công (Gỡ giao việc) --</Text>
+                </TouchableOpacity>
+                {assignUsers.map((u) => {
+                  const selected = anomaly.assigned_to && anomaly.assigned_to.toLowerCase() === u.username.toLowerCase();
+                  return (
+                    <TouchableOpacity
+                      key={u.username}
+                      style={[
+                        styles.choicePill,
+                        {
+                          backgroundColor: selected ? colors.primaryLight : colors.surfaceVariant,
+                          borderColor: selected ? (colors.link || colors.primary) : colors.borderSubtle,
+                          marginBottom: 8,
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                        },
+                      ]}
+                      onPress={() => handleAssignUser(u.username)}
+                    >
+                      <Text style={[styles.choiceText, { color: colors.text }]}>
+                        {u.displayName || u.username} (@{u.username})
+                      </Text>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSecondary }}>
+                        {String(u.role || 'viewer').toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>

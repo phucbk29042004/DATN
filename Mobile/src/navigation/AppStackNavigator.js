@@ -6,6 +6,7 @@ import IncidentDetailScreen from '../screens/anomalies/IncidentDetailScreen';
 import DrainTemplatesScreen from '../screens/templates/DrainTemplatesScreen';
 import ChangePasswordScreen from '../screens/profile/ChangePasswordScreen';
 import AdminSettingsScreen from '../screens/profile/AdminSettingsScreen';
+import UserManagementScreen from '../screens/profile/UserManagementScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -25,6 +26,7 @@ export default function AppStackNavigator() {
       <Stack.Screen name="IncidentDetail" component={IncidentDetailScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="AdminSettings" component={AdminSettingsScreen} />
+      <Stack.Screen name="UserManagement" component={UserManagementScreen} />
     </Stack.Navigator>
   );
 }

@@ -1,12 +1,32 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MessageSquare, Send, X, Shield, User, Paperclip, ChevronDown, CheckCheck, RefreshCw, Terminal } from 'lucide-react';
-import { API_BASE } from '../config.js';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  MessageSquare,
+  Send,
+  X,
+  User,
+  Paperclip,
+  RefreshCw,
+  Terminal,
+  Hash,
+  Search,
+  ChevronLeft,
+  Users
+} from 'lucide-react';
+import { API_BASE, safeParseJson } from '../config.js';
 
-const SRE_CHAT_CACHE_KEY = 'logpulse_sre_chat_cache';
+function getToken() {
+  return sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
+}
 
-function readCachedMessages() {
+function getCacheKey(username, peer) {
+  const safeUser = (username || 'anon').toLowerCase();
+  const safePeer = (peer || 'ALL').toLowerCase();
+  return `logpulse_sre_chat_cache_${safeUser}_${safePeer}`;
+}
+
+function readCachedMessages(username, peer) {
   try {
-    const raw = localStorage.getItem(SRE_CHAT_CACHE_KEY);
+    const raw = localStorage.getItem(getCacheKey(username, peer));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -14,10 +34,20 @@ function readCachedMessages() {
   }
 }
 
-function writeCachedMessages(list) {
+function writeCachedMessages(username, peer, list) {
   try {
-    localStorage.setItem(SRE_CHAT_CACHE_KEY, JSON.stringify(list.slice(-100)));
+    localStorage.setItem(getCacheKey(username, peer), JSON.stringify(list.slice(-100)));
   } catch {}
+}
+
+function resolveThreadKey(msg, myUsername) {
+  const recipient = (msg?.nguoi_nhan || 'ALL').toString().trim();
+  if (!recipient || recipient.toUpperCase() === 'ALL') return 'ALL';
+  const sender = (msg?.nguoi_gui || '').toString().trim();
+  if (myUsername && sender.toLowerCase() === myUsername.toLowerCase()) {
+    return recipient;
+  }
+  return sender || recipient;
 }
 
 export default function SreMessengerModal({
@@ -28,14 +58,41 @@ export default function SreMessengerModal({
   taggedLog,
   onClearTaggedLog,
   onInspectLog,
-  isTabMode = false
+  isTabMode = false,
+  usersRefreshKey = 0
 }) {
-  const [messages, setMessages] = useState(() => readCachedMessages());
+  const myUsername = currentUser?.username || '';
+  const [activePeer, setActivePeer] = useState('ALL');
+  const [chatUsers, setChatUsers] = useState([]);
+  const [peerSearch, setPeerSearch] = useState('');
+  const [messages, setMessages] = useState(() => readCachedMessages(myUsername, 'ALL'));
+  const [unreadByPeer, setUnreadByPeer] = useState({});
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const messagesEndRef = useRef(null);
+  const [sendError, setSendError] = useState(null);
+  const [isMobileNarrow, setIsMobileNarrow] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 680
+  );
+  const [mobileShowThread, setMobileShowThread] = useState(false);
 
-  // Cuộn xuống tin nhắn mới nhất
+  const messagesEndRef = useRef(null);
+  const activePeerRef = useRef(activePeer);
+  const isOpenRef = useRef(isOpen);
+
+  useEffect(() => {
+    activePeerRef.current = activePeer;
+  }, [activePeer]);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  useEffect(() => {
+    const onResize = () => setIsMobileNarrow(window.innerWidth < 680);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -46,25 +103,69 @@ export default function SreMessengerModal({
     }
   }, [messages, isOpen]);
 
-  // Tải lịch sử tin nhắn khi đăng nhập / mở kênh chat và đồng bộ cache
-  const fetchMessages = async () => {
+  // Reset hội thoại nếu đổi tài khoản sang chính activePeer hiện tại
+  useEffect(() => {
+    if (myUsername && activePeer !== 'ALL' && activePeer.toLowerCase() === myUsername.toLowerCase()) {
+      setActivePeer('ALL');
+    }
+    setUnreadByPeer({});
+    setMessages(readCachedMessages(myUsername, activePeer));
+  }, [myUsername]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Tải danh sách thành viên để nhắn tin 1-1
+  const fetchChatUsers = useCallback(async () => {
+    const token = getToken();
+    if (!token || !myUsername) {
+      setChatUsers([]);
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/chat/users`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await safeParseJson(res);
+        const others = (data.users || []).filter(
+          u => u.username && u.username.toLowerCase() !== myUsername.toLowerCase()
+        );
+        setChatUsers(others);
+      }
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời
+    }
+  }, [myUsername]);
+
+  useEffect(() => {
+    if (isOpen || myUsername) {
+      fetchChatUsers();
+    }
+  }, [isOpen, myUsername, usersRefreshKey, fetchChatUsers]);
+
+  // Tải lịch sử tin nhắn theo hội thoại (ALL hoặc peer 1-1)
+  const fetchMessages = useCallback(async (targetPeer = activePeerRef.current) => {
+    const peerKey = targetPeer || 'ALL';
+    if (peerKey !== 'ALL' && !myUsername) return;
+
+    setMessages(readCachedMessages(myUsername, peerKey));
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE}/chat/messages?limit=50`);
+      const token = getToken();
+      const res = await fetch(
+        `${API_BASE}/chat/messages?limit=50&peer=${encodeURIComponent(peerKey)}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        }
+      );
       if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setMessages(prev => {
-            const mergedMap = new Map();
-            [...prev, ...data].forEach(m => {
-              if (m && m.id !== undefined) mergedMap.set(String(m.id), m);
-            });
-            const merged = Array.from(mergedMap.values()).sort(
-              (a, b) => new Date(a.thoi_gian || 0) - new Date(b.thoi_gian || 0)
-            );
-            writeCachedMessages(merged);
-            return merged;
-          });
+        const data = await safeParseJson(res);
+        if (Array.isArray(data)) {
+          const sorted = [...data].sort(
+            (a, b) => new Date(a.thoi_gian || 0) - new Date(b.thoi_gian || 0)
+          );
+          writeCachedMessages(myUsername, peerKey, sorted);
+          if (activePeerRef.current.toLowerCase() === peerKey.toLowerCase()) {
+            setMessages(sorted);
+          }
         }
       }
     } catch (err) {
@@ -72,72 +173,138 @@ export default function SreMessengerModal({
     } finally {
       setLoading(false);
     }
-  };
+  }, [myUsername]);
 
   useEffect(() => {
-    if (isOpen || currentUser?.username) {
-      fetchMessages();
+    if (isOpen || myUsername) {
+      fetchMessages(activePeer);
     }
-  }, [isOpen, currentUser?.username]);
+  }, [isOpen, myUsername, activePeer, fetchMessages]);
 
-  // Lắng nghe sự kiện socket realtime
+  // Lắng nghe tin nhắn realtime từ Socket.IO và phân luồng vào đúng hội thoại
   useEffect(() => {
     if (!socket) return;
 
     const handleNewMessage = (msg) => {
-      setMessages(prev => {
-        if (prev.some(m => m.id === msg.id)) return prev;
-        const next = [...prev, msg];
-        writeCachedMessages(next);
-        return next;
-      });
+      const threadKey = resolveThreadKey(msg, myUsername);
+      const cached = readCachedMessages(myUsername, threadKey);
+      if (!cached.some(m => m.id === msg.id)) {
+        writeCachedMessages(myUsername, threadKey, [...cached, msg]);
+      }
+
+      const isCurrentThread = threadKey.toLowerCase() === activePeerRef.current.toLowerCase();
+      if (isCurrentThread && isOpenRef.current) {
+        setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
+      } else if (!myUsername || (msg.nguoi_gui || '').toLowerCase() !== myUsername.toLowerCase()) {
+        setUnreadByPeer(prev => {
+          const existingKey = Object.keys(prev).find(k => k.toLowerCase() === threadKey.toLowerCase()) || threadKey;
+          return { ...prev, [existingKey]: (prev[existingKey] || 0) + 1 };
+        });
+      }
+    };
+
+    const handleSocketErr = (err) => {
+      if (err?.error) setSendError(err.error);
     };
 
     socket.on('sre_chat_message', handleNewMessage);
+    socket.on('sre_chat_error', handleSocketErr);
     return () => {
       socket.off('sre_chat_message', handleNewMessage);
+      socket.off('sre_chat_error', handleSocketErr);
     };
-  }, [socket]);
+  }, [socket, myUsername]);
 
-  // Gửi tin nhắn
+  const handleSelectPeer = (peerKey) => {
+    setActivePeer(peerKey);
+    setSendError(null);
+    setUnreadByPeer(prev => {
+      const next = { ...prev };
+      Object.keys(next).forEach(k => {
+        if (k.toLowerCase() === peerKey.toLowerCase()) delete next[k];
+      });
+      return next;
+    });
+    if (isMobileNarrow) {
+      setMobileShowThread(true);
+    }
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault();
+    setSendError(null);
     const text = input.trim();
     if (!text && !taggedLog) return;
+
+    if (!currentUser) {
+      setSendError('Vui lòng đăng nhập để gửi tin nhắn.');
+      return;
+    }
 
     const payload = {
       content: text,
       logAttachment: taggedLog || null,
-      sender: currentUser?.username || 'anonymous',
-      displayName: currentUser?.displayName || 'Người dùng SRE',
-      role: currentUser?.role || 'viewer'
+      recipient: activePeer || 'ALL',
+      sender: currentUser.username,
+      displayName: currentUser.displayName || currentUser.username,
+      role: currentUser.role || 'viewer'
     };
 
     setInput('');
     if (onClearTaggedLog) onClearTaggedLog();
 
-    // 1. Gửi qua Socket.IO nếu có kết nối
     if (socket && socket.connected) {
       socket.emit('sre_chat_send', payload);
-    } else {
-      // 2. Fallback qua REST API
-      try {
-        const token = sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
-        await fetch(`${API_BASE}/chat/messages`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify(payload)
-        });
-      } catch (err) {
-        console.error('[SRE Chat Send Error]:', err.message);
+      return;
+    }
+
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_BASE}/chat/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await safeParseJson(res, 'Không thể gửi tin nhắn');
+      if (!res.ok) {
+        setSendError(data.error || 'Không thể gửi tin nhắn');
+        return;
       }
+      if (data?.id) {
+        setMessages(prev => {
+          if (prev.some(m => m.id === data.id)) return prev;
+          const next = [...prev, data];
+          writeCachedMessages(myUsername, activePeer, next);
+          return next;
+        });
+      }
+    } catch (err) {
+      setSendError(err.message || 'Lỗi kết nối khi gửi tin nhắn');
     }
   };
 
   if (!isOpen) return null;
+
+  const filteredUsers = chatUsers.filter(u => {
+    const q = peerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (u.username || '').toLowerCase().includes(q) || (u.displayName || '').toLowerCase().includes(q);
+  });
+
+  const activeUserObj = activePeer === 'ALL'
+    ? null
+    : chatUsers.find(u => u.username.toLowerCase() === activePeer.toLowerCase());
+
+  const getUnreadCount = (peerKey) => {
+    const matchKey = Object.keys(unreadByPeer).find(k => k.toLowerCase() === peerKey.toLowerCase());
+    return matchKey ? unreadByPeer[matchKey] : 0;
+  };
+
+  const showSidebar = !isMobileNarrow || !mobileShowThread;
+  const showChatPane = !isMobileNarrow || mobileShowThread;
 
   return (
     <div
@@ -150,7 +317,7 @@ export default function SreMessengerModal({
         height: 'calc(100vh - 150px)',
         minHeight: '560px',
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: 'row',
         borderRadius: '16px',
         border: '1px solid var(--border-color)',
         background: 'var(--bg-card)',
@@ -160,313 +327,478 @@ export default function SreMessengerModal({
         position: 'fixed',
         bottom: '24px',
         right: '90px',
-        width: '420px',
+        width: '560px',
         maxWidth: 'calc(100vw - 32px)',
         height: '560px',
         maxHeight: 'calc(100vh - 120px)',
         zIndex: 9998,
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: 'row',
         borderRadius: '16px',
         border: '1px solid var(--border-color)',
         background: 'var(--bg-card)',
         backdropFilter: 'blur(20px)',
         WebkitBackdropFilter: 'blur(20px)',
-        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4), 0 0 20px rgba(6, 182, 212, 0.15)',
-        overflow: 'hidden',
-        animation: 'slideUpFade 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
+        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
+        overflow: 'hidden'
       }}
     >
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0.85rem 1.1rem',
-          borderBottom: '1px solid var(--border-color)',
-          background: 'rgba(255, 255, 255, 0.02)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(59, 130, 246, 0.2))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '1px solid rgba(6, 182, 212, 0.4)'
-            }}
-          >
-            <MessageSquare size={16} color="var(--accent-primary)" />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              Kênh Trao Đổi SRE
-              <span
-                style={{
-                  fontSize: '0.62rem',
-                  padding: '1px 6px',
-                  borderRadius: '10px',
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  color: '#10b981',
-                  border: '1px solid rgba(16, 185, 129, 0.3)'
-                }}
-              >
-                Trực tuyến
+      {/* ── CỘT TRÁI: DANH SÁCH HỘI THOẠI (KÊNH CHUNG + 1-1) ───────────────── */}
+      {showSidebar && (
+        <div
+          style={{
+            width: isMobileNarrow ? '100%' : (isTabMode ? '260px' : '195px'),
+            flexShrink: 0,
+            borderRight: isMobileNarrow ? 'none' : '1px solid var(--border-color)',
+            background: 'var(--bg-secondary)',
+            display: 'flex',
+            flexDirection: 'column'
+          }}
+        >
+          <div style={{ padding: '0.85rem 0.9rem', borderBottom: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Users size={15} color="var(--accent-primary)" />
+                Hội Thoại
               </span>
+              {!isTabMode && isMobileNarrow && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '2px' }}
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-              Phòng trao đổi sự cố giữa Admin &amp; Viewer
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <button
-            onClick={fetchMessages}
-            disabled={loading}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              padding: '0.3rem',
-              borderRadius: '6px'
-            }}
-            title="Tải lại tin nhắn"
-          >
-            <RefreshCw size={14} className={loading ? 'spin' : ''} />
-          </button>
-          {!isTabMode && (
-            <button
-              onClick={onClose}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-                padding: '0.3rem',
-                borderRadius: '6px'
-              }}
-              title="Đóng chat"
-            >
-              <X size={18} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Message List */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '1rem',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.85rem',
-          background: 'rgba(0, 0, 0, 0.08)'
-        }}
-      >
-        {messages.length === 0 ? (
-          <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-            <MessageSquare size={28} style={{ margin: '0 auto 0.5rem', opacity: 0.5 }} />
-            <p style={{ fontWeight: 600 }}>Chưa có tin nhắn nào</p>
-            <p style={{ fontSize: '0.74rem' }}>Hãy gửi tin nhắn đầu tiên để thảo luận về các sự cố log!</p>
-          </div>
-        ) : (
-          messages.map((msg, i) => {
-            const isMe = msg.nguoi_gui === currentUser?.username;
-            const isAdmin = msg.vai_tro === 'admin';
-
-            return (
-              <div
-                key={msg.id || i}
+            <div style={{ position: 'relative' }}>
+              <Search size={13} color="var(--text-muted)" style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)' }} />
+              <input
+                type="text"
+                value={peerSearch}
+                onChange={e => setPeerSearch(e.target.value)}
+                placeholder="Tìm thành viên..."
                 style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: isMe ? 'flex-end' : 'flex-start',
-                  maxWidth: '88%',
-                  alignSelf: isMe ? 'flex-end' : 'flex-start'
+                  width: '100%',
+                  padding: '0.38rem 0.55rem 0.38rem 1.8rem',
+                  fontSize: '0.76rem',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-card)',
+                  color: 'var(--text-primary)',
+                  outline: 'none'
                 }}
-              >
-                {/* Sender Header */}
-                <div
+              />
+            </div>
+          </div>
+
+          <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+            {/* Kênh SRE Chung */}
+            <button
+              type="button"
+              onClick={() => handleSelectPeer('ALL')}
+              style={{
+                width: '100%',
+                textAlign: 'left',
+                padding: '0.6rem 0.65rem',
+                borderRadius: '10px',
+                border: activePeer === 'ALL' ? '1px solid var(--accent-primary)' : '1px solid transparent',
+                background: activePeer === 'ALL' ? 'rgba(59, 130, 246, 0.14)' : 'transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                <div style={{ width: 30, height: 30, borderRadius: '9px', background: 'rgba(6, 182, 212, 0.16)', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Hash size={15} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    Kênh SRE Chung
+                  </div>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Tất cả thành viên</div>
+                </div>
+              </div>
+              {getUnreadCount('ALL') > 0 && (
+                <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#ef4444', color: '#fff' }}>
+                  {getUnreadCount('ALL')}
+                </span>
+              )}
+            </button>
+
+            <div style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--text-muted)', padding: '0.45rem 0.4rem 0.15rem', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Nhắn tin trực tiếp ({filteredUsers.length})
+            </div>
+
+            {filteredUsers.length === 0 ? (
+              <div style={{ padding: '0.6rem', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                {myUsername ? 'Chưa có thành viên khác' : 'Đăng nhập để xem thành viên'}
+              </div>
+            ) : filteredUsers.map(u => {
+              const isSelected = activePeer.toLowerCase() === u.username.toLowerCase();
+              const isUserAdmin = u.role === 'admin';
+              const unread = getUnreadCount(u.username);
+              return (
+                <button
+                  key={u.username}
+                  type="button"
+                  onClick={() => handleSelectPeer(u.username)}
                   style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '0.55rem 0.65rem',
+                    borderRadius: '10px',
+                    border: isSelected ? '1px solid var(--accent-primary)' : '1px solid transparent',
+                    background: isSelected ? 'rgba(59, 130, 246, 0.14)' : 'transparent',
+                    cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.35rem',
-                    marginBottom: '0.2rem',
-                    fontSize: '0.7rem',
-                    color: 'var(--text-secondary)'
+                    justifyContent: 'space-between',
+                    gap: '0.5rem'
                   }}
                 >
-                  <span style={{ fontWeight: 600, color: isMe ? 'var(--accent-primary)' : 'var(--text-primary)' }}>
-                    {msg.ten_hien_thi || msg.nguoi_gui}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                    <div style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: '999px',
+                      background: isUserAdmin ? 'rgba(239, 68, 68, 0.14)' : 'rgba(59, 130, 246, 0.14)',
+                      color: isUserAdmin ? '#ef4444' : '#3b82f6',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      flexShrink: 0
+                    }}>
+                      {(u.displayName || u.username).charAt(0).toUpperCase()}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '0.79rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {u.displayName || u.username}
+                      </div>
+                      <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        @{u.username} · {isUserAdmin ? 'ADMIN' : 'VIEWER'}
+                      </div>
+                    </div>
+                  </div>
+                  {unread > 0 && (
+                    <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#ef4444', color: '#fff' }}>
+                      {unread}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── CỘT PHẢI: KHUNG CHAT CHI TIẾT ──────────────────────────────────── */}
+      {showChatPane && (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          {/* Header */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '0.8rem 1rem',
+              borderBottom: '1px solid var(--border-color)',
+              background: 'rgba(255, 255, 255, 0.02)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+              {isMobileNarrow && (
+                <button
+                  type="button"
+                  onClick={() => setMobileShowThread(false)}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
+                  title="Danh sách hội thoại"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+              )}
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: '10px',
+                  background: 'rgba(6, 182, 212, 0.16)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '1px solid rgba(6, 182, 212, 0.35)',
+                  flexShrink: 0
+                }}
+              >
+                {activePeer === 'ALL' ? <MessageSquare size={16} color="var(--accent-primary)" /> : <User size={16} color="var(--accent-primary)" />}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {activePeer === 'ALL'
+                      ? 'Kênh Trao Đổi SRE Chung'
+                      : (activeUserObj?.displayName || `@${activePeer}`)}
                   </span>
                   <span
                     style={{
                       fontSize: '0.62rem',
-                      padding: '1px 5px',
-                      borderRadius: '4px',
-                      fontWeight: 700,
-                      background: isAdmin ? 'rgba(239, 68, 68, 0.15)' : 'rgba(6, 182, 212, 0.15)',
-                      color: isAdmin ? '#ef4444' : '#06b6d4',
-                      border: `1px solid ${isAdmin ? 'rgba(239, 68, 68, 0.3)' : 'rgba(6, 182, 212, 0.3)'}`
+                      padding: '1px 6px',
+                      borderRadius: '10px',
+                      background: 'rgba(16, 185, 129, 0.15)',
+                      color: '#10b981',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
+                      flexShrink: 0
                     }}
                   >
-                    {isAdmin ? 'ADMIN' : 'VIEWER'}
-                  </span>
-                  <span style={{ opacity: 0.7, fontSize: '0.62rem' }}>
-                    {msg.thoi_gian ? new Date(msg.thoi_gian).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                    {activePeer === 'ALL' ? 'Chung' : '1-1'}
                   </span>
                 </div>
-
-                {/* Message Bubble */}
-                <div
-                  style={{
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: isMe ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
-                    background: isMe
-                      ? 'linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(59, 130, 246, 0.2))'
-                      : 'var(--bg-secondary)',
-                    border: isMe ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid var(--border-color)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.84rem',
-                    lineHeight: 1.45,
-                    wordBreak: 'break-word',
-                    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)'
-                  }}
-                >
-                  {/* Tagged Log Card */}
-                  {msg.dinh_kem_log && (
-                    <div
-                      onClick={() => onInspectLog && onInspectLog(msg.dinh_kem_log)}
-                      style={{
-                        marginBottom: msg.noi_dung ? '0.5rem' : 0,
-                        padding: '0.45rem 0.6rem',
-                        borderRadius: '8px',
-                        background: 'rgba(0, 0, 0, 0.25)',
-                        border: '1px solid rgba(245, 158, 11, 0.4)',
-                        cursor: onInspectLog ? 'pointer' : 'default',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.2rem'
-                      }}
-                      title="Bấm để xem chi tiết log này"
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', fontSize: '0.68rem' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#f59e0b', fontWeight: 700 }}>
-                          <Terminal size={12} /> Log Đính Kèm
-                        </span>
-                        <span style={{ padding: '0 4px', borderRadius: '3px', background: 'rgba(239, 68, 68, 0.2)', color: '#ef4444', fontWeight: 700 }}>
-                          {msg.dinh_kem_log.level || 'ERROR'}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.72rem', fontFamily: 'monospace', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        [{msg.dinh_kem_log.service || 'unknown'}] {msg.dinh_kem_log.message}
-                      </div>
-                    </div>
-                  )}
-
-                  {msg.noi_dung}
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {activePeer === 'ALL'
+                    ? 'Trao đổi sự cố chung giữa Admin & Viewer'
+                    : `Tin nhắn riêng tư giữa @${myUsername || 'bạn'} và @${activePeer}`}
                 </div>
               </div>
-            );
-          })
-        )}
-        <div ref={messagesEndRef} />
-      </div>
+            </div>
 
-      {/* Tagged Log Preview bar in Input */}
-      {taggedLog && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '0.4rem 0.8rem',
-            background: 'rgba(245, 158, 11, 0.1)',
-            borderTop: '1px solid rgba(245, 158, 11, 0.3)',
-            fontSize: '0.75rem',
-            color: '#f59e0b'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
-            <Paperclip size={13} />
-            <span style={{ fontWeight: 600 }}>Đang gắn kèm log:</span>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px', color: 'var(--text-primary)' }}>
-              [{taggedLog.service}] {taggedLog.message}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <button
+                type="button"
+                onClick={() => fetchMessages(activePeer)}
+                disabled={loading}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.3rem', borderRadius: '6px' }}
+                title="Tải lại tin nhắn"
+              >
+                <RefreshCw size={14} className={loading ? 'spin' : ''} />
+              </button>
+              {!isTabMode && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.3rem', borderRadius: '6px' }}
+                  title="Đóng chat"
+                >
+                  <X size={18} />
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onClearTaggedLog}
-            style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', padding: '2px' }}
+
+          {/* Message List */}
+          <div
+            style={{
+              flex: 1,
+              overflowY: 'auto',
+              padding: '1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.85rem',
+              background: 'rgba(0, 0, 0, 0.08)'
+            }}
           >
-            <X size={14} />
-          </button>
+            {messages.length === 0 ? (
+              <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                <MessageSquare size={28} style={{ margin: '0 auto 0.5rem', opacity: 0.5 }} />
+                <p style={{ fontWeight: 600 }}>Chưa có tin nhắn nào</p>
+                <p style={{ fontSize: '0.74rem' }}>
+                  {activePeer === 'ALL'
+                    ? 'Hãy gửi tin nhắn đầu tiên lên kênh chung SRE!'
+                    : `Bắt đầu trao đổi trực tiếp với @${activePeer}.`}
+                </p>
+              </div>
+            ) : (
+              messages.map((msg, i) => {
+                const isMe = myUsername && msg.nguoi_gui?.toLowerCase() === myUsername.toLowerCase();
+                const isAdmin = msg.vai_tro === 'admin';
+
+                return (
+                  <div
+                    key={msg.id || i}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: isMe ? 'flex-end' : 'flex-start',
+                      maxWidth: '88%',
+                      alignSelf: isMe ? 'flex-end' : 'flex-start'
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        marginBottom: '0.2rem',
+                        fontSize: '0.7rem',
+                        color: 'var(--text-secondary)'
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, color: isMe ? 'var(--accent-primary)' : 'var(--text-primary)' }}>
+                        {msg.ten_hien_thi || msg.nguoi_gui}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.62rem',
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                          fontWeight: 700,
+                          background: isAdmin ? 'rgba(239, 68, 68, 0.15)' : 'rgba(6, 182, 212, 0.15)',
+                          color: isAdmin ? '#ef4444' : '#06b6d4',
+                          border: `1px solid ${isAdmin ? 'rgba(239, 68, 68, 0.3)' : 'rgba(6, 182, 212, 0.3)'}`
+                        }}
+                      >
+                        {isAdmin ? 'ADMIN' : 'VIEWER'}
+                      </span>
+                      <span style={{ opacity: 0.7, fontSize: '0.62rem' }}>
+                        {msg.thoi_gian ? new Date(msg.thoi_gian).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        padding: '0.65rem 0.85rem',
+                        borderRadius: isMe ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
+                        background: isMe
+                          ? 'linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(59, 130, 246, 0.2))'
+                          : 'var(--bg-secondary)',
+                        border: isMe ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid var(--border-color)',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.84rem',
+                        lineHeight: 1.45,
+                        wordBreak: 'break-word',
+                        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)'
+                      }}
+                    >
+                      {msg.dinh_kem_log && (
+                        <div
+                          onClick={() => onInspectLog && onInspectLog(msg.dinh_kem_log)}
+                          className="sre-tagged-log-card"
+                          style={{
+                            marginBottom: msg.noi_dung ? '0.5rem' : 0,
+                            cursor: onInspectLog ? 'pointer' : 'default'
+                          }}
+                          title="Bấm để xem chi tiết log này"
+                        >
+                          <div className="sre-tagged-log-header">
+                            <span className="sre-tagged-log-title">
+                              <Terminal size={12} /> Log Đính Kèm
+                            </span>
+                            <span className="sre-tagged-log-level">
+                              {msg.dinh_kem_log.level || 'ERROR'}
+                            </span>
+                          </div>
+                          <div className="sre-tagged-log-msg">
+                            [{msg.dinh_kem_log.service || 'unknown'}] {msg.dinh_kem_log.message}
+                          </div>
+                        </div>
+                      )}
+                      {msg.noi_dung}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {sendError && (
+            <div style={{ padding: '0.4rem 0.85rem', background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', fontSize: '0.74rem', borderTop: '1px solid rgba(239, 68, 68, 0.25)' }}>
+              {sendError}
+            </div>
+          )}
+
+          {taggedLog && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0.4rem 0.8rem',
+                background: 'rgba(245, 158, 11, 0.1)',
+                borderTop: '1px solid rgba(245, 158, 11, 0.3)',
+                fontSize: '0.75rem',
+                color: '#f59e0b'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
+                <Paperclip size={13} />
+                <span style={{ fontWeight: 600 }}>Đang gắn kèm log:</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px', color: 'var(--text-primary)' }}>
+                  [{taggedLog.service}] {taggedLog.message}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onClearTaggedLog}
+                style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', padding: '2px' }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSend}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.75rem 0.9rem',
+              borderTop: '1px solid var(--border-color)',
+              background: 'var(--bg-card)'
+            }}
+          >
+            <input
+              type="text"
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              placeholder={
+                !currentUser
+                  ? 'Đăng nhập để gửi tin nhắn...'
+                  : activePeer === 'ALL'
+                    ? `Nhắn tới Kênh SRE Chung (${currentUser.displayName})...`
+                    : `Nhắn riêng cho @${activePeer}...`
+              }
+              style={{
+                flex: 1,
+                padding: '0.55rem 0.8rem',
+                fontSize: '0.84rem',
+                borderRadius: '10px',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-secondary)',
+                color: 'var(--text-primary)',
+                outline: 'none'
+              }}
+              onFocus={e => (e.target.style.borderColor = 'var(--accent-primary)')}
+              onBlur={e => (e.target.style.borderColor = 'var(--border-color)')}
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() && !taggedLog}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '10px',
+                border: 'none',
+                background: input.trim() || taggedLog ? 'var(--accent-primary)' : 'var(--bg-input)',
+                color: input.trim() || taggedLog ? '#000' : 'var(--text-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: input.trim() || taggedLog ? 'pointer' : 'not-allowed',
+                flexShrink: 0
+              }}
+              title="Gửi tin nhắn"
+            >
+              <Send size={15} />
+            </button>
+          </form>
         </div>
       )}
-
-      {/* Input Bar */}
-      <form
-        onSubmit={handleSend}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.75rem 0.9rem',
-          borderTop: '1px solid var(--border-color)',
-          background: 'var(--bg-card)'
-        }}
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          placeholder={currentUser ? `Nhắn tin với tư cách ${currentUser.displayName}...` : 'Nhập tin nhắn trao đổi sự cố...'}
-          style={{
-            flex: 1,
-            padding: '0.55rem 0.8rem',
-            fontSize: '0.84rem',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-            background: 'var(--bg-secondary)',
-            color: 'var(--text-primary)',
-            outline: 'none',
-            transition: 'border 0.2s'
-          }}
-          onFocus={e => (e.target.style.borderColor = 'var(--accent-primary)')}
-          onBlur={e => (e.target.style.borderColor = 'var(--border-color)')}
-        />
-        <button
-          type="submit"
-          disabled={!input.trim() && !taggedLog}
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: '10px',
-            border: 'none',
-            background: input.trim() || taggedLog ? 'var(--accent-primary)' : 'var(--bg-input)',
-            color: input.trim() || taggedLog ? '#000' : 'var(--text-muted)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: input.trim() || taggedLog ? 'pointer' : 'not-allowed',
-            transition: 'all 0.2s ease',
-            flexShrink: 0
-          }}
-          title="Gửi tin nhắn"
-        >
-          <Send size={15} />
-        </button>
-      </form>
     </div>
   );
 }
-

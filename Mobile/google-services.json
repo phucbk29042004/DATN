@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "516018484804",
+    "project_id": "datn-ec0c7",
+    "storage_bucket": "datn-ec0c7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:516018484804:android:fa49d6caaac40b3d226e11",
+        "android_client_info": {
+          "package_name": "com.logpulse.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD_X_XL_MK6xe2GS1JaNED13n2L1gPwyBk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

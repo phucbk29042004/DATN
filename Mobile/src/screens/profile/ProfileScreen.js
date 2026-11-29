@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Info,
   ShieldCheck,
+  Users,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -100,19 +101,32 @@ export default function ProfileScreen({ navigation }) {
             <ChevronRight size={16} color={colors.textMuted} />
           </TouchableOpacity>
 
-          {/* Điều hướng sang Stack Screen Cấu Hình Báo Cáo (Chỉ Admin) */}
+          {/* Điều hướng sang Stack Screen Quản lý Tài khoản & Cấu Hình Báo Cáo (Chỉ Admin) */}
           {isAdmin ? (
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={() => navigation.navigate('AdminSettings')}
-              activeOpacity={0.7}
-            >
-              <View style={styles.menuItemLeft}>
-                <Settings size={17} color={activeBlue} />
-                <Text style={[styles.menuItemText, { color: colors.text }]}>Cấu Hình Báo Cáo & Lưu Trữ</Text>
-              </View>
-              <ChevronRight size={16} color={colors.textMuted} />
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                style={[styles.menuItem, { borderBottomColor: colors.borderSubtle, borderBottomWidth: 1 }]}
+                onPress={() => navigation.navigate('UserManagement')}
+                activeOpacity={0.7}
+              >
+                <View style={styles.menuItemLeft}>
+                  <Users size={17} color={activeBlue} />
+                  <Text style={[styles.menuItemText, { color: colors.text }]}>Quản Lý Tài Khoản</Text>
+                </View>
+                <ChevronRight size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => navigation.navigate('AdminSettings')}
+                activeOpacity={0.7}
+              >
+                <View style={styles.menuItemLeft}>
+                  <Settings size={17} color={activeBlue} />
+                  <Text style={[styles.menuItemText, { color: colors.text }]}>Cấu Hình Báo Cáo & Lưu Trữ</Text>
+                </View>
+                <ChevronRight size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            </>
           ) : (
             <View style={[styles.menuItem, { opacity: 0.65 }]}>
               <View style={styles.menuItemLeft}>

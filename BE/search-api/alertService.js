@@ -227,6 +227,134 @@ export async function sendDiscordAlert(logEntry) {
 }
 
 /**
+ * Escape ký tự HTML đặc biệt để chống XSS khi nhúng chuỗi log vào email
+ */
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Khung HTML email tối giản chuẩn vận hành SRE (Apple / Datadog Operational style)
+ */
+export function renderOperationalEmailShell({
+  badgeText,
+  badgeColor = '#0066cc',
+  title,
+  subtitle = '',
+  bodyHtml,
+  ctaUrl = process.env.DASHBOARD_URL || 'https://fedatn-xi.vercel.app',
+  ctaLabel = 'Mở Dashboard LogPulse',
+  footerText = 'Thông báo vận hành tự động từ LogPulse SRE Engine.'
+}) {
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin: 0; padding: 28px 16px; background-color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1d1d1f; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 600px; background-color: #ffffff; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden;">
+          <tr>
+            <td style="padding: 20px 24px 16px; border-bottom: 1px solid #ececee;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: #6e6e73;">
+                    LogPulse Operations
+                  </td>
+                  <td align="right">
+                    <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: ${badgeColor}; border: 1px solid ${badgeColor}; background-color: #ffffff;">
+                      ${escapeHtml(badgeText)}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+              <h1 style="margin: 10px 0 0; font-size: 18px; font-weight: 600; line-height: 1.35; color: #1d1d1f; letter-spacing: -0.2px;">
+                ${escapeHtml(title)}
+              </h1>
+              ${subtitle ? `<p style="margin: 4px 0 0; font-size: 13px; color: #6e6e73; line-height: 1.45;">${escapeHtml(subtitle)}</p>` : ''}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 20px 24px 24px;">
+              ${bodyHtml}
+              ${ctaUrl ? `
+              <div style="margin-top: 22px;">
+                <a href="${escapeHtml(ctaUrl)}" target="_blank" style="display: inline-block; padding: 9px 16px; background-color: #0066cc; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 500; border-radius: 5px;">
+                  ${escapeHtml(ctaLabel)}
+                </a>
+              </div>` : ''}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 14px 24px; background-color: #fafafa; border-top: 1px solid #ececee; font-size: 11.5px; color: #86868b; line-height: 1.5;">
+              ${escapeHtml(footerText)}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/**
+ * Tạo HTML cảnh báo sự cố chi tiết
+ */
+export function buildAlertEmailHtml(logEntry) {
+  const level = String(logEntry.level || 'INFO').toUpperCase();
+  const isFatal = level === 'FATAL';
+  const score = ((logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0) * 100).toFixed(0);
+  const serviceName = logEntry.service || logEntry.service_name || 'System';
+  const timeStr = new Date(logEntry.timestamp || Date.now()).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const levelColor = isFatal ? '#b91c1c' : (level === 'ERROR' ? '#c2410c' : '#b45309');
+  const rawMessage = (logEntry.message || logEntry.content || '(Không có nội dung)').slice(0, 1200);
+
+  const bodyHtml = `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse: collapse; font-size: 13px; margin-bottom: 18px;">
+      <tr>
+        <td style="padding: 8px 0; color: #6e6e73; width: 34%; border-bottom: 1px solid #ececee;">Dịch vụ phát sinh</td>
+        <td style="padding: 8px 0; font-weight: 600; color: #1d1d1f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border-bottom: 1px solid #ececee;">${escapeHtml(serviceName)}</td>
+      </tr>
+      <tr>
+        <td style="padding: 8px 0; color: #6e6e73; border-bottom: 1px solid #ececee;">Mức độ log</td>
+        <td style="padding: 8px 0; font-weight: 600; color: ${levelColor}; border-bottom: 1px solid #ececee;">${escapeHtml(level)}</td>
+      </tr>
+      <tr>
+        <td style="padding: 8px 0; color: #6e6e73; border-bottom: 1px solid #ececee;">Điểm bất thường (Drain)</td>
+        <td style="padding: 8px 0; font-weight: 600; color: #1d1d1f; font-variant-numeric: tabular-nums; border-bottom: 1px solid #ececee;">${score}%</td>
+      </tr>
+      <tr>
+        <td style="padding: 8px 0; color: #6e6e73; border-bottom: 1px solid #ececee;">Thời gian ghi nhận</td>
+        <td style="padding: 8px 0; color: #1d1d1f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border-bottom: 1px solid #ececee;">${escapeHtml(timeStr)} (UTC+7)</td>
+      </tr>
+    </table>
+    <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: #6e6e73; margin-bottom: 8px;">
+      Chi tiết bản ghi sự cố
+    </div>
+    <pre style="margin: 0; padding: 12px 14px; background-color: #f5f5f7; border: 1px solid #e0e0e0; border-left: 3px solid ${levelColor}; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.55; color: #1d1d1f; white-space: pre-wrap; word-break: break-word;">${escapeHtml(rawMessage)}</pre>
+  `;
+
+  return renderOperationalEmailShell({
+    badgeText: level,
+    badgeColor: levelColor,
+    title: `Cảnh báo sự cố tại ${serviceName}`,
+    subtitle: `Phát hiện bất thường vượt ngưỡng vận hành (${score}%).`,
+    bodyHtml,
+    footerText: 'Cảnh báo tự động từ LogPulse SRE Engine. Vui lòng kiểm tra trên bảng điều khiển để tiếp nhận và phân công xử lý.'
+  });
+}
+
+/**
  * Gửi cảnh báo qua Email (SMTP)
  */
 export async function sendEmailAlert(logEntry) {
@@ -239,49 +367,8 @@ export async function sendEmailAlert(logEntry) {
     return;
   }
 
-  const isFatal = logEntry.level === 'FATAL';
   const score = ((logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0) * 100).toFixed(0);
-  const timeStr = new Date(logEntry.timestamp || Date.now()).toLocaleString('vi-VN');
-  const levelColor = isFatal ? '#dc2626' : (logEntry.level === 'ERROR' ? '#ea580c' : '#f59e0b');
-
-  const htmlContent = `
-  <!DOCTYPE html>
-  <html>
-  <head><meta charset="utf-8"><title>LogPulse Alert</title></head>
-  <body style="margin: 0; padding: 24px; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-    <div style="max-width: 620px; margin: 0 auto; background-color: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden;">
-      <div style="background-color: ${levelColor}; padding: 14px 24px; color: #ffffff;">
-        <h2 style="margin: 0; font-size: 18px; font-weight: 700;">
-          Thông Báo Sự Cố: ${logEntry.service || logEntry.service_name || 'System'}
-        </h2>
-      </div>
-      <div style="padding: 24px;">
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 14px;">
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 8px 0; color: #64748b; width: 35%;">Dịch vụ:</td>
-            <td style="padding: 8px 0; font-weight: 600;">${logEntry.service || logEntry.service_name || 'System'}</td>
-          </tr>
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 8px 0; color: #64748b;">Mức độ:</td>
-            <td style="padding: 8px 0; font-weight: 600; color: ${levelColor};">${logEntry.level || 'INFO'}</td>
-          </tr>
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 8px 0; color: #64748b;">Score:</td>
-            <td style="padding: 8px 0; font-weight: 600;">${score}%</td>
-          </tr>
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 8px 0; color: #64748b;">Thời gian:</td>
-            <td style="padding: 8px 0;">${timeStr}</td>
-          </tr>
-        </table>
-        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-family: monospace; font-size: 12px; word-break: break-all; white-space: pre-wrap;">
-${(logEntry.message || logEntry.content || '').slice(0, 1000)}
-        </div>
-      </div>
-    </div>
-  </body>
-  </html>
-  `;
+  const htmlContent = buildAlertEmailHtml(logEntry);
 
   try {
     const transporter = nodemailer.createTransport({

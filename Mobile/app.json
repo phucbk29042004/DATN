@@ -13,9 +13,19 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.logpulse.mobile",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#09090b"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#0066cc"
+        }
+      ]
+    ]
   }
 }

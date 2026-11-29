@@ -631,7 +631,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats }) {
  *   - logEntry: Object log cần phân tích
  *   - lang: 'vi' | 'en'
  */
-export function AiExplainButton({ logEntry, lang }) {
+export function AiExplainButton({ logEntry, lang, secondaryAction = null }) {
   const [explanation, setExplanation] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -667,17 +667,20 @@ export function AiExplainButton({ logEntry, lang }) {
 
   return (
     <div className="ai-explain-section">
-      <button
-        className="btn-primary ai-explain-btn"
-        onClick={handleExplain}
-        disabled={loading}
-      >
-        {loading ? (
-          <><Loader size={14} className="spin" /> {isVi ? 'Đang phân tích...' : 'Analyzing...'}</>
-        ) : (
-          <><Zap size={14} /> {isVi ? 'Phân tích nguyên nhân (RCA)' : 'Analyze Root Cause (RCA)'}</>
-        )}
-      </button>
+      <div className="ai-explain-actions-row">
+        <button
+          className="btn-primary ai-explain-btn"
+          onClick={handleExplain}
+          disabled={loading}
+        >
+          {loading ? (
+            <><Loader size={14} className="spin" /> {isVi ? 'Đang phân tích...' : 'Analyzing...'}</>
+          ) : (
+            <><Zap size={14} /> {isVi ? 'Phân tích nguyên nhân (RCA)' : 'Analyze Root Cause (RCA)'}</>
+          )}
+        </button>
+        {secondaryAction}
+      </div>
 
       {error && (
         <div className="ai-explain-result ai-explain-error" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>

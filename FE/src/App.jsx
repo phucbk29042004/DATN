@@ -9,7 +9,7 @@ import {
   Settings, Download, Send, FileText, Eye, Shield, LogIn, LogOut,
   BellOff, Plus, Trash2, Check, KeyRound, ListFilter,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, HelpCircle, Play, FileSpreadsheet,
-  BarChart3, CalendarClock, Server, MessageSquare, User
+  BarChart3, CalendarClock, Server, MessageSquare, User, Users, UserCheck
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -28,7 +28,8 @@ import TabHelpModal from './components/TabHelpModal.jsx';
 import CronJobsModal from './components/CronJobsModal.jsx';
 import CustomSelect from './components/CustomSelect.jsx';
 import SreMessengerModal from './components/SreMessengerModal.jsx';
-import { API_BASE, SOCKET_URL } from './config.js';
+import UsersTab from './components/UsersTab.jsx';
+import { API_BASE, SOCKET_URL, safeParseJson } from './config.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const LEVEL_COLORS = {
@@ -204,6 +205,7 @@ export default function App() {
   const [isSidebarAdminDropdownOpen, setIsSidebarAdminDropdownOpen] = useState(false);
   const [isAdminSettingsOpen, setIsAdminSettingsOpen] = useState(false);
   const [isCronJobsModalOpen, setIsCronJobsModalOpen] = useState(false);
+  const [usersRefreshKey, setUsersRefreshKey] = useState(0);
   const [isPasswordChangeOpen, setIsPasswordChangeOpen] = useState(false);
   const adminDropdownRef = useRef(null);
   const sidebarAdminDropdownRef = useRef(null);
@@ -287,7 +289,7 @@ export default function App() {
         },
         body: JSON.stringify({ enabled, minutes, reason: 'Bảo trì hệ thống' })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       if (res.ok) {
         setMaintenanceState(data.maintenance);
         addToast(enabled ? `Đã kích hoạt chế độ bảo trì (${minutes} phút)` : 'Đã tắt chế độ bảo trì', 'success');
@@ -316,7 +318,7 @@ export default function App() {
           action_taken: meta.action_taken
         })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       if (res.ok) {
         // Cập nhật state anomalies cục bộ để UI nhảy ngay lập tức
         setAnomalies(prev => {
@@ -361,6 +363,47 @@ export default function App() {
     }
   };
 
+  const handleAssignIncident = async (anomalyId, assignee) => {
+    const token = getAuthToken();
+    try {
+      const res = await fetch(`${API_BASE}/anomalies/${anomalyId}/assignee`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ assignee })
+      });
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      if (!res.ok) {
+        throw new Error(data.error || 'Không thể giao xử lý sự cố');
+      }
+      const nextAssigned = data.incident?.assignedTo || null;
+      const nextNotes = data.incident?.notes;
+      setAnomalies(prev => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          anomalies: prev.anomalies.map(a =>
+            (a.id || a.hash_id) === anomalyId
+              ? { ...a, assigned_to: nextAssigned, incident_notes: nextNotes || a.incident_notes }
+              : a
+          )
+        };
+      });
+      if (noteModalAnomaly && (noteModalAnomaly.id || noteModalAnomaly.hash_id) === anomalyId) {
+        setNoteModalAnomaly(prev => ({
+          ...prev,
+          assigned_to: nextAssigned,
+          incident_notes: nextNotes || prev.incident_notes
+        }));
+      }
+      addToast(nextAssigned ? `Đã giao sự cố cho @${nextAssigned}` : 'Đã gỡ phân công sự cố', 'success');
+    } catch (err) {
+      addToast(err.message, 'error');
+    }
+  };
+
   const handleAddIncidentNote = async (anomalyId, noteText, noteType = 'NOTE') => {
     const token = getAuthToken();
     try {
@@ -372,7 +415,7 @@ export default function App() {
         },
         body: JSON.stringify({ note: noteText, type: noteType })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       if (res.ok) {
         setAnomalies(prev => {
           if (!prev) return prev;
@@ -440,7 +483,7 @@ export default function App() {
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         }
       });
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       if (res.ok) {
         addToast(data.message || 'Đã gửi báo cáo Daily Digest 24h thành công!', 'success');
       } else {
@@ -474,7 +517,7 @@ export default function App() {
         },
         body: JSON.stringify({ days })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       if (res.ok) {
         addToast(`Dọn dẹp thành công! Đã xóa ${data.deletedCount} log cũ hơn ${days} ngày.`, 'success');
       } else {
@@ -497,7 +540,7 @@ export default function App() {
         }
       });
       if (res.ok) {
-        const data = await res.json();
+        const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
         setConfigState(data);
       }
     } catch {
@@ -640,7 +683,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ count: 35 })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       if (!res.ok) throw new Error(data.error || 'Lỗi phát log');
 
       addToast(lang === 'vi' ? `Đã nạp thành công ${data.count} log mẫu vào hệ thống!` : `Pushed ${data.count} logs successfully!`, 'success');
@@ -788,7 +831,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/stats/kpi`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       setKpiStats(prev => {
         if (!prev) return data;
         return {
@@ -813,7 +856,7 @@ export default function App() {
       const to = new Date().toISOString();
       const res = await fetch(`${API_BASE}/logs/stats?from=${from}&to=${to}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
 
       // Time series for AreaChart
       setTimeSeriesData(data.over_time || []);
@@ -853,7 +896,7 @@ export default function App() {
       const to = new Date().toISOString();
       const res = await fetch(`${API_BASE}/anomalies?from=${from}&to=${to}&threshold=0.5&size=50`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       setAnomalies(data);
     } catch (err) {
       addToast('Không thể tải dữ liệu anomaly', 'error');
@@ -876,7 +919,7 @@ export default function App() {
       if (analyticsLevelFilter) url += `&level=${encodeURIComponent(analyticsLevelFilter)}`;
       const res = await fetch(url);
       if (res.ok) {
-        const data = await res.json();
+        const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
         setAnalyticsData(data);
       }
     } catch (err) {
@@ -898,7 +941,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/templates?size=100`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
       setTemplates(data);
     } catch (err) {
       addToast('Không thể tải Drain templates', 'error');
@@ -931,7 +974,7 @@ export default function App() {
 
       const res = await fetch(`${API_BASE}/logs/search?${params}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
 
       if (isLoadMore) {
         setSearchResults(prev => ({
@@ -986,6 +1029,9 @@ export default function App() {
     { id: 'templates', icon: Layers, label: t.navTemplates },
     { id: 'pipeline', icon: Cpu, label: isVi ? 'Sức Khỏe Pipeline' : 'Pipeline Health' },
     { id: 'sre-chat', icon: MessageSquare, label: isVi ? 'Kênh Trao Đổi SRE' : 'SRE Messenger', badge: unreadSreCount },
+    ...(currentUser?.role === 'admin'
+      ? [{ id: 'users', icon: Users, label: isVi ? 'Quản Lý Tài Khoản' : 'User Management' }]
+      : []),
   ];
 
   // Chế độ di động chỉ giữ 5 tab cốt lõi giống Mobile App (Templates & Pipeline truy cập từ Card trên Tổng quan)
@@ -1079,17 +1125,21 @@ export default function App() {
               data-tooltip={label}
               title={isSidebarCollapsed ? label : undefined}
             >
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                 <Icon size={18} />
                 {isSidebarCollapsed && badge > 0 && (
                   <span className="sidebar-collapsed-badge">{badge > 99 ? '99+' : badge}</span>
                 )}
               </div>
-              {!isSidebarCollapsed && <span style={{ flex: 1 }}>{label}</span>}
-              {!isSidebarCollapsed && badge > 0 && (
-                <span className="nav-badge-unread">{badge > 99 ? '99+' : badge}</span>
+              {!isSidebarCollapsed && (
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {label}
+                </span>
               )}
-              {!isSidebarCollapsed && activeTab === id && <ChevronRight size={14} style={{ marginLeft: 'auto' }} />}
+              {!isSidebarCollapsed && badge > 0 && (
+                <span className="nav-badge-unread" style={{ flexShrink: 0 }}>{badge > 99 ? '99+' : badge}</span>
+              )}
+              {!isSidebarCollapsed && activeTab === id && <ChevronRight size={14} style={{ marginLeft: 'auto', flexShrink: 0 }} />}
             </li>
           ))}
         </ul>
@@ -1251,6 +1301,35 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setIsSidebarAdminDropdownOpen(false);
+                        setSidebarOpen(false);
+                        setActiveTab('users');
+                      }}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '0.5rem 0.75rem',
+                        background: 'none',
+                        border: 'none',
+                        borderRadius: '8px',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.6rem',
+                        transition: 'background 0.15s'
+                      }}
+                      onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
+                      onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                    >
+                      <Users size={14} color="#3b82f6" />
+                      Quản Lý Tài Khoản
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSidebarAdminDropdownOpen(false);
                         setIsAdminSettingsOpen(true);
                       }}
                       style={{
@@ -1334,6 +1413,7 @@ export default function App() {
               {activeTab === 'templates' && t.headerTitleTemplates}
               {activeTab === 'pipeline' && (isVi ? 'Sức Khỏe Pipeline & Hạ Tầng Xử Lý' : 'Pipeline Health & Metrics')}
               {activeTab === 'sre-chat' && (isVi ? 'Kênh Trao Đổi SRE Nội Bộ' : 'Internal SRE Messenger')}
+              {activeTab === 'users' && (isVi ? 'Quản Lý Tài Khoản & Phân Quyền' : 'User & RBAC Management')}
             </h1>
             <button
               type="button"
@@ -1500,6 +1580,34 @@ export default function App() {
                           >
                             <CalendarClock size={15} color="#f59e0b" />
                             Quản Lý Cron Job
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAdminDropdownOpen(false);
+                              setActiveTab('users');
+                            }}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              padding: '0.55rem 0.8rem',
+                              background: 'none',
+                              border: 'none',
+                              borderRadius: '10px',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.6rem',
+                              transition: 'background 0.15s'
+                            }}
+                            onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
+                            onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                          >
+                            <Users size={15} color="#3b82f6" />
+                            Quản Lý Tài Khoản
                           </button>
 
                           <button
@@ -2168,6 +2276,13 @@ export default function App() {
                                       >
                                         <FileText size={11} /> {currentUser?.role === 'admin' ? t.btnAddNote : 'Biên bản & Ghi chú'} {a.incident_notes?.length > 0 && `(${a.incident_notes.length})`}
                                       </button>
+
+                                      {/* Assignee Badge */}
+                                      {a.assigned_to && (
+                                        <span className="badge" style={{ fontSize: '0.66rem', padding: '0.1rem 0.4rem', background: 'rgba(59,130,246,0.12)', color: '#3b82f6', border: '1px solid rgba(59,130,246,0.28)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                          <UserCheck size={10} /> @{a.assigned_to}
+                                        </span>
+                                      )}
 
                                       {/* Subtitle: Who resolved / acknowledged */}
                                       {(a.resolved_by || a.acknowledged_by) && (
@@ -3266,8 +3381,18 @@ export default function App() {
                 taggedLog={taggedLogForChat}
                 onClearTaggedLog={() => setTaggedLogForChat(null)}
                 onInspectLog={log => setSelectedLog(log)}
+                usersRefreshKey={usersRefreshKey}
               />
             </div>
+          )}
+
+          {/* ── TAB 7: QUẢN LÝ TÀI KHOẢN (ADMIN INFINITE SCROLL) ───────────── */}
+          {activeTab === 'users' && currentUser?.role === 'admin' && (
+            <UsersTab
+              currentUser={currentUser}
+              addToast={addToast}
+              onUsersChanged={() => setUsersRefreshKey(k => k + 1)}
+            />
           )}
 
         </div>
@@ -3295,33 +3420,26 @@ export default function App() {
               <pre className="modal-json-box">
                 {JSON.stringify(selectedLog, null, 2)}
               </pre>
-              <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
-                <AiExplainButton logEntry={selectedLog} lang={lang} />
-                <button
-                  className="toggle-btn"
-                  onClick={() => {
-                    setTaggedLogForChat(selectedLog);
-                    setActiveTab('sre-chat');
-                    setUnreadSreCount(0);
-                    setSelectedLog(null);
-                    addToast(lang === 'vi' ? 'Đã đính kèm thẻ log vào Kênh Chat SRE' : 'Log attached to SRE Chat', 'success');
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.5rem 0.9rem',
-                    borderRadius: '8px',
-                    background: 'rgba(6, 182, 212, 0.12)',
-                    border: '1px solid rgba(6, 182, 212, 0.3)',
-                    color: 'var(--accent-primary)',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <MessageSquare size={14} /> {lang === 'vi' ? 'Trao đổi trong SRE Chat' : 'Discuss in SRE Chat'}
-                </button>
+              <div style={{ marginTop: '0.75rem' }}>
+                <AiExplainButton
+                  logEntry={selectedLog}
+                  lang={lang}
+                  secondaryAction={
+                    <button
+                      type="button"
+                      className="sre-discuss-btn"
+                      onClick={() => {
+                        setTaggedLogForChat(selectedLog);
+                        setActiveTab('sre-chat');
+                        setUnreadSreCount(0);
+                        setSelectedLog(null);
+                        addToast(lang === 'vi' ? 'Đã đính kèm thẻ log vào Kênh Chat SRE' : 'Log attached to SRE Chat', 'success');
+                      }}
+                    >
+                      <MessageSquare size={14} /> {lang === 'vi' ? 'Trao đổi trong SRE Chat' : 'Discuss in SRE Chat'}
+                    </button>
+                  }
+                />
               </div>
             </div>
           </div>
@@ -3439,6 +3557,7 @@ export default function App() {
         anomaly={noteModalAnomaly}
         onAddNote={handleAddIncidentNote}
         onUpdateStatus={handleUpdateAnomalyStatus}
+        onAssignIncident={handleAssignIncident}
         currentUser={currentUser}
         lang={lang}
       />
@@ -3498,7 +3617,7 @@ export default function App() {
       {/* ── MOBILE BOTTOM NAVIGATION BAR (5 TAB CỐT LÕI GIỐNG MOBILE APP) ── */}
       <nav className="mobile-bottom-nav" aria-label="Thanh điều hướng di động">
         {mobileBottomNavItems.map(({ id, icon: Icon, label, badge }) => {
-          const isActive = id === 'account' ? (sidebarOpen || isAdminSettingsOpen || isCronJobsModalOpen || isPasswordChangeOpen) : activeTab === id;
+          const isActive = id === 'account' ? (sidebarOpen || activeTab === 'users' || isAdminSettingsOpen || isCronJobsModalOpen || isPasswordChangeOpen) : activeTab === id;
           return (
             <button
               key={id}

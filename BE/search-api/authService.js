@@ -94,6 +94,162 @@ export async function changePassword(userId, currentPassword, newPassword) {
 }
 
 /**
+ * Danh sách tài khoản đầy đủ cho Admin quản trị (không bao gồm password hash)
+ */
+export function listUsers() {
+  return db.prepare(`
+    SELECT id,
+           ten_dang_nhap AS username,
+           ten_hien_thi AS displayName,
+           vai_tro AS role,
+           ngay_tao AS createdAt,
+           lan_cuoi_dang_nhap AS lastLogin
+    FROM nguoi_dung
+    ORDER BY CASE WHEN vai_tro = 'admin' THEN 0 ELSE 1 END, LOWER(ten_dang_nhap) ASC
+  `).all();
+}
+
+/**
+ * Danh sách thành viên gọn cho Kênh chat 1-1 và Giao việc sự cố
+ */
+export function listChatDirectory() {
+  return db.prepare(`
+    SELECT ten_dang_nhap AS username,
+           ten_hien_thi AS displayName,
+           vai_tro AS role
+    FROM nguoi_dung
+    ORDER BY CASE WHEN vai_tro = 'admin' THEN 0 ELSE 1 END, LOWER(ten_dang_nhap) ASC
+  `).all();
+}
+
+/**
+ * Admin tạo tài khoản mới (admin hoặc viewer)
+ */
+export function createUser({ username, password, displayName, role = 'viewer' }, actorUsername = 'admin') {
+  const cleanUsername = (username || '').toString().trim();
+  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(cleanUsername)) {
+    throw new Error('Tên đăng nhập phải từ 3–32 ký tự (chữ cái, số, ., _, -)');
+  }
+  if (!password || String(password).length < 6) {
+    throw new Error('Mật khẩu phải có ít nhất 6 ký tự');
+  }
+  const cleanRole = role === 'admin' ? 'admin' : (role === 'viewer' ? 'viewer' : null);
+  if (!cleanRole) {
+    throw new Error('Vai trò không hợp lệ (chỉ hỗ trợ admin hoặc viewer)');
+  }
+
+  const existing = db.prepare('SELECT id FROM nguoi_dung WHERE LOWER(ten_dang_nhap) = LOWER(?)').get(cleanUsername);
+  if (existing) {
+    throw new Error(`Tài khoản "${cleanUsername}" đã tồn tại`);
+  }
+
+  const id = `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const cleanDisplay = (displayName || '').toString().trim() || cleanUsername;
+  const hash = bcrypt.hashSync(String(password), 10);
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO nguoi_dung (id, ten_dang_nhap, mat_khau_hash, ten_hien_thi, vai_tro, ngay_tao)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(id, cleanUsername, hash, cleanDisplay, cleanRole, now);
+
+  ghiNhatKyHeThong(actorUsername, 'USER_CREATE', 'Auth', { targetUsername: cleanUsername, role: cleanRole });
+  return { id, username: cleanUsername, displayName: cleanDisplay, role: cleanRole, createdAt: now, lastLogin: null };
+}
+
+/**
+ * Admin cập nhật thông tin tài khoản (tên hiển thị, vai trò, đặt lại mật khẩu)
+ */
+export function updateUser(targetId, { displayName, role, newPassword }, actor = {}) {
+  const existing = db.prepare('SELECT * FROM nguoi_dung WHERE id = ?').get(targetId);
+  if (!existing) {
+    throw new Error('Không tìm thấy tài khoản cần cập nhật');
+  }
+
+  const nextDisplay = displayName !== undefined && String(displayName).trim()
+    ? String(displayName).trim()
+    : existing.ten_hien_thi;
+
+  const nextRole = role !== undefined ? role : existing.vai_tro;
+  if (nextRole !== 'admin' && nextRole !== 'viewer') {
+    throw new Error('Vai trò không hợp lệ (chỉ hỗ trợ admin hoặc viewer)');
+  }
+
+  const isSelf = actor.id === existing.id ||
+    (actor.username && actor.username.toLowerCase() === existing.ten_dang_nhap.toLowerCase());
+  if (isSelf && nextRole !== 'admin') {
+    throw new Error('Không thể tự hạ quyền tài khoản Admin đang đăng nhập');
+  }
+
+  if (existing.vai_tro === 'admin' && nextRole !== 'admin') {
+    const adminCount = db.prepare("SELECT COUNT(*) AS cnt FROM nguoi_dung WHERE vai_tro = 'admin'").get().cnt;
+    if (adminCount <= 1) {
+      throw new Error('Hệ thống phải duy trì ít nhất một tài khoản Admin');
+    }
+  }
+
+  let nextHash = existing.mat_khau_hash;
+  if (newPassword !== undefined && String(newPassword) !== '') {
+    if (String(newPassword).length < 6) {
+      throw new Error('Mật khẩu mới phải có ít nhất 6 ký tự');
+    }
+    nextHash = bcrypt.hashSync(String(newPassword), 10);
+  }
+
+  db.prepare(`
+    UPDATE nguoi_dung
+    SET ten_hien_thi = ?, vai_tro = ?, mat_khau_hash = ?
+    WHERE id = ?
+  `).run(nextDisplay, nextRole, nextHash, targetId);
+
+  ghiNhatKyHeThong(actor.username || 'admin', 'USER_UPDATE', 'Auth', {
+    targetUsername: existing.ten_dang_nhap,
+    role: nextRole,
+    passwordReset: Boolean(newPassword)
+  });
+
+  return {
+    id: existing.id,
+    username: existing.ten_dang_nhap,
+    displayName: nextDisplay,
+    role: nextRole,
+    createdAt: existing.ngay_tao,
+    lastLogin: existing.lan_cuoi_dang_nhap
+  };
+}
+
+/**
+ * Admin xóa tài khoản
+ */
+export function deleteUser(targetId, actor = {}) {
+  const existing = db.prepare('SELECT * FROM nguoi_dung WHERE id = ?').get(targetId);
+  if (!existing) {
+    throw new Error('Không tìm thấy tài khoản cần xóa');
+  }
+
+  const isSelf = actor.id === existing.id ||
+    (actor.username && actor.username.toLowerCase() === existing.ten_dang_nhap.toLowerCase());
+  if (isSelf) {
+    throw new Error('Không thể tự xóa tài khoản đang đăng nhập');
+  }
+
+  if (existing.vai_tro === 'admin') {
+    const adminCount = db.prepare("SELECT COUNT(*) AS cnt FROM nguoi_dung WHERE vai_tro = 'admin'").get().cnt;
+    if (adminCount <= 1) {
+      throw new Error('Không thể xóa tài khoản Admin cuối cùng');
+    }
+  }
+
+  db.prepare('DELETE FROM nguoi_dung WHERE id = ?').run(targetId);
+  ghiNhatKyHeThong(actor.username || 'admin', 'USER_DELETE', 'Auth', {
+    targetUsername: existing.ten_dang_nhap,
+    role: existing.vai_tro
+  });
+
+  return { success: true, id: targetId, username: existing.ten_dang_nhap };
+}
+
+/**
  * Middleware xác thực JWT Token từ Header Authorization: Bearer <token>
  */
 export function authenticateToken(req, res, next) {

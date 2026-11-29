@@ -11,7 +11,7 @@
   "9": "scripts",
   "10": "authService.js",
   "11": "expo",
-  "12": "bgl/generate_vectors.js",
+  "12": "aiService.js",
   "13": "sqlite.js",
   "14": "opensearch.js",
   "15": "opensearchQueries.js",
@@ -25,5 +25,9 @@
   "23": "full_evaluation.js",
   "24": "vercel.json",
   "25": "parseLog",
-  "26": "statistical/detector.js"
+  "26": "statistical/detector.js",
+  "27": "pushService.js",
+  "28": "parser/index.js",
+  "29": "dotenv",
+  "31": "api_security.test.js"
 }

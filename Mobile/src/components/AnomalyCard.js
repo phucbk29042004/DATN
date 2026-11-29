@@ -137,10 +137,15 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
         </TouchableOpacity>
       </View>
 
-      {/* Subtitle if resolved */}
-      {(item.resolved_by || item.acknowledged_by) && (
+      {/* Subtitle if assigned / resolved */}
+      {(item.assigned_to || item.resolved_by || item.acknowledged_by) && (
         <Text style={[styles.resolvedByText, { color: colors.textMuted }]}>
-          {item.resolved_by ? `Đã xử lý bởi: ${item.resolved_by}` : `Đang tiếp nhận: ${item.acknowledged_by}`}
+          {[
+            item.assigned_to ? `Phụ trách: @${item.assigned_to}` : null,
+            item.resolved_by
+              ? `Đã xử lý: ${item.resolved_by}`
+              : (item.acknowledged_by ? `Đang tiếp nhận: ${item.acknowledged_by}` : null),
+          ].filter(Boolean).join(' · ')}
         </Text>
       )}
     </TouchableOpacity>

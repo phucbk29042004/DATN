@@ -21,11 +21,22 @@ const GROQ_MODELS = [...new Set([
   'qwen/qwen3-32b'
 ].filter(Boolean))];
 
-const GEMINI_MODELS = [...new Set([
-  process.env.GEMINI_MODEL,
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
   'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash'
+  'gemini-2.5-flash-lite'
+]);
+
+const ENV_GEMINI_MODEL = process.env.GEMINI_MODEL && !DEPRECATED_GEMINI_MODELS.has(process.env.GEMINI_MODEL.trim())
+  ? process.env.GEMINI_MODEL.trim()
+  : null;
+
+const GEMINI_MODELS = [...new Set([
+  ENV_GEMINI_MODEL,
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite'
 ].filter(Boolean))];
 
 const REQUEST_TIMEOUT_MS = 15000;
