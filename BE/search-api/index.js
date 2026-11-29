@@ -20,11 +20,12 @@ import {
 import { chatWithAI, explainLog } from './aiService.js';
 import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaintenanceMode, getMaintenanceMode, saveConfigToSqlite } from './alertService.js';
 import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken } from '../database/sqlite.js';
-import { loginUser, changePassword, listUsers, listChatDirectory, createUser, updateUser, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
+import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
 import { updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
 import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs } from './cronService.js';
 import { sendChatPushNotification, sendIncidentAssignedPush } from './pushService.js';
+import { uploadAvatarToCloudinary } from './cloudinaryService.js';
 import { redisSub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
 
 dotenv.config();
@@ -312,7 +313,44 @@ app.post('/api/v1/auth/login', authLimiter, async (req, res) => {
 });
 
 app.get('/api/v1/auth/me', authenticateToken, (req, res) => {
-  return res.status(200).json({ user: req.user });
+  const profile = getUserProfileById(req.user.id);
+  return res.status(200).json({ user: profile || req.user });
+});
+
+app.patch('/api/v1/auth/avatar', authenticateToken, async (req, res) => {
+  try {
+    const { imageBase64, avatarUrl } = req.body || {};
+    let nextUrl = avatarUrl ? String(avatarUrl).trim() : null;
+    if (imageBase64) {
+      nextUrl = await uploadAvatarToCloudinary(imageBase64, req.user.username);
+    }
+    const updatedUser = updateUserAvatar(req.user.id, nextUrl, req.user.username);
+    return res.status(200).json({ success: true, avatarUrl: updatedUser?.avatarUrl || nextUrl, user: updatedUser });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/v1/upload/avatar', authenticateToken, async (req, res) => {
+  try {
+    const { imageBase64, targetUserId, previewOnly = false } = req.body || {};
+    if (!imageBase64) {
+      return res.status(400).json({ error: 'Thiếu dữ liệu hình ảnh (imageBase64)' });
+    }
+    if (targetUserId && targetUserId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Chỉ Admin mới có quyền cập nhật ảnh tài khoản khác' });
+    }
+    const prefix = targetUserId || req.user.username;
+    const avatarUrl = await uploadAvatarToCloudinary(imageBase64, prefix);
+
+    let updatedUser = null;
+    if (!previewOnly && (targetUserId || req.body?.saveToProfile)) {
+      updatedUser = updateUserAvatar(targetUserId || req.user.id, avatarUrl, req.user.username);
+    }
+    return res.status(200).json({ success: true, avatarUrl, user: updatedUser });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
 });
 
 app.post('/api/v1/auth/change-password', authenticateToken, async (req, res) => {
@@ -638,11 +676,22 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
   });
 });
 
+function normalizeSqliteTimestamp(ts) {
+  if (!ts) return null;
+  const s = String(ts).trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) {
+    return `${s.replace(' ', 'T')}Z`;
+  }
+  return s;
+}
+
 // ── ENTERPRISE AUDIT & CRON HISTORY ENDPOINTS ───────────────────────────────
 app.get('/api/v1/audit/logs', requireAdmin, (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit || '100', 10), 500);
-    const logs = db.prepare('SELECT * FROM nhat_ky_he_thong ORDER BY id DESC LIMIT ?').all(limit);
+    const logs = db.prepare('SELECT * FROM nhat_ky_he_thong ORDER BY id DESC LIMIT ?')
+      .all(limit)
+      .map(l => ({ ...l, thoi_gian: normalizeSqliteTimestamp(l.thoi_gian) }));
     return res.status(200).json({ total: logs.length, logs });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -652,7 +701,9 @@ app.get('/api/v1/audit/logs', requireAdmin, (req, res) => {
 app.get('/api/v1/cron/history', requireAdmin, (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit || '50', 10), 200);
-    const history = db.prepare('SELECT * FROM lich_su_cron ORDER BY id DESC LIMIT ?').all(limit);
+    const history = db.prepare('SELECT * FROM lich_su_cron ORDER BY id DESC LIMIT ?')
+      .all(limit)
+      .map(h => ({ ...h, thoi_gian_chay: normalizeSqliteTimestamp(h.thoi_gian_chay) }));
     return res.status(200).json({ total: history.length, history });
   } catch (err) {
     return res.status(500).json({ error: err.message });

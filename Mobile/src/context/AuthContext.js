@@ -13,11 +13,40 @@ const AuthContext = createContext({
   login: async () => {},
   logout: async () => {},
   changePassword: async () => {},
+  updateCurrentUser: async () => {},
+  refreshProfile: async () => {},
 });
 
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const updateCurrentUser = async (partialOrUser) => {
+    if (!partialOrUser) return null;
+    let merged = null;
+    setCurrentUser((prev) => {
+      merged = { ...(prev || {}), ...partialOrUser };
+      return merged;
+    });
+    if (merged) {
+      await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(merged)).catch(() => {});
+    }
+    return merged;
+  };
+
+  const refreshProfile = async () => {
+    try {
+      const data = await apiClient('/api/v1/auth/me');
+      if (data?.user) {
+        await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user)).catch(() => {});
+        setCurrentUser(data.user);
+        return data.user;
+      }
+    } catch {
+      // Keep cached user when offline or unauthenticated
+    }
+    return null;
+  };
 
   useEffect(() => {
     (async () => {
@@ -27,6 +56,7 @@ export const AuthProvider = ({ children }) => {
           const parsedUser = JSON.parse(savedUser);
           setCurrentUser(parsedUser);
           registerPushDeviceForUser(parsedUser?.username).catch(() => {});
+          refreshProfile();
         }
       } catch (err) {
         console.warn('Lỗi khôi phục phiên đăng nhập:', err);
@@ -86,6 +116,8 @@ export const AuthProvider = ({ children }) => {
         login,
         logout,
         changePassword,
+        updateCurrentUser,
+        refreshProfile,
       }}
     >
       {children}

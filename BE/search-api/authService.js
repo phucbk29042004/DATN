@@ -42,15 +42,16 @@ export async function loginUser(username, password, ipAddress = '') {
     throw new Error('Mật khẩu không chính xác');
   }
 
-  // Cập nhật mốc thời gian đăng nhập gần nhất
-  db.prepare('UPDATE nguoi_dung SET lan_cuoi_dang_nhap = CURRENT_TIMESTAMP WHERE id = ?').run(user.id);
+  // Cập nhật mốc thời gian đăng nhập gần nhất chuẩn ISO UTC
+  db.prepare('UPDATE nguoi_dung SET lan_cuoi_dang_nhap = ? WHERE id = ?').run(new Date().toISOString(), user.id);
   ghiNhatKyHeThong(user.ten_dang_nhap, 'LOGIN_SUCCESS', 'Auth', { vai_tro: user.vai_tro }, ipAddress);
 
   const payload = {
     id: user.id,
     username: user.ten_dang_nhap,
     role: user.vai_tro,
-    displayName: user.ten_hien_thi
+    displayName: user.ten_hien_thi,
+    avatarUrl: user.avatar_url || null
   };
 
   const token = jwt.sign(payload, JWT_SECRET, { expiresIn: TOKEN_EXPIRES_IN });
@@ -93,6 +94,15 @@ export async function changePassword(userId, currentPassword, newPassword) {
   return { success: true, message: 'Đổi mật khẩu thành công' };
 }
 
+function normalizeDbIso(ts) {
+  if (!ts) return null;
+  const s = String(ts).trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) {
+    return `${s.replace(' ', 'T')}Z`;
+  }
+  return s;
+}
+
 /**
  * Danh sách tài khoản đầy đủ cho Admin quản trị (không bao gồm password hash)
  */
@@ -102,11 +112,39 @@ export function listUsers() {
            ten_dang_nhap AS username,
            ten_hien_thi AS displayName,
            vai_tro AS role,
+           avatar_url AS avatarUrl,
            ngay_tao AS createdAt,
            lan_cuoi_dang_nhap AS lastLogin
     FROM nguoi_dung
     ORDER BY CASE WHEN vai_tro = 'admin' THEN 0 ELSE 1 END, LOWER(ten_dang_nhap) ASC
-  `).all();
+  `).all().map(u => ({
+    ...u,
+    createdAt: normalizeDbIso(u.createdAt),
+    lastLogin: normalizeDbIso(u.lastLogin)
+  }));
+}
+
+/**
+ * Lấy thông tin 1 tài khoản theo ID (không bao gồm password hash)
+ */
+export function getUserProfileById(userId) {
+  const row = db.prepare(`
+    SELECT id,
+           ten_dang_nhap AS username,
+           ten_hien_thi AS displayName,
+           vai_tro AS role,
+           avatar_url AS avatarUrl,
+           ngay_tao AS createdAt,
+           lan_cuoi_dang_nhap AS lastLogin
+    FROM nguoi_dung
+    WHERE id = ?
+  `).get(userId);
+  if (!row) return null;
+  return {
+    ...row,
+    createdAt: normalizeDbIso(row.createdAt),
+    lastLogin: normalizeDbIso(row.lastLogin)
+  };
 }
 
 /**
@@ -116,7 +154,8 @@ export function listChatDirectory() {
   return db.prepare(`
     SELECT ten_dang_nhap AS username,
            ten_hien_thi AS displayName,
-           vai_tro AS role
+           vai_tro AS role,
+           avatar_url AS avatarUrl
     FROM nguoi_dung
     ORDER BY CASE WHEN vai_tro = 'admin' THEN 0 ELSE 1 END, LOWER(ten_dang_nhap) ASC
   `).all();
@@ -125,7 +164,7 @@ export function listChatDirectory() {
 /**
  * Admin tạo tài khoản mới (admin hoặc viewer)
  */
-export function createUser({ username, password, displayName, role = 'viewer' }, actorUsername = 'admin') {
+export function createUser({ username, password, displayName, role = 'viewer', avatarUrl = null }, actorUsername = 'admin') {
   const cleanUsername = (username || '').toString().trim();
   if (!/^[a-zA-Z0-9._-]{3,32}$/.test(cleanUsername)) {
     throw new Error('Tên đăng nhập phải từ 3–32 ký tự (chữ cái, số, ., _, -)');
@@ -145,22 +184,23 @@ export function createUser({ username, password, displayName, role = 'viewer' },
 
   const id = `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const cleanDisplay = (displayName || '').toString().trim() || cleanUsername;
+  const cleanAvatar = avatarUrl ? String(avatarUrl).trim() : null;
   const hash = bcrypt.hashSync(String(password), 10);
   const now = new Date().toISOString();
 
   db.prepare(`
-    INSERT INTO nguoi_dung (id, ten_dang_nhap, mat_khau_hash, ten_hien_thi, vai_tro, ngay_tao)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(id, cleanUsername, hash, cleanDisplay, cleanRole, now);
+    INSERT INTO nguoi_dung (id, ten_dang_nhap, mat_khau_hash, ten_hien_thi, vai_tro, avatar_url, ngay_tao)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, cleanUsername, hash, cleanDisplay, cleanRole, cleanAvatar, now);
 
   ghiNhatKyHeThong(actorUsername, 'USER_CREATE', 'Auth', { targetUsername: cleanUsername, role: cleanRole });
-  return { id, username: cleanUsername, displayName: cleanDisplay, role: cleanRole, createdAt: now, lastLogin: null };
+  return { id, username: cleanUsername, displayName: cleanDisplay, role: cleanRole, avatarUrl: cleanAvatar, createdAt: now, lastLogin: null };
 }
 
 /**
- * Admin cập nhật thông tin tài khoản (tên hiển thị, vai trò, đặt lại mật khẩu)
+ * Admin cập nhật thông tin tài khoản (tên hiển thị, vai trò, ảnh đại diện, đặt lại mật khẩu)
  */
-export function updateUser(targetId, { displayName, role, newPassword }, actor = {}) {
+export function updateUser(targetId, { displayName, role, newPassword, avatarUrl }, actor = {}) {
   const existing = db.prepare('SELECT * FROM nguoi_dung WHERE id = ?').get(targetId);
   if (!existing) {
     throw new Error('Không tìm thấy tài khoản cần cập nhật');
@@ -196,16 +236,21 @@ export function updateUser(targetId, { displayName, role, newPassword }, actor =
     nextHash = bcrypt.hashSync(String(newPassword), 10);
   }
 
+  const nextAvatar = avatarUrl !== undefined
+    ? (avatarUrl ? String(avatarUrl).trim() : null)
+    : (existing.avatar_url || null);
+
   db.prepare(`
     UPDATE nguoi_dung
-    SET ten_hien_thi = ?, vai_tro = ?, mat_khau_hash = ?
+    SET ten_hien_thi = ?, vai_tro = ?, mat_khau_hash = ?, avatar_url = ?
     WHERE id = ?
-  `).run(nextDisplay, nextRole, nextHash, targetId);
+  `).run(nextDisplay, nextRole, nextHash, nextAvatar, targetId);
 
   ghiNhatKyHeThong(actor.username || 'admin', 'USER_UPDATE', 'Auth', {
     targetUsername: existing.ten_dang_nhap,
     role: nextRole,
-    passwordReset: Boolean(newPassword)
+    passwordReset: Boolean(newPassword),
+    avatarUpdated: avatarUrl !== undefined
   });
 
   return {
@@ -213,9 +258,22 @@ export function updateUser(targetId, { displayName, role, newPassword }, actor =
     username: existing.ten_dang_nhap,
     displayName: nextDisplay,
     role: nextRole,
-    createdAt: existing.ngay_tao,
-    lastLogin: existing.lan_cuoi_dang_nhap
+    avatarUrl: nextAvatar,
+    createdAt: normalizeDbIso(existing.ngay_tao),
+    lastLogin: normalizeDbIso(existing.lan_cuoi_dang_nhap)
   };
+}
+
+/**
+ * Cập nhật riêng ảnh đại diện cho 1 tài khoản (dùng cho cả tự đổi avatar lẫn Admin)
+ */
+export function updateUserAvatar(targetId, avatarUrl, actorUsername = 'user') {
+  const existing = db.prepare('SELECT * FROM nguoi_dung WHERE id = ?').get(targetId);
+  if (!existing) throw new Error('Không tìm thấy tài khoản');
+  const cleanAvatar = avatarUrl ? String(avatarUrl).trim() : null;
+  db.prepare('UPDATE nguoi_dung SET avatar_url = ? WHERE id = ?').run(cleanAvatar, targetId);
+  ghiNhatKyHeThong(actorUsername, 'USER_AVATAR_UPDATE', 'Auth', { targetUsername: existing.ten_dang_nhap });
+  return getUserProfileById(targetId);
 }
 
 /**

@@ -168,6 +168,11 @@ function ensureSchemaMigrations() {
   if (!incidentCols.includes('nguoi_phu_trach')) {
     db.exec('ALTER TABLE su_co ADD COLUMN nguoi_phu_trach TEXT');
   }
+
+  const userCols = db.prepare('PRAGMA table_info(nguoi_dung)').all().map(c => c.name);
+  if (!userCols.includes('avatar_url')) {
+    db.exec('ALTER TABLE nguoi_dung ADD COLUMN avatar_url TEXT');
+  }
 }
 
 /**
@@ -305,15 +310,16 @@ function migrateOldIncidentsFile() {
 export function ghiNhatKyHeThong(tenNguoiDung, hanhDong, doiTuong = '', chiTiet = {}, diaChiIp = '') {
   try {
     const stmt = db.prepare(`
-      INSERT INTO nhat_ky_he_thong (ten_nguoi_dung, hanh_dong, doi_tuong, chi_tiet, dia_chi_ip)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO nhat_ky_he_thong (ten_nguoi_dung, hanh_dong, doi_tuong, chi_tiet, dia_chi_ip, thoi_gian)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       tenNguoiDung || 'Anonymous',
       hanhDong,
       doiTuong,
       typeof chiTiet === 'string' ? chiTiet : JSON.stringify(chiTiet),
-      diaChiIp
+      diaChiIp,
+      new Date().toISOString()
     );
   } catch (err) {
     console.error('[SQLite] Lỗi khi ghi nhật ký hệ thống:', err.message);
@@ -326,14 +332,15 @@ export function ghiNhatKyHeThong(tenNguoiDung, hanhDong, doiTuong = '', chiTiet 
 export function ghiLichSuCron(tenTacVu, trangThai, thoiLuongMs = 0, ketQua = '') {
   try {
     const stmt = db.prepare(`
-      INSERT INTO lich_su_cron (ten_tac_vu, trang_thai, thoi_luong_ms, ket_qua)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO lich_su_cron (ten_tac_vu, trang_thai, thoi_luong_ms, ket_qua, thoi_gian_chay)
+      VALUES (?, ?, ?, ?, ?)
     `);
     stmt.run(
       tenTacVu,
       trangThai,
       thoiLuongMs,
-      typeof ketQua === 'string' ? ketQua : JSON.stringify(ketQua)
+      typeof ketQua === 'string' ? ketQua : JSON.stringify(ketQua),
+      new Date().toISOString()
     );
   } catch (err) {
     console.error('[SQLite] Lỗi khi ghi lịch sử cron:', err.message);

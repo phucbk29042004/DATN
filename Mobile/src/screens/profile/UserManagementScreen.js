@@ -10,8 +10,10 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   UserPlus,
@@ -21,16 +23,24 @@ import {
   User,
   X,
   Check,
+  Camera,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiClient } from '../../api/client';
 
+function getInitials(name, username) {
+  const src = (name || username || 'U').trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  return src.slice(0, 2).toUpperCase();
+}
+
 export default function UserManagementScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { currentUser } = useAuth();
+  const { currentUser, updateCurrentUser } = useAuth();
   const { showToast } = useToast();
   const activeBlue = colors.link || colors.primary;
 
@@ -45,6 +55,8 @@ export default function UserManagementScreen({ navigation }) {
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('viewer');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const fetchUsers = useCallback(async () => {
@@ -69,6 +81,7 @@ export default function UserManagementScreen({ navigation }) {
     setDisplayName('');
     setPassword('');
     setRole('viewer');
+    setAvatarUrl('');
     setFormOpen(true);
   };
 
@@ -78,7 +91,54 @@ export default function UserManagementScreen({ navigation }) {
     setDisplayName(u.displayName || u.username);
     setPassword('');
     setRole(u.role || 'viewer');
+    setAvatarUrl(u.avatarUrl || '');
     setFormOpen(true);
+  };
+
+  const handlePickAvatar = async () => {
+    if (uploadingAvatar) return;
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Cần cấp quyền thư viện ảnh để tải avatar', 'error');
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.65,
+        base64: true,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      if (!asset.base64) {
+        showToast('Không thể đọc dữ liệu ảnh', 'error');
+        return;
+      }
+      const mimeType = asset.mimeType || 'image/jpeg';
+      const imageBase64 = `data:${mimeType};base64,${asset.base64}`;
+
+      setUploadingAvatar(true);
+      const res = await apiClient('/api/v1/upload/avatar', {
+        method: 'POST',
+        timeoutMs: 25000,
+        body: JSON.stringify({
+          imageBase64,
+          targetUserId: editingUser?.id,
+          previewOnly: !editingUser,
+        }),
+      });
+      setAvatarUrl(res.avatarUrl || '');
+      if (res.user && editingUser && (editingUser.id === currentUser?.id || editingUser.username === currentUser?.username)) {
+        await updateCurrentUser(res.user);
+      }
+      showToast('Đã tải ảnh đại diện lên Cloudinary!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Lỗi tải ảnh lên Cloudinary', 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
   const handleSaveUser = async () => {
@@ -91,14 +151,18 @@ export default function UserManagementScreen({ navigation }) {
     setSubmitting(true);
     try {
       if (editingUser) {
-        await apiClient(`/users/${editingUser.id}`, {
+        const res = await apiClient(`/users/${editingUser.id}`, {
           method: 'PATCH',
           body: JSON.stringify({
             displayName: displayName.trim(),
             role,
+            avatarUrl: avatarUrl || null,
             ...(password ? { newPassword: password } : {}),
           }),
         });
+        if (res.user && (editingUser.id === currentUser?.id || editingUser.username === currentUser?.username)) {
+          await updateCurrentUser(res.user);
+        }
         showToast(`Đã cập nhật @${editingUser.username}`, 'success');
       } else {
         const res = await apiClient('/users', {
@@ -108,6 +172,7 @@ export default function UserManagementScreen({ navigation }) {
             displayName: displayName.trim() || username.trim(),
             password,
             role,
+            ...(avatarUrl ? { avatarUrl } : {}),
           }),
         });
         showToast(`Đã tạo tài khoản @${res.user?.username || username.trim()}`, 'success');
@@ -190,20 +255,31 @@ export default function UserManagementScreen({ navigation }) {
                 style={[styles.userCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}
               >
                 <View style={styles.userTopRow}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.nameLine}>
-                      <Text style={[styles.displayName, { color: colors.text }]}>
-                        {u.displayName || u.username}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    {u.avatarUrl ? (
+                      <Image source={{ uri: u.avatarUrl }} style={styles.rowAvatarImg} />
+                    ) : (
+                      <View style={[styles.rowAvatarFallback, { backgroundColor: colors.primaryLight }]}>
+                        <Text style={[styles.rowAvatarInitials, { color: activeBlue }]}>
+                          {getInitials(u.displayName, u.username)}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.nameLine}>
+                        <Text style={[styles.displayName, { color: colors.text }]}>
+                          {u.displayName || u.username}
+                        </Text>
+                        {isMe && (
+                          <View style={[styles.selfPill, { backgroundColor: colors.primaryLight }]}>
+                            <Text style={[styles.selfPillText, { color: activeBlue }]}>BẠN</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={[styles.usernameText, { color: colors.textSecondary }]}>
+                        @{u.username}
                       </Text>
-                      {isMe && (
-                        <View style={[styles.selfPill, { backgroundColor: colors.primaryLight }]}>
-                          <Text style={[styles.selfPillText, { color: activeBlue }]}>BẠN</Text>
-                        </View>
-                      )}
                     </View>
-                    <Text style={[styles.usernameText, { color: colors.textSecondary }]}>
-                      @{u.username}
-                    </Text>
                   </View>
 
                   <View
@@ -270,6 +346,46 @@ export default function UserManagementScreen({ navigation }) {
               <TouchableOpacity onPress={() => setFormOpen(false)}>
                 <X size={20} color={colors.textMuted} />
               </TouchableOpacity>
+            </View>
+
+            {/* Ảnh đại diện Cloudinary */}
+            <View style={styles.modalAvatarRow}>
+              <TouchableOpacity
+                onPress={handlePickAvatar}
+                disabled={uploadingAvatar}
+                style={[styles.modalAvatarCircle, { backgroundColor: colors.primaryLight, borderColor: colors.borderSubtle }]}
+              >
+                {avatarUrl ? (
+                  <Image source={{ uri: avatarUrl }} style={styles.modalAvatarImg} />
+                ) : (
+                  <Text style={[styles.modalAvatarInitials, { color: activeBlue }]}>
+                    {getInitials(displayName, username)}
+                  </Text>
+                )}
+              </TouchableOpacity>
+              <View style={{ flex: 1, gap: 6 }}>
+                <TouchableOpacity
+                  onPress={handlePickAvatar}
+                  disabled={uploadingAvatar}
+                  style={[styles.avatarPickBtn, { borderColor: activeBlue, backgroundColor: colors.primaryLight }]}
+                >
+                  {uploadingAvatar ? (
+                    <ActivityIndicator size="small" color={activeBlue} />
+                  ) : (
+                    <>
+                      <Camera size={14} color={activeBlue} />
+                      <Text style={[styles.avatarPickText, { color: activeBlue }]}>
+                        {uploadingAvatar ? 'Đang tải...' : 'Chọn ảnh đại diện'}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                {!!avatarUrl && (
+                  <TouchableOpacity onPress={() => setAvatarUrl('')}>
+                    <Text style={{ fontSize: 11.5, color: colors.danger, fontWeight: '600' }}>Xóa ảnh đại diện</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
 
             {!editingUser && (
@@ -470,5 +586,59 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   saveBtnText: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
+  rowAvatarImg: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
+  rowAvatarFallback: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowAvatarInitials: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  modalAvatarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 10,
+  },
+  modalAvatarCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  modalAvatarImg: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  modalAvatarInitials: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  avatarPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  avatarPickText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });
 

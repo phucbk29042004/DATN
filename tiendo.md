@@ -2,6 +2,16 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [29/11/2026 23:28] — Tài Khoản & CronTab Modal UX, Bảng Viền Xanh Hệ Thống, Cloudinary Avatar (Web/Mobile) & Kiểm Toán Thao Tác
+- **Loại**: Nâng cấp UI/UX Quản trị, Lưu trữ ảnh Cloudinary Web/Mobile & Kiểm toán Cron (`UsersTab`, `CronTab`)
+- **File**: `BE/database/sqlite.js`, `BE/search-api/cloudinaryService.js`, `BE/search-api/authService.js`, `BE/search-api/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/App.jsx`, `Mobile/src/api/client.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/screens/profile/UserManagementScreen.js`, `tiendo.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. Backend & Cloudinary: Thêm cột `nguoi_dung.avatar_url`, dịch vụ ký upload ảnh `cloudinaryService.js`, API `PATCH /api/v1/auth/avatar` & `POST /api/v1/upload/avatar`, chuẩn hóa ISO timestamp cho `/api/v1/audit/logs` và `/api/v1/cron/history`.
+  2. Web (`UsersTab.jsx` & `index.css`): Đồng bộ màu xanh dương `#0284c7` toàn hệ thống & đường viền ô bảng; sửa khoảng trắng ô tìm kiếm; tách Bộ lọc SQL + Tạo/Sửa/Xóa/Chi tiết thành Modal; hỗ trợ upload Avatar Cloudinary và gắn thông báo Toast trên tất cả nút bấm.
+  3. Web (`CronTab.jsx` & `App.jsx`): Đưa Quản lý Cron Job thành tab con dưới `Báo cáo`, bỏ `"Quản Lý Tài Khoản"`/`"Quản Lý Cron Job"` khỏi menu nhỏ góc trên phải, xóa tên bảng SQL thừa và hoàn thiện bảng **Kiểm toán thao tác** đầy đủ `DD/MM/YYYY HH:mm:ss` + bộ lọc/chi tiết modal.
+  4. Mobile App: Thêm chọn/upload ảnh đại diện Cloudinary (`expo-image-picker`) tại `ProfileScreen.js` và `UserManagementScreen.js`, đồng bộ `AuthContext.refreshProfile()`.
+- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`24.43s`), `esbuild` Mobile JSX (`4/4` file) 0 lỗi.
+
 ### [29/11/2026 20:42] — Sidebar 2 Cấp (Báo Cáo), Breadcrumb Header, Nút Đăng Xuất Đáy Sidebar, Redesign UsersTab & Bỏ Hiệu Ứng Bóng
 - **Loại**: Nâng cấp bố cục điều hướng & Tinh gọn UI/UX Web (`sidebar_breadcrumb_users_polish_plan.md`)
 - **File**: `FE/public/favicon.svg`, `FE/src/index.css`, `FE/src/custom_styles.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/App.jsx`, `tiendo.md`
@@ -173,38 +183,3 @@
   1. Thêm trang Mục Lục chuẩn chỉnh sau trang bìa với đầy đủ các cấp đề mục, tab leader dấu chấm và số trang.
   2. Tách tài liệu thành 2 Section: Section 1 (Trang bìa, Mục lục) đánh số trang chữ La Mã thường (i, ii...); Section 2 (Từ Mục 1. Mở đầu trở đi) đánh số trang dạng số tự nhiên (1, 2, 3...) bắt đầu lại từ 1.
 - **Kết quả**: File DOCX hoàn thiện 100%, bố cục và phân trang chuẩn theo quy định trình bày đồ án tốt nghiệp.
-
-### [21/11/2026 21:05] — Xuất File Đề Cương Chi Tiết Mới (HoanThien.docx) Cập Nhật Toàn Bộ Kiến Trúc & Công Nghệ Thực Tế
-- **Loại**: Cập nhật tài liệu đề cương tốt nghiệp (Academic Outline Documentation)
-- **File**: `DATN_DeCuongChiTiet_HuynhNgocPhuc_1150070035_HoanThien.docx`, `tiendo.md`
-- **Mô tả**:
-  1. Tạo file đề cương mới `DATN_DeCuongChiTiet_HuynhNgocPhuc_1150070035_HoanThien.docx` kế thừa 100% style, bảng 15 tuần, font chữ, lề trang từ file gốc.
-  2. Bổ sung trọn vẹn 6 điểm nâng cấp thực tế: CSDL SQLite Enterprise 7 bảng, Hybrid Cloud (Vercel/Render/Upstash), quy trình SRE Incident Response 3 pha, Benchmark đối sánh 4 mô hình đạt F1 1.0000 trên HDFS/BGL, trực quan hóa 3D WebGL Galaxy.
-- **Kết quả**: File DOCX mới (96.9 KB) chuẩn ECMA-376 OpenXML, nội dung khớp 100% với kiến trúc mã nguồn dự án hiện hành.
-
-### [21/11/2026 11:30] — Khắc Phục Lỗi Vòng Lặp KPI Log Counter, Thiết Kế Lại Logo SRE Sentinel, Tối Ưu Codebase & Bổ Sung Graphify 3D WebGL Galaxy
-- **Loại**: Sửa lỗi dữ liệu thời gian thực, Tái thiết kế nhận diện thương hiệu, Dọn dẹp mã nguồn & Trực quan hóa 3D
-- **File**: `BE/search-api/opensearchQueries.js`, `BE/search-api/index.js`, `FE/src/App.jsx`, `FE/src/components/LoginModal.jsx`, `graphify-out/graph.html`, `graphify-out/graph_3d.html`, `tiendo.md`
-- **Mô tả**:
-  1. Backend & Frontend: Khắc phục triệt để lỗi nhảy số lặp (4.307 -> 4.302) bằng bộ đếm tích lũy động `dynamicTotalLogs` trên Backend và cơ chế chặn dưới `Math.max` trên Frontend.
-  2. Thiết kế lại Logo Login: Thay thế icon generic AI bằng biểu tượng vi tính viễn thám độc quyền SRE Sentinel (Radar Telemetry Pulse) kết hợp bảng màu Cyan/Emerald và huy hiệu bảo mật chuẩn Enterprise.
-  3. Dọn dẹp codebase: Khởi tạo thư mục scripts, chuẩn bị lưu trữ dữ liệu cũ, đảm bảo kiến trúc SQLite hoạt động chuẩn chỉ.
-  4. Nâng cấp Graphify: Tích hợp công tắc bật/tắt Physics chuyển động mượt mà vào `graph.html` và xây dựng bản dựng 3D WebGL Galaxy View `graph_3d.html` (xoay 360 độ, hạt dữ liệu phát quang, camera fly-to).
-- **Kết quả**: Tất cả các tệp biên dịch thành công 100%, bộ đếm KPI tăng liên tục không bị tụt số, giao diện chuyên nghiệp và đồ thị 3D hoạt động hoàn hảo.
-
-### [20/11/2026 19:58] — Kích Hoạt Luồng Stream Log Realtime Thông Minh & Bộ Đếm KPI Tự Tăng
-- **Loại**: Cải tiến dữ liệu thời gian thực & Tối ưu tài nguyên (Realtime Streamer & Incremental KPI Counter)
-- **File**: `BE/search-api/index.js`, `FE/src/App.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Backend: Tích hợp `startCloudLogStreamer()` tự động phát sóng log thật từ dataset HDFS/BGL mỗi 3.5s khi có client kết nối Socket.IO; tự dừng khi client ngắt kết nối.
-  2. Frontend: Cập nhật hàm lắng nghe `new_log` tự động tăng số lượng `total_logs_24h (+1)` và thống kê bất thường trên thẻ KPI Dashboard theo thời gian thực.
-- **Kết quả**: Số log trên Dashboard tự động tăng sinh động khi người dùng mở Web, tiết kiệm 100% tài nguyên Render Free, biên dịch đạt 100%.
-
-### [20/11/2026 19:35] — Tích Hợp Dataset Log Thật (HDFS/BGL) Dự Phòng Khi OpenSearch Offline & Xóa Login Demo
-- **Loại**: Xử lý dữ liệu thực nghiệm & Tinh gọn giao diện (Real Dataset Fallback Engine & Auth Cleanup)
-- **File**: `BE/datasets/real_logs_dataset.json`, `BE/search-api/opensearchQueries.js`, `FE/src/components/LoginModal.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Trích xuất 100% dữ liệu log thật từ dataset quốc tế HDFS và BGL (`real_logs_dataset.json`) kèm đầy đủ timestamp, Drain template và Anomaly score.
-  2. Cập nhật `opensearchQueries.js`: Ưu tiên OpenSearch local khi chạy máy cá nhân; tự động chuyển sang tập log thật để tính KPI, biểu đồ và bảng log khi chạy trên Render.
-  3. Xóa bỏ hoàn toàn 2 nút chọn tài khoản mẫu (Admin/Viewer) tại Modal Login, khôi phục giao diện đăng nhập chuẩn doanh nghiệp.
-- **Kết quả**: Web Cloud luôn có đầy đủ số liệu và biểu đồ log thật 100%, chạy local vẫn mượt mà với OpenSearch thật, biên dịch 100% không lỗi.

@@ -447,6 +447,80 @@ test('API JSON 404 & Push Token: Chuyển quyền sở hữu token khi đổi t�
   assert.equal(getPushTokens({ targetUsername: 'admin' }).some(t => t.token === deviceToken), false);
 });
 
+test('Avatar Persistence & ISO Audit Timestamps: Lưu avatarUrl và chuẩn hóa ngày giờ kiểm toán', async () => {
+  // 1. Viewer tự cập nhật avatar URL -> GET /auth/me trả về đúng avatarUrl
+  const sampleUrl = 'https://res.cloudinary.com/demo/image/upload/v1/logpulse/avatars/test.png';
+  const patchAvatar = await reqJson(`${apiBaseUrl}/auth/avatar`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ avatarUrl: sampleUrl })
+  });
+  assert.equal(patchAvatar.status, 200);
+  assert.equal(patchAvatar.body.avatarUrl, sampleUrl);
+  assert.equal(patchAvatar.body.user?.avatarUrl, sampleUrl);
+
+  const meRes = await reqJson(`${apiBaseUrl}/auth/me`, {
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.body.user?.avatarUrl, sampleUrl);
+
+  // Dọn lại avatar viewer về null
+  const clearAvatar = await reqJson(`${apiBaseUrl}/auth/avatar`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ avatarUrl: null })
+  });
+  assert.equal(clearAvatar.status, 200);
+
+  // 2. RBAC & Validate trên /upload/avatar
+  const missingBody = await reqJson(`${apiBaseUrl}/upload/avatar`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({})
+  });
+  assert.equal(missingBody.status, 400);
+
+  const forbiddenUpload = await reqJson(`${apiBaseUrl}/upload/avatar`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ imageBase64: 'data:image/png;base64,iVBORw0KGgo=', targetUserId: 1 })
+  });
+  assert.equal(forbiddenUpload.status, 403);
+
+  // 3. Tạo user kèm avatarUrl -> list & sửa -> xóa
+  const createdWithAvatar = await reqJson(`${apiBaseUrl}/users`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      username: 'avatar_tester',
+      password: 'Password@123',
+      displayName: 'Avatar Tester',
+      role: 'viewer',
+      avatarUrl: sampleUrl
+    })
+  });
+  assert.equal(createdWithAvatar.status, 201);
+  assert.equal(createdWithAvatar.body.user?.avatarUrl, sampleUrl);
+
+  const delAvatarTester = await reqJson(`${apiBaseUrl}/users/${createdWithAvatar.body.user.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delAvatarTester.status, 200);
+
+  // 4. Audit logs & Cron history có ngày giờ ISO hợp lệ
+  const auditRes = await reqJson(`${apiBaseUrl}/audit/logs?limit=20`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(auditRes.status, 200);
+  assert.ok(Array.isArray(auditRes.body.logs) && auditRes.body.logs.length > 0);
+  for (const row of auditRes.body.logs) {
+    assert.ok(row.thoi_gian && !Number.isNaN(new Date(row.thoi_gian).getTime()), `Invalid audit timestamp: ${row.thoi_gian}`);
+    assert.ok(String(row.thoi_gian).includes('T'), `Expected ISO format with 'T': ${row.thoi_gian}`);
+  }
+});
+
 test('Rate Limiter: Trả HTTP 429 khi vượt ngưỡng đăng nhập liên tiếp', async () => {
   let got429 = false;
   for (let i = 0; i < 18; i++) {

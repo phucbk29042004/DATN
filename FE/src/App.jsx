@@ -25,7 +25,7 @@ import PipelineHealthWidget from './components/PipelineHealthWidget.jsx';
 import IncidentNoteModal from './components/IncidentNoteModal.jsx';
 import CustomDateTimePicker from './components/CustomDateTimePicker.jsx';
 import TabHelpModal from './components/TabHelpModal.jsx';
-import CronJobsModal from './components/CronJobsModal.jsx';
+import CronTab from './components/CronTab.jsx';
 import CustomSelect from './components/CustomSelect.jsx';
 import SreMessengerModal from './components/SreMessengerModal.jsx';
 import UsersTab from './components/UsersTab.jsx';
@@ -204,7 +204,6 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isAdminDropdownOpen, setIsAdminDropdownOpen] = useState(false);
   const [isAdminSettingsOpen, setIsAdminSettingsOpen] = useState(false);
-  const [isCronJobsModalOpen, setIsCronJobsModalOpen] = useState(false);
   const [usersRefreshKey, setUsersRefreshKey] = useState(0);
   const [isPasswordChangeOpen, setIsPasswordChangeOpen] = useState(false);
   const adminDropdownRef = useRef(null);
@@ -548,11 +547,18 @@ export default function App() {
     }
   }, []);
 
-  const saveConfig = async () => {
+  const saveConfig = async (overrideConfig = null) => {
     if (currentUser?.role === 'viewer') {
       addToast(t.viewerNotice || 'Tài khoản Viewer chỉ có quyền xem, không thể lưu cấu hình.', 'error');
       return;
     }
+    const payload =
+      overrideConfig &&
+      typeof overrideConfig === 'object' &&
+      !overrideConfig.nativeEvent &&
+      'alertKeywords' in overrideConfig
+        ? overrideConfig
+        : configState;
     const token = getAuthToken();
     try {
       const res = await fetch(`${API_BASE}/config`, {
@@ -561,7 +567,7 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify(configState)
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         addToast('Lưu cấu hình hệ thống thành công!', 'success');
@@ -909,7 +915,7 @@ export default function App() {
   }, [addToast]);
 
   // ── Fetch Analytics (cho sub-tab charts) ─────────────────────────────────
-  const fetchAnalytics = useCallback(async () => {
+  const fetchAnalytics = useCallback(async (showToast = false) => {
     setAnalyticsLoading(true);
     try {
       const rangeMap = { '1h': 3600000, '6h': 21600000, '24h': 86400000, '7d': 604800000 };
@@ -921,15 +927,21 @@ export default function App() {
       if (analyticsLevelFilter) url += `&level=${encodeURIComponent(analyticsLevelFilter)}`;
       const res = await fetch(url);
       if (res.ok) {
-        const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+        const data = await safeParseJson(res, 'Không thể tải dữ liệu phân tích');
         setAnalyticsData(data);
+        if (showToast) {
+          addToast(lang === 'vi' ? 'Đã làm mới dữ liệu phân tích sự cố' : 'Analytics refreshed', 'success');
+        }
+      } else if (showToast) {
+        addToast('Không thể làm mới dữ liệu phân tích', 'error');
       }
     } catch (err) {
       console.warn('[Analytics fetch error]:', err.message);
+      if (showToast) addToast('Lỗi kết nối khi tải dữ liệu phân tích', 'error');
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [analyticsTimeRange, analyticsServiceFilter, analyticsLevelFilter]);
+  }, [analyticsTimeRange, analyticsServiceFilter, analyticsLevelFilter, addToast, lang]);
 
   useEffect(() => {
     if (activeTab === 'anomalies' && anomalySubTab === 'charts') {
@@ -1009,10 +1021,10 @@ export default function App() {
   }, [activeTab, anomalies, templates, searchResults, fetchAnomalies, fetchTemplates, handleSearch, fetchPipelineHealth]);
 
   useEffect(() => {
-    if (isAdminSettingsOpen || isCronJobsModalOpen) {
+    if (isAdminSettingsOpen || activeTab === 'cron') {
       fetchConfig();
     }
-  }, [isAdminSettingsOpen, isCronJobsModalOpen, fetchConfig]);
+  }, [isAdminSettingsOpen, activeTab, fetchConfig]);
 
   // ── Filtered Logs (Table) ────────────────────────────────────────────────
   const filteredLogs = realtimeLogs.filter(log => {
@@ -1035,6 +1047,9 @@ export default function App() {
     { id: 'templates', icon: Layers, label: t.navTemplates },
     { id: 'pipeline', icon: Cpu, label: isVi ? 'Sức khỏe Pipeline' : 'Pipeline Health' },
     { id: 'sre-chat', icon: MessageSquare, label: isVi ? 'Kênh trao đổi SRE' : 'SRE Messenger', badge: unreadSreCount },
+    ...(currentUser?.role === 'admin'
+      ? [{ id: 'cron', icon: CalendarClock, label: isVi ? 'Quản lý Cron Job' : 'Cron Jobs' }]
+      : []),
   ];
 
   const activeTabLabel =
@@ -1305,11 +1320,29 @@ export default function App() {
 
             <div className="controls-group">
               {/* Theme & Lang toggles */}
-              <button className="toggle-btn" onClick={() => setTheme(p => p === 'dark' ? 'light' : 'dark')} title="Chuyển chế độ giao diện" aria-label="Chuyển theme">
+              <button
+                className="toggle-btn"
+                onClick={() => {
+                  const next = theme === 'dark' ? 'light' : 'dark';
+                  setTheme(next);
+                  addToast(next === 'light' ? 'Đã chuyển sang chế độ Sáng (Light Mode)' : 'Đã chuyển sang chế độ Tối (Dark Mode)', 'info');
+                }}
+                title="Chuyển chế độ giao diện"
+                aria-label="Chuyển theme"
+              >
                 {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 <span className="btn-text">{theme === 'dark' ? t.themeLight : t.themeDark}</span>
               </button>
-              <button className="toggle-btn" onClick={() => setLang(p => p === 'vi' ? 'en' : 'vi')} title="Chuyển ngôn ngữ" aria-label="Chuyển ngôn ngữ">
+              <button
+                className="toggle-btn"
+                onClick={() => {
+                  const next = lang === 'vi' ? 'en' : 'vi';
+                  setLang(next);
+                  addToast(next === 'vi' ? 'Đã chuyển ngôn ngữ: Tiếng Việt' : 'Language switched: English', 'info');
+                }}
+                title="Chuyển ngôn ngữ"
+                aria-label="Chuyển ngôn ngữ"
+              >
                 <Globe size={16} />
                 <span className="btn-text">{lang === 'vi' ? 'EN' : 'VN'}</span>
               </button>
@@ -1323,8 +1356,8 @@ export default function App() {
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.35rem 0.65rem',
+                      gap: '0.45rem',
+                      padding: '0.32rem 0.65rem',
                       borderRadius: '8px',
                       cursor: 'pointer',
                       fontSize: '0.82rem',
@@ -1332,7 +1365,15 @@ export default function App() {
                     }}
                     title={`Đang đăng nhập: ${currentUser.displayName} (${currentUser.role})`}
                   >
-                    <Shield size={14} color={currentUser.role === 'admin' ? 'var(--accent-primary)' : '#38bdf8'} />
+                    {currentUser.avatarUrl ? (
+                      <img
+                        src={currentUser.avatarUrl}
+                        alt={currentUser.displayName || currentUser.username}
+                        style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                      />
+                    ) : (
+                      <Shield size={14} color={currentUser.role === 'admin' ? 'var(--accent-primary)' : '#38bdf8'} />
+                    )}
                     <span>{currentUser.role === 'admin' ? (t.roleAdmin || 'Admin') : (t.roleViewer || 'Viewer')}</span>
                     <ChevronRight size={12} style={{ transform: isAdminDropdownOpen ? 'rotate(90deg)' : 'rotate(0)', transition: 'transform 0.2s', color: 'var(--text-muted)' }} />
                   </button>
@@ -1342,7 +1383,7 @@ export default function App() {
                       position: 'absolute',
                       top: 'calc(100% + 8px)',
                       right: 0,
-                      minWidth: '220px',
+                      minWidth: '230px',
                       background: 'var(--bg-card)',
                       border: '1px solid var(--border-color)',
                       borderRadius: '16px',
@@ -1353,10 +1394,23 @@ export default function App() {
                       animation: 'modalFadeIn 0.15s ease'
                     }}>
                       {/* User Info Header */}
-                      <div style={{ padding: '0.6rem 0.8rem', borderBottom: '1px solid var(--border-color-subtle)', marginBottom: '0.35rem' }}>
-                        <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)' }}>{currentUser.displayName}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          @{currentUser.username} · <span style={{ textTransform: 'uppercase', color: currentUser.role === 'admin' ? '#818cf8' : '#38bdf8', fontWeight: 600 }}>{currentUser.role}</span>
+                      <div style={{ padding: '0.6rem 0.8rem', borderBottom: '1px solid var(--border-color-subtle)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                        {currentUser.avatarUrl ? (
+                          <img
+                            src={currentUser.avatarUrl}
+                            alt={currentUser.displayName || currentUser.username}
+                            style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border-color)', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <span className="user-avatar-circle" style={{ width: 34, height: 34, fontSize: '0.78rem', backgroundColor: 'var(--accent-primary)' }}>
+                            {(currentUser.displayName || currentUser.username || 'U').slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentUser.displayName}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                            @{currentUser.username} · <span style={{ textTransform: 'uppercase', color: 'var(--accent-primary)', fontWeight: 600 }}>{currentUser.role}</span>
+                          </div>
                         </div>
                       </div>
 
@@ -1420,91 +1474,33 @@ export default function App() {
 
                       {/* Cấu hình & Báo cáo (Cho Admin) */}
                       {currentUser.role === 'admin' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAdminDropdownOpen(false);
-                              setIsCronJobsModalOpen(true);
-                            }}
-                            style={{
-                              width: '100%',
-                              textAlign: 'left',
-                              padding: '0.55rem 0.8rem',
-                              background: 'none',
-                              border: 'none',
-                              borderRadius: '10px',
-                              color: 'var(--text-primary)',
-                              fontSize: '0.84rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.6rem',
-                              transition: 'background 0.15s'
-                            }}
-                            onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                            onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                          >
-                            <CalendarClock size={15} color="#f59e0b" />
-                            Quản Lý Cron Job
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAdminDropdownOpen(false);
-                              setActiveTab('users');
-                            }}
-                            style={{
-                              width: '100%',
-                              textAlign: 'left',
-                              padding: '0.55rem 0.8rem',
-                              background: 'none',
-                              border: 'none',
-                              borderRadius: '10px',
-                              color: 'var(--text-primary)',
-                              fontSize: '0.84rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.6rem',
-                              transition: 'background 0.15s'
-                            }}
-                            onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                            onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                          >
-                            <Users size={15} color="#3b82f6" />
-                            Quản Lý Tài Khoản
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAdminDropdownOpen(false);
-                              setIsAdminSettingsOpen(true);
-                            }}
-                            style={{
-                              width: '100%',
-                              textAlign: 'left',
-                              padding: '0.55rem 0.8rem',
-                              background: 'none',
-                              border: 'none',
-                              borderRadius: '10px',
-                              color: 'var(--text-primary)',
-                              fontSize: '0.84rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.6rem',
-                              transition: 'background 0.15s'
-                            }}
-                            onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                            onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                          >
-                            <Settings size={15} color="var(--accent-primary)" />
-                            Cấu Hình & Báo Cáo
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAdminDropdownOpen(false);
+                            setIsAdminSettingsOpen(true);
+                          }}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '0.55rem 0.8rem',
+                            background: 'none',
+                            border: 'none',
+                            borderRadius: '10px',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.6rem',
+                            transition: 'background 0.15s'
+                          }}
+                          onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
+                          onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                        >
+                          <Settings size={15} color="var(--accent-primary)" />
+                          Cấu Hình & Báo Cáo
+                        </button>
                       )}
 
                       {/* Đăng xuất */}
@@ -2228,7 +2224,7 @@ export default function App() {
                     )}
                     <button
                       className="toggle-btn"
-                      onClick={fetchAnalytics}
+                      onClick={() => fetchAnalytics(true)}
                       disabled={analyticsLoading}
                       title="Làm mới dữ liệu phân tích"
                       style={{ marginLeft: 'auto' }}
@@ -2758,6 +2754,7 @@ export default function App() {
                       const from = new Date(Date.now() - 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
+                      addToast(isVi ? 'Đã chọn mốc thời gian 1 giờ qua' : 'Selected last 1 hour', 'info');
                     }}
                   >
                     {t.quick1h}
@@ -2771,6 +2768,7 @@ export default function App() {
                       const from = new Date(Date.now() - 24 * 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
+                      addToast(isVi ? 'Đã chọn mốc thời gian 24 giờ qua' : 'Selected last 24 hours', 'info');
                     }}
                   >
                     {t.quick24h}
@@ -2784,6 +2782,7 @@ export default function App() {
                       const from = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
+                      addToast(isVi ? 'Đã chọn mốc thời gian 7 ngày qua' : 'Selected last 7 days', 'info');
                     }}
                   >
                     {t.quick7d}
@@ -2796,6 +2795,7 @@ export default function App() {
                       onClick={() => {
                         setSearchFrom('');
                         setSearchTo('');
+                        addToast(isVi ? 'Đã xóa bộ lọc khoảng thời gian' : 'Cleared time range filter', 'info');
                       }}
                     >
                       <RotateCcw size={12} />
@@ -3193,7 +3193,10 @@ export default function App() {
                           <div style={{ textAlign: 'center', padding: '0.75rem 0' }}>
                             <button
                               className="toggle-btn"
-                              onClick={() => setDisplayedTemplatesCount(prev => prev + 10)}
+                              onClick={() => {
+                                setDisplayedTemplatesCount(prev => prev + 10);
+                                addToast(isVi ? 'Đã tải thêm 10 mẫu Drain' : 'Loaded 10 more templates', 'info');
+                              }}
                               style={{
                                 padding: '0.45rem 1.25rem',
                                 fontSize: '0.8rem',
@@ -3259,6 +3262,30 @@ export default function App() {
               currentUser={currentUser}
               addToast={addToast}
               onUsersChanged={() => setUsersRefreshKey(k => k + 1)}
+              onCurrentUserUpdated={(updatedUser) => {
+                setCurrentUser(updatedUser);
+                try {
+                  sessionStorage.setItem('logpulse_auth_user', JSON.stringify(updatedUser));
+                } catch {
+                  // ignore
+                }
+              }}
+            />
+          )}
+
+          {/* ── TAB 8: QUẢN LÝ CRON JOB & KIỂM TOÁN THAO TÁC ────────────────── */}
+          {activeTab === 'cron' && currentUser?.role === 'admin' && (
+            <CronTab
+              configState={configState}
+              setConfigState={setConfigState}
+              saveConfig={saveConfig}
+              handleTriggerDailyDigest={handleTriggerDailyDigest}
+              isTriggeringDigest={isTriggeringDigest}
+              handleRunRetentionCleanup={handleRunRetentionCleanup}
+              isCleaningRetention={isCleaningRetention}
+              currentUser={currentUser}
+              addToast={addToast}
+              lang={lang}
             />
           )}
 
@@ -3454,20 +3481,6 @@ export default function App() {
         handleExportExcel={handleExportExcel}
       />
 
-      {/* ── CRON JOBS MANAGER MODAL ─────────────────────────────────────────── */}
-      <CronJobsModal
-        isOpen={isCronJobsModalOpen}
-        onClose={() => setIsCronJobsModalOpen(false)}
-        configState={configState}
-        setConfigState={setConfigState}
-        saveConfig={saveConfig}
-        handleTriggerDailyDigest={handleTriggerDailyDigest}
-        handleRunRetentionCleanup={handleRunRetentionCleanup}
-        isCleaningRetention={isCleaningRetention}
-        lang={lang}
-        currentUser={currentUser}
-      />
-
       {/* ── PASSWORD CHANGE MODAL ────────────────────────────────────────────── */}
       <PasswordChangeModal
         isOpen={isPasswordChangeOpen}
@@ -3487,7 +3500,7 @@ export default function App() {
       {/* ── MOBILE BOTTOM NAVIGATION BAR (5 TAB CỐT LÕI GIỐNG MOBILE APP) ── */}
       <nav className="mobile-bottom-nav" aria-label="Thanh điều hướng di động">
         {mobileBottomNavItems.map(({ id, icon: Icon, label, badge }) => {
-          const isActive = id === 'account' ? (isAdminDropdownOpen || activeTab === 'users' || isAdminSettingsOpen || isCronJobsModalOpen || isPasswordChangeOpen) : activeTab === id;
+          const isActive = id === 'account' ? (isAdminDropdownOpen || activeTab === 'users' || activeTab === 'cron' || isAdminSettingsOpen || isPasswordChangeOpen) : activeTab === id;
           return (
             <button
               key={id}

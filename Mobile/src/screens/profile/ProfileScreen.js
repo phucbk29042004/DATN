@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,11 @@ import {
   Switch,
   Alert,
   ScrollView,
+  Image,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import {
   KeyRound,
   Settings,
@@ -19,15 +22,60 @@ import {
   Info,
   ShieldCheck,
   Users,
+  Camera,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { apiClient } from '../../api/client';
 
 export default function ProfileScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, toggleTheme } = useTheme();
-  const { currentUser, isAdmin, logout } = useAuth();
+  const { currentUser, isAdmin, logout, updateCurrentUser } = useAuth();
+  const { showToast } = useToast();
   const activeBlue = colors.link || colors.primary;
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const handleChangeAvatar = async () => {
+    if (uploadingAvatar) return;
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Cần cấp quyền truy cập thư viện ảnh để đổi avatar', 'error');
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.65,
+        base64: true,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      if (!asset.base64) {
+        showToast('Không đọc được dữ liệu ảnh từ thiết bị', 'error');
+        return;
+      }
+      const mimeType = asset.mimeType || 'image/jpeg';
+      const imageBase64 = `data:${mimeType};base64,${asset.base64}`;
+
+      setUploadingAvatar(true);
+      const res = await apiClient('/api/v1/auth/avatar', {
+        method: 'PATCH',
+        timeoutMs: 25000,
+        body: JSON.stringify({ imageBase64 }),
+      });
+      const nextUser = res.user || { ...currentUser, avatarUrl: res.avatarUrl };
+      await updateCurrentUser(nextUser);
+      showToast('Đã cập nhật ảnh đại diện thành công!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Lỗi tải ảnh đại diện lên Cloudinary', 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleLogoutPress = () => {
     Alert.alert(
@@ -50,9 +98,25 @@ export default function ProfileScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* User Card */}
         <View style={[styles.profileCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-          <View style={[styles.avatarCircle, { backgroundColor: colors.primaryLight }]}>
-            <ShieldCheck size={28} color={activeBlue} />
-          </View>
+          <TouchableOpacity
+            onPress={handleChangeAvatar}
+            disabled={uploadingAvatar}
+            activeOpacity={0.8}
+            style={[styles.avatarCircle, { backgroundColor: colors.primaryLight, borderColor: colors.borderSubtle, borderWidth: 1 }]}
+          >
+            {currentUser?.avatarUrl ? (
+              <Image source={{ uri: currentUser.avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <ShieldCheck size={28} color={activeBlue} />
+            )}
+            <View style={[styles.cameraBadge, { backgroundColor: activeBlue, borderColor: colors.surface }]}>
+              {uploadingAvatar ? (
+                <ActivityIndicator size={10} color="#ffffff" />
+              ) : (
+                <Camera size={11} color="#ffffff" />
+              )}
+            </View>
+          </TouchableOpacity>
           <View style={styles.profileInfo}>
             <Text style={[styles.profileName, { color: colors.text }]}>
               {currentUser?.displayName || currentUser?.username}
@@ -185,9 +249,26 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   avatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  avatarImage: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
