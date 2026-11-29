@@ -2,6 +2,15 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [29/11/2026 20:42] — Sidebar 2 Cấp (Báo Cáo), Breadcrumb Header, Nút Đăng Xuất Đáy Sidebar, Redesign UsersTab & Bỏ Hiệu Ứng Bóng
+- **Loại**: Nâng cấp bố cục điều hướng & Tinh gọn UI/UX Web (`sidebar_breadcrumb_users_polish_plan.md`)
+- **File**: `FE/public/favicon.svg`, `FE/src/index.css`, `FE/src/custom_styles.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/App.jsx`, `tiendo.md`
+- **Mô tả**:
+  1. Khắc phục 404 thiếu `FE/public/favicon.svg`; reset `activeTab='overview'` khi đăng xuất & đăng nhập mọi tài khoản; lọc chính chủ ở `unreadSreCount`.
+  2. Cấu trúc lại Sidebar thành 2 cấp (`Tổng quan` bên ngoài + `Báo cáo` bấm đóng/mở với mũi tên xuống `ChevronDown`, đặt `Quản lý tài khoản` đầu tiên), thêm Breadcrumb `Trang chủ > Báo cáo > ... (?)` trên Header và đổi đáy Sidebar thành nút `Đăng Xuất`.
+  3. Design lại `UsersTab.jsx` theo layout tối giản (thanh công cụ 1 hàng, bảng header nhấn, avatar tròn 2 chữ cái, nút icon nhỏ, Infinite Scroll); gỡ bỏ hiệu ứng bóng/shimmer khỏi Toast, Skeleton, Header, Live Dot, Badge & mở rộng full chiều rộng cho Tab Kênh Trao Đổi SRE.
+- **Kết quả**: `FE vite build` đạt **2341 modules** (`10.46s`), `BE npm test` đạt **13/13 pass**.
+
 ### [29/11/2026 20:05] — Tab Tài Khoản Infinite Scroll, Sửa Lỗi UI/Light Mode, JSON 404 & Thông Báo Đẩy Mobile Firebase
 - **Loại**: Nâng cấp UI/UX, Xử lý lỗi API/CORS-404 & Tích hợp Push Notification Mobile (`ui_tabs_contrast_404_fcm_plan.md`)
 - **File**: `.gitignore`, `BE/database/sqlite.js`, `BE/search-api/pushService.js`, `BE/search-api/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/config.js`, `FE/src/components/UsersTab.jsx`, `FE/src/components/AiAssistant.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/App.jsx`, `FE/src/index.css`, `Mobile/app.json`, `Mobile/package.json`, `Mobile/src/services/pushNotifications.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/navigation/RootNavigator.js`, `tiendo.md`, `kientruchethong.md`

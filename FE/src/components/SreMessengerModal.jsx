@@ -312,16 +312,14 @@ export default function SreMessengerModal({
       style={isTabMode ? {
         position: 'relative',
         width: '100%',
-        maxWidth: '1200px',
-        margin: '0 auto',
-        height: 'calc(100vh - 150px)',
-        minHeight: '560px',
+        height: 'calc(100vh - 102px)',
+        minHeight: '500px',
         display: 'flex',
         flexDirection: 'row',
-        borderRadius: '16px',
+        borderRadius: '14px',
         border: '1px solid var(--border-color)',
         background: 'var(--bg-card)',
-        boxShadow: 'var(--shadow-card)',
+        boxShadow: 'none',
         overflow: 'hidden'
       } : {
         position: 'fixed',
@@ -334,12 +332,10 @@ export default function SreMessengerModal({
         zIndex: 9998,
         display: 'flex',
         flexDirection: 'row',
-        borderRadius: '16px',
+        borderRadius: '14px',
         border: '1px solid var(--border-color)',
         background: 'var(--bg-card)',
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
-        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
+        boxShadow: 'none',
         overflow: 'hidden'
       }}
     >

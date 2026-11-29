@@ -5,7 +5,7 @@ import {
   Activity, AlertTriangle, Database, Layers, Search,
   BarChart2, ShieldAlert, CheckCircle, Clock, Zap,
   Filter, Sun, Moon, Globe, Cpu, Menu, X,
-  ChevronRight, TrendingUp, TrendingDown, RefreshCw, Calendar,
+  ChevronRight, ChevronDown, Home, TrendingUp, TrendingDown, RefreshCw, Calendar,
   Settings, Download, Send, FileText, Eye, Shield, LogIn, LogOut,
   BellOff, Plus, Trash2, Check, KeyRound, ListFilter,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, HelpCircle, Play, FileSpreadsheet,
@@ -128,6 +128,7 @@ export default function App() {
   const [lang, setLang] = useState('vi');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isReportMenuOpen, setIsReportMenuOpen] = useState(true);
   const [visibleRealtimeCount, setVisibleRealtimeCount] = useState(10);
   const { toasts, addToast, removeToast } = useToast();
 
@@ -202,13 +203,11 @@ export default function App() {
   });
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isAdminDropdownOpen, setIsAdminDropdownOpen] = useState(false);
-  const [isSidebarAdminDropdownOpen, setIsSidebarAdminDropdownOpen] = useState(false);
   const [isAdminSettingsOpen, setIsAdminSettingsOpen] = useState(false);
   const [isCronJobsModalOpen, setIsCronJobsModalOpen] = useState(false);
   const [usersRefreshKey, setUsersRefreshKey] = useState(0);
   const [isPasswordChangeOpen, setIsPasswordChangeOpen] = useState(false);
   const adminDropdownRef = useRef(null);
-  const sidebarAdminDropdownRef = useRef(null);
   const [isHealthModalOpen, setIsHealthModalOpen] = useState(false);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [isGeneratingLogs, setIsGeneratingLogs] = useState(false);
@@ -262,9 +261,6 @@ export default function App() {
     const handleClickOutside = (e) => {
       if (adminDropdownRef.current && !adminDropdownRef.current.contains(e.target)) {
         setIsAdminDropdownOpen(false);
-      }
-      if (sidebarAdminDropdownRef.current && !sidebarAdminDropdownRef.current.contains(e.target)) {
-        setIsSidebarAdminDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -451,6 +447,10 @@ export default function App() {
     localStorage.removeItem('logpulse_auth_token');
     localStorage.removeItem('logpulse_auth_user');
     setCurrentUser(null);
+    setActiveTab('overview');
+    setIsReportMenuOpen(true);
+    setUnreadSreCount(0);
+    setIsAdminDropdownOpen(false);
     addToast('Đã đăng xuất tài khoản', 'info');
   };
 
@@ -804,9 +804,11 @@ export default function App() {
       });
     });
 
-    // Lắng nghe tin nhắn mới từ Kênh Trao Đổi SRE để hiển thị badge thông báo
+    // Lắng nghe tin nhắn mới từ Kênh Trao Đổi SRE để hiển thị badge thông báo số tin chưa đọc
     socket.on('sre_chat_message', (msg) => {
-      if (activeTabRef.current !== 'sre-chat') {
+      const sender = String(msg?.nguoi_gui || '').toLowerCase();
+      const me = String(currentUser?.username || '').toLowerCase();
+      if (activeTabRef.current !== 'sre-chat' && (!me || sender !== me)) {
         setUnreadSreCount(prev => prev + 1);
       }
     });
@@ -1022,17 +1024,23 @@ export default function App() {
     return matchSearch && matchLevel;
   });
 
-  const navItems = [
-    { id: 'overview', icon: Activity, label: t.navOverview },
+  const overviewNavItem = { id: 'overview', icon: Activity, label: isVi ? 'Tổng quan' : 'Overview' };
+
+  const reportChildItems = [
+    ...(currentUser?.role === 'admin'
+      ? [{ id: 'users', icon: Users, label: isVi ? 'Quản lý tài khoản' : 'User Management' }]
+      : []),
     { id: 'anomalies', icon: AlertTriangle, label: t.navAnomalies },
     { id: 'search', icon: Search, label: t.navSearch },
     { id: 'templates', icon: Layers, label: t.navTemplates },
-    { id: 'pipeline', icon: Cpu, label: isVi ? 'Sức Khỏe Pipeline' : 'Pipeline Health' },
-    { id: 'sre-chat', icon: MessageSquare, label: isVi ? 'Kênh Trao Đổi SRE' : 'SRE Messenger', badge: unreadSreCount },
-    ...(currentUser?.role === 'admin'
-      ? [{ id: 'users', icon: Users, label: isVi ? 'Quản Lý Tài Khoản' : 'User Management' }]
-      : []),
+    { id: 'pipeline', icon: Cpu, label: isVi ? 'Sức khỏe Pipeline' : 'Pipeline Health' },
+    { id: 'sre-chat', icon: MessageSquare, label: isVi ? 'Kênh trao đổi SRE' : 'SRE Messenger', badge: unreadSreCount },
   ];
+
+  const activeTabLabel =
+    activeTab === 'overview'
+      ? t.headerTitleOverview
+      : (reportChildItems.find(item => item.id === activeTab)?.label || t.headerTitleOverview);
 
   // Chế độ di động chỉ giữ 5 tab cốt lõi giống Mobile App (Templates & Pipeline truy cập từ Card trên Tổng quan)
   const mobileBottomNavItems = [
@@ -1045,11 +1053,15 @@ export default function App() {
 
   const handleNavClick = (id) => {
     if (id === 'account') {
-      setSidebarOpen(true);
-      setIsSidebarAdminDropdownOpen(true);
+      setSidebarOpen(false);
+      setIsAdminDropdownOpen(prev => !prev);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     setActiveTab(id);
+    if (id !== 'overview') {
+      setIsReportMenuOpen(true);
+    }
     if (id === 'sre-chat') {
       setUnreadSreCount(0);
     }
@@ -1066,6 +1078,9 @@ export default function App() {
           onClose={() => {}}
           onLoginSuccess={(user) => {
             setCurrentUser(user);
+            setActiveTab('overview');
+            setIsReportMenuOpen(true);
+            setUnreadSreCount(0);
             addToast(`Đăng nhập thành công! Xin chào ${user.displayName}`, 'success');
           }}
           lang={lang}
@@ -1113,282 +1128,125 @@ export default function App() {
         </div>
 
         <ul className="nav-menu" role="navigation" aria-label="Menu chính">
-          {navItems.map(({ id, icon: Icon, label, badge }) => (
-            <li
-              key={id}
-              className={`nav-item ${activeTab === id ? 'active' : ''}`}
-              onClick={() => handleNavClick(id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={e => e.key === 'Enter' && handleNavClick(id)}
-              aria-current={activeTab === id ? 'page' : undefined}
-              data-tooltip={label}
-              title={isSidebarCollapsed ? label : undefined}
-            >
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-                <Icon size={18} />
-                {isSidebarCollapsed && badge > 0 && (
-                  <span className="sidebar-collapsed-badge">{badge > 99 ? '99+' : badge}</span>
-                )}
-              </div>
-              {!isSidebarCollapsed && (
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {label}
-                </span>
+          {/* 1. Tab Tổng Quan nằm bên ngoài */}
+          <li
+            key={overviewNavItem.id}
+            className={`nav-item ${activeTab === overviewNavItem.id ? 'active' : ''}`}
+            onClick={() => handleNavClick(overviewNavItem.id)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={e => e.key === 'Enter' && handleNavClick(overviewNavItem.id)}
+            aria-current={activeTab === overviewNavItem.id ? 'page' : undefined}
+            data-tooltip={overviewNavItem.label}
+            title={isSidebarCollapsed ? overviewNavItem.label : undefined}
+          >
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+              <overviewNavItem.icon size={18} />
+            </div>
+            {!isSidebarCollapsed && (
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {overviewNavItem.label}
+              </span>
+            )}
+          </li>
+
+          {/* 2. Nhóm Tab Báo Cáo (Click mở/đóng, mũi tên chỉa xuống khi mở) */}
+          <li
+            className="nav-item"
+            onClick={() => setIsReportMenuOpen(prev => !prev)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={e => e.key === 'Enter' && setIsReportMenuOpen(prev => !prev)}
+            aria-expanded={isReportMenuOpen}
+            data-tooltip={isVi ? 'Báo cáo' : 'Reports'}
+            title={isSidebarCollapsed ? (isVi ? 'Báo cáo' : 'Reports') : undefined}
+          >
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+              <BarChart3 size={18} />
+              {isSidebarCollapsed && !isReportMenuOpen && unreadSreCount > 0 && (
+                <span className="sidebar-collapsed-badge">{unreadSreCount > 99 ? '99+' : unreadSreCount}</span>
               )}
-              {!isSidebarCollapsed && badge > 0 && (
-                <span className="nav-badge-unread" style={{ flexShrink: 0 }}>{badge > 99 ? '99+' : badge}</span>
-              )}
-              {!isSidebarCollapsed && activeTab === id && <ChevronRight size={14} style={{ marginLeft: 'auto', flexShrink: 0 }} />}
-            </li>
-          ))}
+            </div>
+            {!isSidebarCollapsed && (
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {isVi ? 'Báo cáo' : 'Reports'}
+              </span>
+            )}
+            {!isSidebarCollapsed && !isReportMenuOpen && unreadSreCount > 0 && (
+              <span className="nav-badge-unread">{unreadSreCount > 99 ? '99+' : unreadSreCount}</span>
+            )}
+            {!isSidebarCollapsed && (
+              isReportMenuOpen
+                ? <ChevronDown size={15} style={{ marginLeft: 'auto', flexShrink: 0 }} />
+                : <ChevronRight size={15} style={{ marginLeft: 'auto', flexShrink: 0 }} />
+            )}
+          </li>
+
+          {/* 3. Các tab con thuộc Báo cáo (Quản lý tài khoản nằm đầu tiên) */}
+          {isReportMenuOpen && (
+            <div className="nav-sublist">
+              {reportChildItems.map(({ id, icon: Icon, label, badge }) => (
+                <li
+                  key={id}
+                  className={`nav-item nav-subitem ${activeTab === id ? 'active' : ''}`}
+                  onClick={() => handleNavClick(id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={e => e.key === 'Enter' && handleNavClick(id)}
+                  aria-current={activeTab === id ? 'page' : undefined}
+                  data-tooltip={label}
+                  title={isSidebarCollapsed ? label : undefined}
+                >
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                    <Icon size={17} />
+                    {isSidebarCollapsed && badge > 0 && (
+                      <span className="sidebar-collapsed-badge">{badge > 99 ? '99+' : badge}</span>
+                    )}
+                  </div>
+                  {!isSidebarCollapsed && (
+                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {label}
+                    </span>
+                  )}
+                  {!isSidebarCollapsed && badge > 0 && (
+                    <span className="nav-badge-unread">{badge > 99 ? '99+' : badge}</span>
+                  )}
+                </li>
+              ))}
+            </div>
+          )}
         </ul>
 
-        {/* Sidebar Footer — Admin Button & Dropdown */}
+        {/* Sidebar Footer — Nút Đăng Xuất Trực Tiếp (Hình 4) */}
         {currentUser && (
-          <div className="sidebar-footer" style={{ position: 'relative' }} ref={sidebarAdminDropdownRef}>
+          <div className="sidebar-footer">
             <button
               type="button"
-              onClick={() => setIsSidebarAdminDropdownOpen(prev => !prev)}
+              onClick={handleLogout}
               style={{
                 width: '100%',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.6rem',
-                padding: isSidebarCollapsed ? '0.6rem 0' : '0.6rem 0.75rem',
+                padding: isSidebarCollapsed ? '0.6rem 0' : '0.65rem 0.85rem',
                 justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                background: isSidebarAdminDropdownOpen ? 'var(--bg-card)' : 'transparent',
-                border: '1px solid var(--border-color)',
+                background: 'transparent',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
                 borderRadius: 'var(--radius-md)',
-                color: 'var(--text-secondary)',
+                color: '#ef4444',
                 cursor: 'pointer',
                 fontSize: '0.84rem',
-                fontWeight: 500,
+                fontWeight: 600,
                 transition: 'background-color 0.18s ease',
               }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card)'}
-              onMouseLeave={e => {
-                if (!isSidebarAdminDropdownOpen) e.currentTarget.style.background = 'transparent';
-              }}
-              title={isSidebarCollapsed ? (currentUser.displayName || currentUser.username) : undefined}
-              data-tooltip={currentUser.displayName || currentUser.username}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+              title={isSidebarCollapsed ? (t.btnLogout || 'Đăng Xuất') : undefined}
+              data-tooltip={t.btnLogout || 'Đăng Xuất'}
             >
-              <Shield size={16} color={currentUser.role === 'admin' ? 'var(--accent-primary)' : '#38bdf8'} />
-              {!isSidebarCollapsed && (
-                <>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left' }}>
-                    {currentUser.role === 'admin' ? (t.roleAdmin || 'Admin') : (t.roleViewer || 'Viewer')}
-                  </span>
-                  <ChevronRight size={12} style={{ color: 'var(--text-muted)', flexShrink: 0, transform: isSidebarAdminDropdownOpen ? 'rotate(-90deg)' : 'none', transition: 'transform 0.2s' }} />
-                </>
-              )}
+              <LogOut size={16} color="#ef4444" style={{ flexShrink: 0 }} />
+              {!isSidebarCollapsed && <span>{t.btnLogout || 'Đăng Xuất'}</span>}
             </button>
-
-            {/* Sidebar Admin Dropdown Menu */}
-            {isSidebarAdminDropdownOpen && (
-              <div style={{
-                position: 'absolute',
-                bottom: 'calc(100% + 8px)',
-                left: isSidebarCollapsed ? '72px' : 0,
-                width: isSidebarCollapsed ? '220px' : '100%',
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '14px',
-                boxShadow: '0 -4px 24px rgba(0, 0, 0, 0.25)',
-                padding: '0.5rem',
-                zIndex: 1000,
-                backdropFilter: 'blur(12px)',
-                animation: 'modalFadeIn 0.15s ease'
-              }}>
-                {/* User Info Header */}
-                <div style={{ padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--border-color-subtle)', marginBottom: '0.35rem' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)' }}>{currentUser.displayName}</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    @{currentUser.username} · <span style={{ textTransform: 'uppercase', color: currentUser.role === 'admin' ? '#818cf8' : '#38bdf8', fontWeight: 600 }}>{currentUser.role}</span>
-                  </div>
-                </div>
-
-                {/* Đổi mật khẩu */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSidebarAdminDropdownOpen(false);
-                    setIsPasswordChangeOpen(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '0.5rem 0.75rem',
-                    background: 'none',
-                    border: 'none',
-                    borderRadius: '8px',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.82rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    transition: 'background 0.15s'
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                >
-                  <KeyRound size={14} color="var(--accent-primary)" />
-                  Đổi Mật Khẩu
-                </button>
-
-                {/* Sức Khỏe Pipeline */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSidebarAdminDropdownOpen(false);
-                    setIsHealthModalOpen(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '0.5rem 0.75rem',
-                    background: 'none',
-                    border: 'none',
-                    borderRadius: '8px',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.82rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    transition: 'background 0.15s'
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                >
-                  <Activity size={14} color="#06b6d4" />
-                  {t.btnPipelineHealth || 'Sức Khỏe Pipeline'}
-                </button>
-
-                {/* Cấu hình & Báo cáo (Cho Admin) */}
-                {currentUser.role === 'admin' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsSidebarAdminDropdownOpen(false);
-                        setIsCronJobsModalOpen(true);
-                      }}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '0.5rem 0.75rem',
-                        background: 'none',
-                        border: 'none',
-                        borderRadius: '8px',
-                        color: 'var(--text-primary)',
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.6rem',
-                        transition: 'background 0.15s'
-                      }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                    >
-                      <CalendarClock size={14} color="#f59e0b" />
-                      Quản Lý Cron Job
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsSidebarAdminDropdownOpen(false);
-                        setSidebarOpen(false);
-                        setActiveTab('users');
-                      }}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '0.5rem 0.75rem',
-                        background: 'none',
-                        border: 'none',
-                        borderRadius: '8px',
-                        color: 'var(--text-primary)',
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.6rem',
-                        transition: 'background 0.15s'
-                      }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                    >
-                      <Users size={14} color="#3b82f6" />
-                      Quản Lý Tài Khoản
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsSidebarAdminDropdownOpen(false);
-                        setIsAdminSettingsOpen(true);
-                      }}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '0.5rem 0.75rem',
-                        background: 'none',
-                        border: 'none',
-                        borderRadius: '8px',
-                        color: 'var(--text-primary)',
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.6rem',
-                        transition: 'background 0.15s'
-                      }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                    >
-                      <Settings size={14} color="var(--accent-primary)" />
-                      Cấu Hình & Báo Cáo
-                    </button>
-                  </>
-                )}
-
-                {/* Đăng xuất */}
-                <div style={{ borderTop: '1px solid var(--border-color-subtle)', marginTop: '0.35rem', paddingTop: '0.35rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsSidebarAdminDropdownOpen(false);
-                      handleLogout();
-                    }}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '0.5rem 0.75rem',
-                      background: 'none',
-                      border: 'none',
-                      borderRadius: '8px',
-                      color: '#ef4444',
-                      fontSize: '0.82rem',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.6rem',
-                      fontWeight: 600,
-                      transition: 'background 0.15s'
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                  >
-                    <LogOut size={14} color="#ef4444" />
-                    {t.btnLogout || 'Đăng Xuất'}
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         )}
       </aside>
@@ -1406,15 +1264,24 @@ export default function App() {
             >
               <Menu size={22} />
             </button>
-            <h1 className="page-title">
-              {activeTab === 'overview' && t.headerTitleOverview}
-              {activeTab === 'anomalies' && t.headerTitleAnomalies}
-              {activeTab === 'search' && t.headerTitleSearch}
-              {activeTab === 'templates' && t.headerTitleTemplates}
-              {activeTab === 'pipeline' && (isVi ? 'Sức Khỏe Pipeline & Hạ Tầng Xử Lý' : 'Pipeline Health & Metrics')}
-              {activeTab === 'sre-chat' && (isVi ? 'Kênh Trao Đổi SRE Nội Bộ' : 'Internal SRE Messenger')}
-              {activeTab === 'users' && (isVi ? 'Quản Lý Tài Khoản & Phân Quyền' : 'User & RBAC Management')}
-            </h1>
+            <nav className="header-breadcrumb" aria-label="Breadcrumb">
+              <button
+                type="button"
+                className="crumb-link"
+                onClick={() => handleNavClick('overview')}
+              >
+                <Home size={14} />
+                <span>{isVi ? 'Trang chủ' : 'Home'}</span>
+              </button>
+              <ChevronRight size={14} className="crumb-sep" />
+              {activeTab !== 'overview' && (
+                <>
+                  <span className="crumb-group">{isVi ? 'Báo cáo' : 'Reports'}</span>
+                  <ChevronRight size={14} className="crumb-sep" />
+                </>
+              )}
+              <span className="crumb-current">{activeTabLabel}</span>
+            </nav>
             <button
               type="button"
               className="tab-help-icon-btn"
@@ -1712,7 +1579,7 @@ export default function App() {
         )}
 
         {/* Dashboard Content */}
-        <div className="dashboard-container">
+        <div className={`dashboard-container ${activeTab === 'sre-chat' ? 'is-chat-mode' : ''}`}>
 
           {/* ── TAB 1: OVERVIEW ────────────────────────────────────────────── */}
           {activeTab === 'overview' && (
@@ -3537,6 +3404,9 @@ export default function App() {
         onClose={() => setIsLoginModalOpen(false)}
         onLoginSuccess={(u) => {
           setCurrentUser(u);
+          setActiveTab('overview');
+          setIsReportMenuOpen(true);
+          setUnreadSreCount(0);
           addToast(lang === 'vi' ? `Chào mừng ${u.displayName} (${u.role.toUpperCase()})` : `Welcome ${u.displayName}`, 'success');
         }}
         lang={lang}
@@ -3617,7 +3487,7 @@ export default function App() {
       {/* ── MOBILE BOTTOM NAVIGATION BAR (5 TAB CỐT LÕI GIỐNG MOBILE APP) ── */}
       <nav className="mobile-bottom-nav" aria-label="Thanh điều hướng di động">
         {mobileBottomNavItems.map(({ id, icon: Icon, label, badge }) => {
-          const isActive = id === 'account' ? (sidebarOpen || activeTab === 'users' || isAdminSettingsOpen || isCronJobsModalOpen || isPasswordChangeOpen) : activeTab === id;
+          const isActive = id === 'account' ? (isAdminDropdownOpen || activeTab === 'users' || isAdminSettingsOpen || isCronJobsModalOpen || isPasswordChangeOpen) : activeTab === id;
           return (
             <button
               key={id}

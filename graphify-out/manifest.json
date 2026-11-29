@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "FE/src/App.jsx": {
-    "mtime": 1795957556.050711,
-    "seen": 1795957999.201513,
-    "ast_hash": "213011cc2d0ce67c42ca67a88de86c22",
+    "mtime": 1795959620.3137293,
+    "seen": 1795959857.3969848,
+    "ast_hash": "0b4690c6e462f95b4415c1147b0e1542",
     "semantic_hash": ""
   },
   "FE/src/components/AdminSettingsModal.jsx": {
@@ -522,9 +522,9 @@
     "semantic_hash": ""
   },
   "FE/src/components/SreMessengerModal.jsx": {
-    "mtime": 1795957556.5076575,
-    "seen": 1795957999.2015283,
-    "ast_hash": "0810c2f92f45f751ef1b28c9672c1dbe",
+    "mtime": 1795959588.2493055,
+    "seen": 1795959857.3970008,
+    "ast_hash": "76d292a3860838ca77d091866345d0e6",
     "semantic_hash": ""
   },
   "Mobile/src/components/SreMessengerModal.js": {
@@ -570,15 +570,15 @@
     "semantic_hash": ""
   },
   "BE/search-api/pushService.js": {
-    "mtime": 1795957815.595502,
-    "seen": 1795957999.2015069,
+    "mtime": 1795958010.550643,
+    "seen": 1795958044.4996445,
     "ast_hash": "a86679ba03131876f42520c83e9f07ff",
     "semantic_hash": ""
   },
   "FE/src/components/UsersTab.jsx": {
-    "mtime": 1795957556.7425742,
-    "seen": 1795957999.2015328,
-    "ast_hash": "82b8944ce35267b90e2c0aa34e182922",
+    "mtime": 1795959508.0342202,
+    "seen": 1795959857.397005,
+    "ast_hash": "63a153c986644257711f1c528eb38917",
     "semantic_hash": ""
   },
   "Mobile/google-services.json": {
@@ -591,6 +591,12 @@
     "mtime": 1795957545.9190056,
     "seen": 1795957999.2015905,
     "ast_hash": "18eb41a9d9e5265b68a095129bff7a0f",
+    "semantic_hash": ""
+  },
+  "FE/public/favicon.svg": {
+    "mtime": 1795959430.5380585,
+    "seen": 1795959857.3970666,
+    "ast_hash": "916cc8002661a989b34126331b3e361d",
     "semantic_hash": ""
   },
   "BE/package-lock.json": {

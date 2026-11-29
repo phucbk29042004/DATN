@@ -58,12 +58,11 @@ select.select-filter option,
 }
 
 .kpi-card-clickable:hover {
-  transform: translateY(-3px);
+  transform: translateY(-1px);
   border-color: var(--accent-primary);
-  box-shadow: 0 8px 24px -4px rgba(99, 102, 241, 0.25);
+  box-shadow: none;
 }
 
-/* ── Modern SaaS Custom Date & Time Picker ────────────────────────────────── */
 /* ── SRE Messenger Tab Unread Badges (Messenger / Zalo style) ── */
 .nav-badge-unread {
   background: #ef4444;
@@ -73,8 +72,8 @@ select.select-filter option,
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   line-height: 1.2;
-  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.4);
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .sidebar-collapsed-badge {
@@ -92,7 +91,6 @@ select.select-filter option,
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.5);
   border: 1.5px solid var(--bg-sidebar);
 }
 
