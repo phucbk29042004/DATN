@@ -693,15 +693,15 @@ tr:hover .sticky-right-col {
   background: var(--bg-card);
   border: 1px solid var(--border-color-glow);
   border-radius: var(--radius-lg);
-  width: 100%;
-  max-width: 680px;
-  box-shadow: 0 0 40px rgba(99, 102, 241, 0.22), 0 20px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  width: 94%;
+  max-width: 820px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
   overflow: hidden;
-  animation: modalFadeIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: modalFadeIn 0.22s ease;
 }
 
 @keyframes modalFadeIn {
-  from { opacity: 0; transform: scale(0.95); }
+  from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -709,28 +709,123 @@ tr:hover .sticky-right-col {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 1.25rem;
+  padding: 1rem 1.35rem;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-secondary);
 }
 
 .modal-body {
-  padding: 1.25rem;
-  max-height: 75vh;
+  padding: 1.35rem;
+  max-height: 78vh;
   overflow-y: auto;
 }
 
 .modal-json-box {
   background: #0d1117;
-  color: #c9d1d9;
-  padding: 1rem;
+  color: #e2e8f0;
+  padding: 1rem 1.1rem;
   border-radius: var(--radius-md);
-  font-family: monospace;
-  font-size: 0.85rem;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.6;
   overflow-x: auto;
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: break-word;
   border: 1px solid #30363d;
+}
+
+[data-theme="light"] .modal-json-box {
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+/* Structured Text Cards (thay JSON thô trong các Modal chi tiết) */
+.modal-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+}
+
+.modal-detail-card {
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color-subtle);
+}
+
+[data-theme="light"] .modal-detail-card {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.modal-detail-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 0.25rem;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+
+.modal-detail-value {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.modal-text-block {
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[data-theme="light"] .modal-text-block {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.modal-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.modal-kv-row {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 0.65rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color-subtle);
+  font-size: 0.83rem;
+  align-items: start;
+}
+
+[data-theme="light"] .modal-kv-row {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.modal-kv-key {
+  font-weight: 700;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.modal-kv-val {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .clickable-row {

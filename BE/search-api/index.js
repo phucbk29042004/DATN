@@ -349,6 +349,7 @@ app.post('/api/v1/upload/avatar', authenticateToken, async (req, res) => {
     }
     return res.status(200).json({ success: true, avatarUrl, user: updatedUser });
   } catch (err) {
+    console.warn('[Upload Avatar Error]:', err.message);
     return res.status(400).json({ error: err.message });
   }
 });

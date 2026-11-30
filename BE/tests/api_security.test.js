@@ -17,6 +17,7 @@ const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, ge
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
 const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml } = await import('../search-api/alertService.js');
+const { buildTemplatesFromLogs } = await import('../search-api/opensearchQueries.js');
 
 let apiBaseUrl;
 let collectorServer;
@@ -519,6 +520,21 @@ test('Avatar Persistence & ISO Audit Timestamps: Lưu avatarUrl và chuẩn hóa
     assert.ok(row.thoi_gian && !Number.isNaN(new Date(row.thoi_gian).getTime()), `Invalid audit timestamp: ${row.thoi_gian}`);
     assert.ok(String(row.thoi_gian).includes('T'), `Expected ISO format with 'T': ${row.thoi_gian}`);
   }
+});
+
+test('OpenSearch track_total_hits & Drain Template Extractor: Không giới hạn 10,000 và tự trích xuất mẫu từ log thô', async () => {
+  const osSource = fs.readFileSync(path.resolve('search-api/opensearchQueries.js'), 'utf-8');
+  const trackMatches = osSource.match(/track_total_hits:\s*true/g) || [];
+  assert.ok(trackMatches.length >= 6, `Kỳ vọng ít nhất 6 truy vấn OpenSearch bật track_total_hits: true, nhận được ${trackMatches.length}`);
+
+  const extracted = buildTemplatesFromLogs([
+    { level: 'ERROR', service_name: 'auth-service', message: 'Failed login from 192.168.1.10 after 3 tries' },
+    { level: 'ERROR', service_name: 'auth-service', message: 'Failed login from 10.0.0.22 after 5 tries' },
+    { level: 'INFO', service_name: 'payment-api', message: 'Processed order 99812 in 14 ms' }
+  ], 10);
+  assert.equal(extracted.total, 2);
+  assert.equal(extracted.templates[0].count, 2);
+  assert.ok(extracted.templates[0].template.includes('<IP>'));
 });
 
 test('Rate Limiter: Trả HTTP 429 khi vượt ngưỡng đăng nhập liên tiếp', async () => {

@@ -67,7 +67,7 @@ export default function AdminSettingsModal({
     <div className="modal-overlay" onClick={onClose} aria-modal="true" role="dialog">
       <div
         className="modal-container"
-        style={{ maxWidth: '780px', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
+        style={{ maxWidth: '880px', width: '94%', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
         onClick={e => e.stopPropagation()}
       >
         <div className="modal-header" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-color)' }}>
@@ -441,54 +441,50 @@ export default function AdminSettingsModal({
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="toggle-btn"
-                style={{ padding: '0.45rem 1rem', fontSize: '0.82rem', gap: '0.4rem' }}
+                className="users-action-pill btn-tone-cyan"
                 onClick={() => handleExportCsv && handleExportCsv('anomalies')}
               >
-                <Download size={14} color="var(--accent-primary)" /> Xuất Anomaly (.csv)
+                <Download size={14} /> Xuất Anomaly (.csv)
               </button>
               <button
                 type="button"
-                className="toggle-btn"
-                style={{ padding: '0.45rem 1rem', fontSize: '0.82rem', gap: '0.4rem' }}
+                className="users-action-pill btn-tone-cyan"
                 onClick={() => handleExportCsv && handleExportCsv('logs')}
               >
-                <Download size={14} color="var(--accent-primary)" /> Xuất Log (.csv)
+                <Download size={14} /> Xuất Log (.csv)
               </button>
               <button
                 type="button"
-                className="toggle-btn"
-                style={{ padding: '0.45rem 1rem', fontSize: '0.82rem', gap: '0.4rem' }}
+                className="users-action-pill btn-tone-teal"
                 onClick={() => (handleExportExcel || handleExportCsv)?.('anomalies')}
               >
-                <FileSpreadsheet size={14} color="#10b981" /> Xuất Anomaly (.xlsx)
+                <FileSpreadsheet size={14} /> Xuất Anomaly (.xlsx)
               </button>
               <button
                 type="button"
-                className="toggle-btn"
-                style={{ padding: '0.45rem 1rem', fontSize: '0.82rem', gap: '0.4rem' }}
+                className="users-action-pill btn-tone-teal"
                 onClick={() => (handleExportExcel || handleExportCsv)?.('logs')}
               >
-                <FileSpreadsheet size={14} color="#10b981" /> Xuất Log (.xlsx)
+                <FileSpreadsheet size={14} /> Xuất Log (.xlsx)
               </button>
             </div>
           </div>
         </div>
 
-        <div className="modal-footer" style={{ padding: '0.85rem 1.25rem', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-          <button type="button" className="toggle-btn" onClick={onClose}>
+        <div className="modal-footer" style={{ padding: '0.85rem 1.35rem', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+          <button type="button" className="users-outline-btn" onClick={onClose}>
             Đóng
           </button>
           {currentUser?.role === 'admin' && (
             <button
               type="button"
-              className="btn-primary"
+              className="users-action-pill btn-tone-primary"
               onClick={() => {
                 saveConfig();
                 onClose();
               }}
             >
-              <Send size={15} /> Lưu Cấu Hình
+              <Send size={14} /> Lưu Cấu Hình
             </button>
           )}
         </div>

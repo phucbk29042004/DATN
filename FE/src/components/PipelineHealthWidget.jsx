@@ -40,16 +40,16 @@ export default function PipelineHealthWidget({ isOpen, onClose, lang, addToast }
 
   return (
     <div className="modal-overlay" onClick={onClose} aria-modal="true" role="dialog">
-      <div className="modal-container" style={{ maxWidth: '580px' }} onClick={e => e.stopPropagation()}>
+      <div className="modal-container" style={{ maxWidth: '760px', width: '94%' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '1.05rem' }}>
             <Activity size={20} color={statusColor} />
             {isVi ? 'Sức Khỏe Đường Ống Xử Lý (Pipeline Health)' : 'Pipeline Health & Queue Monitoring'}
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <button className="toggle-btn" onClick={fetchHealth} disabled={loading} style={{ padding: '0.25rem 0.5rem' }}>
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <button className="users-action-pill btn-tone-cyan" onClick={fetchHealth} disabled={loading} style={{ height: '30px', padding: '0 0.65rem' }}>
+              <RefreshCw size={13} className={loading ? 'spin' : ''} />
             </button>
             <button className="toast-close" onClick={onClose} aria-label="Close" style={{ position: 'static' }}>
               <X size={18} />

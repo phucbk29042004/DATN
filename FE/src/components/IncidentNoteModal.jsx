@@ -141,7 +141,7 @@ export default function IncidentNoteModal({
 
   return (
     <div className="modal-overlay" onClick={onClose} aria-modal="true" role="dialog">
-      <div className="modal-container" style={{ maxWidth: '580px', width: '92%' }} onClick={e => e.stopPropagation()}>
+      <div className="modal-container" style={{ maxWidth: '780px', width: '94%' }} onClick={e => e.stopPropagation()}>
         {/* Modal Header */}
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>

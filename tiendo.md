@@ -2,6 +2,24 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [30/11/2026 18:38] — Gỡ Trần OpenSearch 10,000, Sửa Local Templates = 0, Light Mode Modal, DatePicker & Văn Bản Có Cấu Trúc
+- **Loại**: Sửa lỗi OpenSearch (`track_total_hits`, Local Drain Mining) & Nâng cấp UX Modal / DatePicker / Nút đồng bộ (`opensearch_10k_templates_dates_modals_plan.md`)
+- **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `FE/src/custom_styles.css`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/components/PipelineHealthWidget.jsx`, `FE/src/components/TabHelpModal.jsx`, `FE/src/components/PasswordChangeModal.jsx`, `tiendo.md`
+- **Mô tả**:
+  1. Backend (`opensearchQueries.js`): Thêm `track_total_hits: true` cho tất cả truy vấn đếm tổng log thực vượt ngưỡng `10,000`; cải tiến `getDrainTemplates()` & `getKpiStats()` tự động trích xuất từ log thô OpenSearch và `log_du_phong` SQLite khi thiếu field `.keyword` ở Local.
+  2. Light Mode & Văn bản sạch (`custom_styles.css`, `CronTab.jsx`, `App.jsx`): Đồng bộ `.modal-json-box` theo Light/Dark mode; chuyển Modal chi tiết `CronTab` và `Chi Tiết Dòng Log` sang hiển thị thẻ văn bản có cấu trúc (kèm nút chuyển `Dữ liệu gốc`).
+  3. DatePicker, Nút & Chiều rộng Modal (`UsersTab.jsx`, `CronTab.jsx`, `index.css` & 5 Modal): Thay `<input type="date">` bằng `<CustomDateTimePicker />` + dải nút chọn nhanh (`1h`, `24h`, `7d`, `30d`), đồng bộ bộ nút `.users-action-pill btn-tone-*` và mở rộng chiều ngang các Modal (`540px–880px`, `width: 94%`).
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.54s`).
+
+### [30/11/2026 18:03] — Bộ Lọc Xổ Xuống, Header Xanh Dịu Không Khe Trắng, Đồng Bộ Nút Màu, Fix Templates/CronTab Refresh, Toast & ENG/VI
+- **Loại**: Hoàn thiện UI/UX bảng, Đa ngôn ngữ (ENG/VI), Toast JS & Chuẩn hóa Upload Cloudinary (`ui_polish_i18n_400_plan.md`)
+- **File**: `BE/search-api/cloudinaryService.js`, `BE/search-api/index.js`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/components/CronJobsModal.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/PasswordChangeModal.jsx`, `FE/src/App.jsx`, `tiendo.md`
+- **Mô tả**:
+  1. Khắc phục HTTP 400: Chuyển upload Cloudinary sang `URLSearchParams`, nén/resize ảnh `<canvas>` (`512x512`) và validate trước trên `UsersTab.jsx`.
+  2. Bảng & Bộ lọc (`index.css`, `UsersTab.jsx`, `CronTab.jsx`): Hạ màu xanh header bảng dịu hơn, sửa khe trắng subpixel bằng `border-collapse: separate`, bo góc 12px & hover nền xám + viền trái xanh giống tab Sự cố; đổi Bộ lọc sang panel xổ xuống ngay bên dưới thanh tìm kiếm và gắn màu theo chức năng cho từng nút (`height: 38px`); gỡ bỏ toàn bộ nhãn SQL trong ngoặc.
+  3. Khắc phục logic & khoảng trắng (`CronTab.jsx`, `App.jsx`, `SreMessengerModal.jsx`, `PasswordChangeModal.jsx`): Tách riêng API/state `Làm mới` giữa Cron & Kiểm toán + sửa bug `CustomSelect`; giãn chiều cao thẻ `Khai phá Template`; gắn Toast cho nút Load ở Kênh SRE và toàn bộ tab; dịch đầy đủ **ENG/VI**.
+- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`19.80s`).
+
 ### [29/11/2026 23:28] — Tài Khoản & CronTab Modal UX, Bảng Viền Xanh Hệ Thống, Cloudinary Avatar (Web/Mobile) & Kiểm Toán Thao Tác
 - **Loại**: Nâng cấp UI/UX Quản trị, Lưu trữ ảnh Cloudinary Web/Mobile & Kiểm toán Cron (`UsersTab`, `CronTab`)
 - **File**: `BE/database/sqlite.js`, `BE/search-api/cloudinaryService.js`, `BE/search-api/authService.js`, `BE/search-api/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/App.jsx`, `Mobile/src/api/client.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/screens/profile/UserManagementScreen.js`, `tiendo.md`, `kientruchethong.md`
@@ -166,20 +184,3 @@
   7. Chú thích màn hình: Cập nhật đầy đủ hướng dẫn chi tiết cho 7 tab và sub-tab trong `TabHelpModal.jsx`.
   8. SRE Internal Messenger: Xây dựng kênh chat realtime Admin <-> Viewer lưu trữ SQLite, hỗ trợ gắn thẻ (tag) log sự cố vào cuộc hội thoại và xem chi tiết tức thì.
 - **Kết quả**: Tất cả backend & frontend build thành công 100%, 8 hạng mục vận hành trơn tru và đồng bộ.
-
-### [21/11/2026 21:25] — Gắn Chuẩn Heading 1-2-3 & Tích Hợp Hyperlink Nhảy Trang Cho Toàn Bộ Mục Lục (HoanThien.docx)
-- **Loại**: Cải tiến tài liệu & Tương tác Word (Document Navigation & Interactive TOC)
-- **File**: `DATN_DeCuongChiTiet_HuynhNgocPhuc_1150070035_HoanThien.docx`, `tiendo.md`
-- **Mô tả**:
-  1. Gán chuẩn `Heading 1, 2, 3` và Bookmark định danh cho 51 đề mục lớn nhỏ trong toàn bộ nội dung tài liệu.
-  2. Bọc 100% các mục trong Mục Lục bằng thẻ `w:hyperlink`, hỗ trợ bấm Ctrl + Click nhảy tức thì đến trang tương ứng.
-  3. Kích hoạt toàn diện cây sơ đồ điều hướng Navigation Pane (`Ctrl + F`) trong Microsoft Word.
-- **Kết quả**: Tài liệu đạt chuẩn 100%, Mục Lục tương tác nhảy trang mượt mà và hiển thị cây mục lục tự động.
-
-### [21/11/2026 21:15] — Bổ Sung Mục Lục & Cấu Hình Phân Trang Chuẩn Đồ Án Tốt Nghiệp Cho File HoanThien.docx
-- **Loại**: Hoàn thiện định dạng tài liệu học thuật (Document Formatting & Pagination)
-- **File**: `DATN_DeCuongChiTiet_HuynhNgocPhuc_1150070035_HoanThien.docx`, `tiendo.md`
-- **Mô tả**:
-  1. Thêm trang Mục Lục chuẩn chỉnh sau trang bìa với đầy đủ các cấp đề mục, tab leader dấu chấm và số trang.
-  2. Tách tài liệu thành 2 Section: Section 1 (Trang bìa, Mục lục) đánh số trang chữ La Mã thường (i, ii...); Section 2 (Từ Mục 1. Mở đầu trở đi) đánh số trang dạng số tự nhiên (1, 2, 3...) bắt đầu lại từ 1.
-- **Kết quả**: File DOCX hoàn thiện 100%, bố cục và phân trang chuẩn theo quy định trình bày đồ án tốt nghiệp.

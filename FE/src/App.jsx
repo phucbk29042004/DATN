@@ -171,7 +171,7 @@ export default function App() {
   // ── Templates Tab ──
   const [templates, setTemplates] = useState(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
-  const [displayedTemplatesCount, setDisplayedTemplatesCount] = useState(10);
+  const [displayedTemplatesCount, setDisplayedTemplatesCount] = useState(20);
 
   // ── SRE Messenger & Tagged Log ──
   const [unreadSreCount, setUnreadSreCount] = useState(0);
@@ -186,6 +186,7 @@ export default function App() {
 
   // ── Selected Log for Modal Inspection ──
   const [selectedLog, setSelectedLog] = useState(null);
+  const [showRawLogJson, setShowRawLogJson] = useState(false);
 
   // ── Authentication & User State ──
   const [currentUser, setCurrentUser] = useState(() => {
@@ -1440,7 +1441,7 @@ export default function App() {
                         onMouseLeave={e => e.currentTarget.style.background = 'none'}
                       >
                         <KeyRound size={15} color="var(--accent-primary)" />
-                        Đổi Mật Khẩu
+                        {isVi ? 'Đổi Mật Khẩu' : 'Change Password'}
                       </button>
 
                       {/* Sức Khỏe Pipeline */}
@@ -1499,7 +1500,7 @@ export default function App() {
                           onMouseLeave={e => e.currentTarget.style.background = 'none'}
                         >
                           <Settings size={15} color="var(--accent-primary)" />
-                          Cấu Hình & Báo Cáo
+                          {isVi ? 'Cấu Hình & Báo Cáo' : 'Settings & Reports'}
                         </button>
                       )}
 
@@ -1530,7 +1531,7 @@ export default function App() {
                           onMouseLeave={e => e.currentTarget.style.background = 'none'}
                         >
                           <LogOut size={15} />
-                          Đăng Xuất
+                          {t.btnLogout || (isVi ? 'Đăng Xuất' : 'Sign Out')}
                         </button>
                       </div>
                     </div>
@@ -1798,12 +1799,13 @@ export default function App() {
                     )}
                   </span>
                   <button
-                    className="toggle-btn"
+                    className="users-action-pill btn-tone-cyan"
                     onClick={() => handleRefreshData('stats')}
-                    title="Làm mới dữ liệu"
+                    title={isVi ? 'Làm mới dữ liệu' : 'Refresh data'}
                     aria-label="Làm mới"
                   >
-                    <RefreshCw size={15} />
+                    <RefreshCw size={14} />
+                    <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
                   </button>
                 </div>
 
@@ -1937,11 +1939,23 @@ export default function App() {
 
               {/* Sub-Tab Navigation Pills */}
               <div className="anomaly-sub-tabs">
-                <button className={`anomaly-sub-tab ${anomalySubTab === 'list' ? 'active' : ''}`} onClick={() => setAnomalySubTab('list')}>
-                  <ListFilter size={14} /> Danh Sách Sự Cố
+                <button
+                  className={`anomaly-sub-tab ${anomalySubTab === 'list' ? 'active' : ''}`}
+                  onClick={() => {
+                    setAnomalySubTab('list');
+                    addToast(isVi ? 'Đang xem Danh sách sự cố bất thường' : 'Viewing Anomaly Incident List', 'info');
+                  }}
+                >
+                  <ListFilter size={14} /> {isVi ? 'Danh Sách Sự Cố' : 'Incident List'}
                 </button>
-                <button className={`anomaly-sub-tab ${anomalySubTab === 'charts' ? 'active' : ''}`} onClick={() => setAnomalySubTab('charts')}>
-                  <BarChart2 size={14} /> Biểu Đồ Phân Tích
+                <button
+                  className={`anomaly-sub-tab ${anomalySubTab === 'charts' ? 'active' : ''}`}
+                  onClick={() => {
+                    setAnomalySubTab('charts');
+                    addToast(isVi ? 'Đang xem Biểu đồ phân tích sự cố' : 'Viewing Anomaly Analytics Charts', 'info');
+                  }}
+                >
+                  <BarChart2 size={14} /> {isVi ? 'Biểu Đồ Phân Tích' : 'Analytics Charts'}
                 </button>
               </div>
 
@@ -1951,23 +1965,24 @@ export default function App() {
                 <div className="chart-card-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <AlertTriangle size={18} color="var(--severity-error)" />
-                    Danh Sách Anomaly Events (1h gần nhất)
+                    {isVi ? 'Danh Sách Anomaly Events (1h gần nhất)' : 'Anomaly Events (Last 1h)'}
                     {anomalies && (
                       <span className="badge badge-error" style={{ fontSize: '0.7rem' }}>{anomalies.total}</span>
                     )}
                   </span>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button className="toggle-btn btn-export" style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }} onClick={() => handleExportExcel('anomalies')}>
-                      <FileSpreadsheet size={13} color="#10b981" /> {isVi ? 'Xuất Excel (.xlsx)' : 'Export Excel'}
+                    <button className="users-action-pill btn-tone-teal" onClick={() => handleExportExcel('anomalies')}>
+                      <FileSpreadsheet size={14} /> {isVi ? 'Xuất Excel (.xlsx)' : 'Export Excel'}
                     </button>
                     <button
-                      className="toggle-btn"
+                      className="users-action-pill btn-tone-cyan"
                       onClick={() => handleRefreshData('anomalies')}
                       disabled={anomalyLoading}
                       aria-label="Làm mới anomaly"
-                      title="Tải lại danh sách sự cố bất thường"
+                      title={isVi ? 'Tải lại danh sách sự cố bất thường' : 'Refresh anomalies'}
                     >
-                      <RefreshCw size={15} className={anomalyLoading ? 'spin' : ''} />
+                      <RefreshCw size={14} className={anomalyLoading ? 'spin' : ''} />
+                      <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
                     </button>
                   </div>
                 </div>
@@ -2019,6 +2034,10 @@ export default function App() {
                         onClick={() => {
                           setAnomalyStatusFilter(btn.id);
                           setVisibleAnomalyCount(10);
+                          addToast(
+                            isVi ? `Đang lọc sự cố: ${btn.label}` : `Filtered incidents: ${btn.label}`,
+                            'info'
+                          );
                         }}
                       >
                         <Icon size={13} style={{ color: isActive ? 'currentColor' : btn.color, flexShrink: 0 }} />
@@ -2740,15 +2759,14 @@ export default function App() {
                   </div>
                 </div>
                 {/* Quick Time Range Buttons + Action Buttons */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                <div className="quick-range-bar" style={{ marginTop: '0.75rem' }}>
+                  <span className="quick-range-label">
                     <Clock size={13} style={{ color: 'var(--accent-primary)' }} />
                     {t.quickTimeTitle}
                   </span>
                   <button
                     type="button"
-                    className="toggle-btn"
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem', borderRadius: '8px' }}
+                    className="quick-range-pill"
                     onClick={() => {
                       const to = new Date();
                       const from = new Date(Date.now() - 60 * 60 * 1000);
@@ -2761,8 +2779,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="toggle-btn"
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem', borderRadius: '8px' }}
+                    className="quick-range-pill"
                     onClick={() => {
                       const to = new Date();
                       const from = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -2775,8 +2792,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="toggle-btn"
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem', borderRadius: '8px' }}
+                    className="quick-range-pill"
                     onClick={() => {
                       const to = new Date();
                       const from = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -2787,11 +2803,23 @@ export default function App() {
                   >
                     {t.quick7d}
                   </button>
+                  <button
+                    type="button"
+                    className="quick-range-pill"
+                    onClick={() => {
+                      const to = new Date();
+                      const from = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+                      setSearchFrom(toLocalDatetimeInputString(from));
+                      setSearchTo(toLocalDatetimeInputString(to));
+                      addToast(isVi ? 'Đã chọn mốc thời gian 30 ngày qua' : 'Selected last 30 days', 'info');
+                    }}
+                  >
+                    {isVi ? '30 Ngày Qua' : 'Last 30d'}
+                  </button>
                   {(searchFrom || searchTo) && (
                     <button
                       type="button"
-                      className="toggle-btn"
-                      style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem', borderRadius: '8px', color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.06)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                      className="quick-range-pill clear"
                       onClick={() => {
                         setSearchFrom('');
                         setSearchTo('');
@@ -2799,37 +2827,36 @@ export default function App() {
                       }}
                     >
                       <RotateCcw size={12} />
-                      {t.clearTimeBtn || (isVi ? 'Đặt lại' : 'Reset')}
+                      {t.clearTimeBtn || (isVi ? 'Xóa ngày' : 'Clear')}
                     </button>
                   )}
                   {/* Search + Reset buttons ở bên phải */}
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.45rem', alignItems: 'center', flexShrink: 0 }}>
+                  <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem', alignItems: 'center', flexShrink: 0 }}>
                     <button
                       id="btn-search"
-                      className="btn-primary"
-                      style={{ padding: '0.38rem 1rem', fontSize: '0.84rem' }}
+                      className="users-action-pill btn-tone-primary"
                       onClick={() => handleSearch(false)}
                       disabled={searchLoading}
                       aria-busy={searchLoading}
                     >
                       {searchLoading ? (
-                        <><RefreshCw size={14} className="spin" /> Đang tìm kiếm...</>
+                        <><RefreshCw size={14} className="spin" /> {isVi ? 'Đang tìm kiếm...' : 'Searching...'}</>
                       ) : (
                         <><Search size={14} /> {t.btnSearch}</>
                       )}
                     </button>
                     <button
-                      className="toggle-btn"
-                      style={{ padding: '0.38rem 0.9rem', fontSize: '0.84rem' }}
+                      className="users-action-pill btn-tone-danger"
                       onClick={() => {
                         setSearchQuery('');
                         setSearchLevel('ALL');
                         setSearchFrom('');
                         setSearchTo('');
+                        addToast(isVi ? 'Đã đặt lại bộ lọc tìm kiếm' : 'Reset search filters', 'info');
                         handleSearch(false);
                       }}
                     >
-                      Đặt lại bộ lọc
+                      <RotateCcw size={14} /> {isVi ? 'Đặt lại bộ lọc' : 'Reset filters'}
                     </button>
                   </div>
                 </div>
@@ -2841,14 +2868,14 @@ export default function App() {
                   <div className="chart-card-title" style={{ justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.95rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Search size={16} color="var(--accent-primary)" />
-                      Kết quả: {searchResults.total.toLocaleString()} log
+                      {isVi ? `Kết quả: ${searchResults.total.toLocaleString()} log` : `Results: ${searchResults.total.toLocaleString()} logs`}
                     </span>
-                    <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
-                      <button className="toggle-btn btn-export" style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }} onClick={() => handleExportCsv('logs')}>
-                        <Download size={13} color="var(--accent-primary)" /> {isVi ? 'Xuất CSV (.csv)' : 'Export CSV'}
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      <button className="users-action-pill btn-tone-cyan" onClick={() => handleExportCsv('logs')}>
+                        <Download size={14} /> {isVi ? 'Xuất CSV (.csv)' : 'Export CSV'}
                       </button>
-                      <button className="toggle-btn btn-export" style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }} onClick={() => handleExportExcel('logs')}>
-                        <FileSpreadsheet size={13} color="#10b981" /> {isVi ? 'Xuất Excel (.xlsx)' : 'Export Excel'}
+                      <button className="users-action-pill btn-tone-teal" onClick={() => handleExportExcel('logs')}>
+                        <FileSpreadsheet size={14} /> {isVi ? 'Xuất Excel (.xlsx)' : 'Export Excel'}
                       </button>
                     </div>
                   </div>
@@ -2955,8 +2982,7 @@ export default function App() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                   <button
                     type="button"
-                    className="btn-primary"
-                    style={{ fontSize: '0.82rem', padding: '0.45rem 0.9rem', gap: '0.4rem' }}
+                    className="users-action-pill btn-tone-primary"
                     onClick={handleGenerateSampleLogs}
                     disabled={isGeneratingLogs}
                   >
@@ -2964,13 +2990,13 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="toggle-btn"
-                    style={{ padding: '0.45rem 0.75rem' }}
+                    className="users-action-pill btn-tone-cyan"
                     onClick={() => fetchPipelineHealth(true)}
                     disabled={pipelineHealthLoading}
                     title={isVi ? 'Làm mới trạng thái' : 'Refresh'}
                   >
                     <RefreshCw size={14} className={pipelineHealthLoading ? 'spin' : ''} />
+                    <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
                   </button>
                 </div>
               </div>
@@ -3126,8 +3152,8 @@ export default function App() {
             </div>
           )}
           {activeTab === 'templates' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              <div className="card">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', flex: 1 }}>
+              <div className="card templates-full-card">
                 <div className="chart-card-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Layers size={18} color="var(--accent-secondary)" /> {t.templateTreeTitle}
@@ -3137,12 +3163,13 @@ export default function App() {
                   </span>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button
-                      className="toggle-btn"
+                      className="users-action-pill btn-tone-cyan"
                       onClick={() => handleRefreshData('templates')}
                       disabled={templatesLoading}
-                      aria-label="Làm mới templates"
+                      aria-label={isVi ? 'Làm mới templates' : 'Refresh templates'}
                     >
-                      <RefreshCw size={15} className={templatesLoading ? 'spin' : ''} />
+                      <RefreshCw size={14} className={templatesLoading ? 'spin' : ''} />
+                      <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
                     </button>
                   </div>
                 </div>
@@ -3156,7 +3183,7 @@ export default function App() {
                     const visibleList = templates.templates.slice(0, displayedTemplatesCount);
                     return (
                       <div
-                        style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '540px', overflowY: 'auto' }}
+                        className="templates-list-scroll"
                         onScroll={e => {
                           const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
                           if (scrollHeight - scrollTop - clientHeight < 40) {
@@ -3167,9 +3194,15 @@ export default function App() {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.2rem 0.5rem', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                          <span>Dữ liệu mẫu log khai phá thật từ OpenSearch / SQLite / HDFS / BGL</span>
+                          <span>
+                            {isVi
+                              ? 'Dữ liệu mẫu log khai phá thật từ OpenSearch / SQLite / HDFS / BGL'
+                              : 'Live Drain log patterns extracted from OpenSearch / SQLite / HDFS / BGL'}
+                          </span>
                           <span style={{ fontWeight: 600, color: 'var(--accent-primary)' }}>
-                            Đang hiển thị {Math.min(displayedTemplatesCount, templates.templates.length)} / {templates.templates.length} mẫu
+                            {isVi
+                              ? `Đang hiển thị ${Math.min(displayedTemplatesCount, templates.templates.length)} / ${templates.templates.length} mẫu`
+                              : `Showing ${Math.min(displayedTemplatesCount, templates.templates.length)} / ${templates.templates.length} patterns`}
                           </span>
                         </div>
 
@@ -3192,23 +3225,15 @@ export default function App() {
                         {displayedTemplatesCount < templates.templates.length && (
                           <div style={{ textAlign: 'center', padding: '0.75rem 0' }}>
                             <button
-                              className="toggle-btn"
+                              className="users-action-pill btn-tone-cyan"
                               onClick={() => {
                                 setDisplayedTemplatesCount(prev => prev + 10);
                                 addToast(isVi ? 'Đã tải thêm 10 mẫu Drain' : 'Loaded 10 more templates', 'info');
                               }}
-                              style={{
-                                padding: '0.45rem 1.25rem',
-                                fontSize: '0.8rem',
-                                borderRadius: '8px',
-                                background: 'var(--bg-secondary)',
-                                border: '1px solid var(--border-color)',
-                                color: 'var(--accent-primary)',
-                                fontWeight: 600,
-                                cursor: 'pointer'
-                              }}
                             >
-                              Tải thêm 10 mẫu tiếp theo ({displayedTemplatesCount} / {templates.templates.length})
+                              {isVi
+                                ? `Tải thêm 10 mẫu tiếp theo (${displayedTemplatesCount} / ${templates.templates.length})`
+                                : `Load 10 more patterns (${displayedTemplatesCount} / ${templates.templates.length})`}
                             </button>
                           </div>
                         )}
@@ -3216,11 +3241,15 @@ export default function App() {
                     );
                   })()
                 ) : (
-                  <div className="empty-state">
+                  <div className="empty-state" style={{ margin: 'auto' }}>
                     <Layers size={36} color="var(--accent-secondary)" style={{ opacity: 0.8 }} />
-                    <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '1rem', fontWeight: 600 }}>Chưa có Drain templates nào trong OpenSearch</p>
+                    <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '1rem', fontWeight: 600 }}>
+                      {isVi ? 'Chưa có Drain templates nào trong OpenSearch' : 'No Drain templates found in OpenSearch'}
+                    </p>
                     <span style={{ maxWidth: '440px', lineHeight: 1.5, marginBottom: '0.9rem' }}>
-                      OpenSearch đang trực tuyến nhưng chưa ghi nhận mẫu log mới. Bạn có thể bơm nhanh 35 log mẫu để Parser Worker bóc tách Drain.
+                      {isVi
+                        ? 'OpenSearch đang trực tuyến nhưng chưa ghi nhận mẫu log mới. Bạn có thể bơm nhanh 35 log mẫu để Parser Worker bóc tách Drain.'
+                        : 'OpenSearch is online with no extracted patterns yet. Inject 35 sample logs for the Drain worker to mine.'}
                     </span>
                     <button
                       type="button"
@@ -3232,7 +3261,10 @@ export default function App() {
                       }}
                       disabled={isGeneratingLogs}
                     >
-                      <Zap size={14} /> {isGeneratingLogs ? 'Đang nạp log mẫu...' : 'Phát sinh 35 log mẫu'}
+                      <Zap size={14} />{' '}
+                      {isGeneratingLogs
+                        ? (isVi ? 'Đang nạp log mẫu...' : 'Generating sample logs...')
+                        : (isVi ? 'Phát sinh 35 log mẫu' : 'Generate 35 sample logs')}
                     </button>
                   </div>
                 )}
@@ -3252,6 +3284,8 @@ export default function App() {
                 onClearTaggedLog={() => setTaggedLogForChat(null)}
                 onInspectLog={log => setSelectedLog(log)}
                 usersRefreshKey={usersRefreshKey}
+                lang={lang}
+                addToast={addToast}
               />
             </div>
           )}
@@ -3261,6 +3295,7 @@ export default function App() {
             <UsersTab
               currentUser={currentUser}
               addToast={addToast}
+              lang={lang}
               onUsersChanged={() => setUsersRefreshKey(k => k + 1)}
               onCurrentUserUpdated={(updatedUser) => {
                 setCurrentUser(updatedUser);
@@ -3292,29 +3327,114 @@ export default function App() {
         </div>
       </main>
 
-      {/* ── MODAL INSPECTION LOG DETAIL ────────────────────────────────────── */}
+      {/* ── MODAL INSPECTION LOG DETAIL (RỘNG RÃI, ĐỒNG BỘ LIGHT/DARK, MẶC ĐỊNH VĂN BẢN) ── */}
       {selectedLog && (
-        <div className="modal-overlay" onClick={() => setSelectedLog(null)} aria-modal="true" role="dialog">
-          <div className="modal-container" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => { setSelectedLog(null); setShowRawLogJson(false); }} aria-modal="true" role="dialog">
+          <div className="modal-container" style={{ maxWidth: '840px', width: '94%' }} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
                 <Eye size={18} color="var(--accent-primary)" />
                 {t.modalLogDetailTitle}
               </span>
-              <button
-                className="toast-close"
-                onClick={() => setSelectedLog(null)}
-                aria-label="Đóng chi tiết log"
-                style={{ position: 'static', background: 'transparent', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', padding: '0.25rem', borderRadius: '6px', transition: 'color 0.2s, background 0.2s' }}
-              >
-                <X size={18} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="users-action-pill btn-tone-cyan"
+                  style={{ height: '30px', padding: '0 0.7rem', fontSize: '0.75rem' }}
+                  onClick={() => setShowRawLogJson(prev => !prev)}
+                >
+                  <FileText size={13} />
+                  <span>{showRawLogJson ? (isVi ? 'Dạng văn bản' : 'Text view') : (isVi ? 'Dữ liệu gốc' : 'Raw view')}</span>
+                </button>
+                <button
+                  className="toast-close"
+                  onClick={() => { setSelectedLog(null); setShowRawLogJson(false); }}
+                  aria-label="Đóng chi tiết log"
+                  style={{ position: 'static', background: 'transparent', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', padding: '0.25rem', borderRadius: '6px' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
-            <div className="modal-body">
-              <pre className="modal-json-box">
-                {JSON.stringify(selectedLog, null, 2)}
-              </pre>
-              <div style={{ marginTop: '0.75rem' }}>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              {showRawLogJson ? (
+                <pre className="modal-json-box">
+                  {JSON.stringify(selectedLog, null, 2)}
+                </pre>
+              ) : (() => {
+                const score = selectedLog.anomaly_score ?? 0;
+                const extraEntries = [];
+                const flattenEntry = (obj, prefix = '') => {
+                  Object.entries(obj || {}).forEach(([k, v]) => {
+                    if (['timestamp', 'service', 'service_name', 'level', 'message', 'content', 'anomaly_score'].includes(k) && !prefix) return;
+                    const label = prefix ? `${prefix}.${k}` : k;
+                    if (v && typeof v === 'object' && !Array.isArray(v)) {
+                      flattenEntry(v, label);
+                    } else if (v !== undefined && v !== null && v !== '') {
+                      extraEntries.push({
+                        key: label,
+                        value: Array.isArray(v) ? v.join(', ') : String(v)
+                      });
+                    }
+                  });
+                };
+                flattenEntry(selectedLog);
+
+                return (
+                  <>
+                    <div className="modal-detail-grid">
+                      <div className="modal-detail-card">
+                        <div className="modal-detail-label">{t.colTime}</div>
+                        <div className="modal-detail-value">{formatVnDateTime(selectedLog.timestamp)}</div>
+                      </div>
+                      <div className="modal-detail-card">
+                        <div className="modal-detail-label">{t.colService}</div>
+                        <div className="modal-detail-value" style={{ color: 'var(--accent-primary)' }}>
+                          {selectedLog.service_name || selectedLog.service || '—'}
+                        </div>
+                      </div>
+                      <div className="modal-detail-card">
+                        <div className="modal-detail-label">{t.colLevel}</div>
+                        <div className="modal-detail-value">
+                          <span className={`badge badge-${(selectedLog.level || 'info').toLowerCase()}`}>
+                            {LEVEL_MAP[lang]?.[(selectedLog.level || 'INFO').toUpperCase()] || selectedLog.level || 'INFO'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="modal-detail-card">
+                        <div className="modal-detail-label">{t.colScore}</div>
+                        <div className="modal-detail-value" style={{ color: score > 0.7 ? 'var(--severity-error)' : score > 0.3 ? 'var(--severity-warn)' : 'var(--accent-primary)' }}>
+                          {(score * 100).toFixed(0)}%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="modal-detail-label" style={{ marginBottom: '0.35rem' }}>{t.colMessage}</div>
+                      <div className="modal-text-block" style={{ fontFamily: 'var(--font-mono)' }}>
+                        {selectedLog.message || selectedLog.content || '—'}
+                      </div>
+                    </div>
+
+                    {extraEntries.length > 0 && (
+                      <div>
+                        <div className="modal-detail-label" style={{ marginBottom: '0.35rem' }}>
+                          {isVi ? 'Thông tin thuộc tính bổ sung' : 'Additional attributes'}
+                        </div>
+                        <div className="modal-kv-list">
+                          {extraEntries.map((row, idx) => (
+                            <div key={idx} className="modal-kv-row">
+                              <span className="modal-kv-key">{row.key}</span>
+                              <span className="modal-kv-val">{row.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+              <div style={{ marginTop: '0.25rem' }}>
                 <AiExplainButton
                   logEntry={selectedLog}
                   lang={lang}
@@ -3327,6 +3447,7 @@ export default function App() {
                         setActiveTab('sre-chat');
                         setUnreadSreCount(0);
                         setSelectedLog(null);
+                        setShowRawLogJson(false);
                         addToast(lang === 'vi' ? 'Đã đính kèm thẻ log vào Kênh Chat SRE' : 'Log attached to SRE Chat', 'success');
                       }}
                     >
@@ -3343,7 +3464,7 @@ export default function App() {
       {/* ── MODAL CHI TIẾT SỰ CỐ KHUNG GIỜ HEATMAP ─────────────────────────── */}
       {selectedHeatmapCell && (
         <div className="modal-overlay" onClick={() => setSelectedHeatmapCell(null)} aria-modal="true" role="dialog">
-          <div className="modal-container" style={{ maxWidth: '680px' }} onClick={e => e.stopPropagation()}>
+          <div className="modal-container" style={{ maxWidth: '840px', width: '94%' }} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
                 <Calendar size={18} color="var(--accent-primary)" />
@@ -3487,6 +3608,7 @@ export default function App() {
         onClose={() => setIsPasswordChangeOpen(false)}
         currentUser={currentUser}
         addToast={addToast}
+        lang={lang}
       />
 
       {/* ── TAB HELP / DOCUMENTATION MODAL ───────────────────────────────────── */}

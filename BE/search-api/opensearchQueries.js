@@ -1,4 +1,5 @@
 import { opensearchClient } from '../storage/opensearch.js';
+import db from '../database/sqlite.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -183,13 +184,12 @@ function extractDrainTemplate(message) {
     .trim();
 }
 
-function fallbackDrainTemplates({ size = 100 }) {
-  const logs = getRealDatasetLogs();
+export function buildTemplatesFromLogs(logs = [], size = 100) {
   const templateMap = new Map();
 
   for (const l of logs) {
     const tmplStr = l.drain_template || extractDrainTemplate(l.message);
-    if (!tmplStr) continue;
+    if (!tmplStr || tmplStr === 'UNKNOWN_TEMPLATE') continue;
     const existing = templateMap.get(tmplStr);
     if (existing) {
       existing.count += 1;
@@ -212,6 +212,10 @@ function fallbackDrainTemplates({ size = 100 }) {
     total: templates.length,
     templates: size ? templates.slice(0, size) : templates
   };
+}
+
+function fallbackDrainTemplates({ size = 100 }) {
+  return buildTemplatesFromLogs(getRealDatasetLogs(), size);
 }
 
 function fallbackAnomalyAnalytics({ from, to, service, level }) {
@@ -333,6 +337,7 @@ export async function searchLogs({ query, level, service, from, to, page, size }
     : [{ match_all: {} }];
 
   const body = {
+    track_total_hits: true,
     query: { bool: { must: mustClauses, filter: filters } },
     sort: [{ timestamp: { order: 'desc' } }],
     from: from_offset,
@@ -360,6 +365,7 @@ export async function searchLogs({ query, level, service, from, to, page, size }
  */
 export async function getLogStats({ from, to }) {
   const body = {
+    track_total_hits: true,
     query: { range: { timestamp: { gte: from, lte: to } } },
     size: 0,
     aggs: {
@@ -401,6 +407,7 @@ export async function getKpiStats() {
 
   try {
     const statsBody = {
+      track_total_hits: true,
       query: { range: { timestamp: { gte: twentyFourHoursAgo, lte: now } } },
       size: 0,
       aggs: {
@@ -410,6 +417,7 @@ export async function getKpiStats() {
     };
 
     const anomalyBody = {
+      track_total_hits: true,
       query: {
         bool: {
           filter: [
@@ -429,7 +437,12 @@ export async function getKpiStats() {
     const aggs = statsResp.body.aggregations || {};
     const totalLogs = statsResp.body.hits?.total?.value || 0;
     const anomalyCount = anomalyResp.body.hits?.total?.value || 0;
-    const templateCount = aggs.template_count?.value || 0;
+    let templateCount = aggs.template_count?.value || 0;
+
+    if (templateCount === 0) {
+      const derived = await getDrainTemplates({ size: 200 });
+      templateCount = derived.total || 0;
+    }
 
     const fatalBucket = aggs.by_level?.buckets?.find(b => b.key === 'FATAL');
     const fatalCount = fatalBucket ? fatalBucket.doc_count : 0;
@@ -452,6 +465,7 @@ export async function getKpiStats() {
  */
 export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50 }) {
   const body = {
+    track_total_hits: true,
     query: {
       bool: {
         filter: [
@@ -504,17 +518,51 @@ export async function getDrainTemplates({ size = 100 } = {}) {
   try {
     const response = await opensearchClient.search({ index: INDEX_PATTERN, body });
     const buckets = response.body.aggregations?.templates?.buckets || [];
-    return {
-      total: buckets.length,
-      templates: buckets.map((b, idx) => ({
-        id: idx + 1,
-        template: b.key,
-        count: b.doc_count,
-        template_id: b.example_id?.hits?.hits?.[0]?._source?.drain_template_id || `T${idx + 1}`,
-        level: b.example_id?.hits?.hits?.[0]?._source?.level || 'INFO',
-        service: b.example_id?.hits?.hits?.[0]?._source?.service_name || 'unknown'
-      }))
-    };
+    if (buckets.length > 0) {
+      return {
+        total: buckets.length,
+        templates: buckets.map((b, idx) => ({
+          id: idx + 1,
+          template: b.key,
+          count: b.doc_count,
+          template_id: b.example_id?.hits?.hits?.[0]?._source?.drain_template_id || `T${idx + 1}`,
+          level: b.example_id?.hits?.hits?.[0]?._source?.level || 'INFO',
+          service: b.example_id?.hits?.hits?.[0]?._source?.service_name || 'unknown'
+        }))
+      };
+    }
+
+    // Nếu OpenSearch local sống nhưng log chưa có field drain_template.keyword -> bóc trực tiếp từ log OpenSearch
+    const rawResp = await opensearchClient.search({
+      index: INDEX_PATTERN,
+      body: {
+        track_total_hits: true,
+        query: { match_all: {} },
+        sort: [{ timestamp: { order: 'desc', unmapped_type: 'date' } }],
+        size: 250,
+        _source: ['message', 'drain_template', 'drain_template_id', 'level', 'service_name', 'service']
+      }
+    });
+    const rawHits = (rawResp.body?.hits?.hits || []).map(h => h._source).filter(Boolean);
+    if (rawHits.length > 0) {
+      return buildTemplatesFromLogs(rawHits, size);
+    }
+
+    // Nếu OpenSearch local rỗng -> kiểm tra log dự phòng trong SQLite trước
+    const sqliteLogs = db.prepare('SELECT level, service, message, raw_payload FROM log_du_phong ORDER BY id DESC LIMIT 250').all();
+    if (sqliteLogs.length > 0) {
+      const normalized = sqliteLogs.map(row => {
+        try {
+          const parsed = row.raw_payload ? JSON.parse(row.raw_payload) : {};
+          return { ...parsed, level: row.level, service: row.service, message: row.message };
+        } catch {
+          return { level: row.level, service: row.service, message: row.message };
+        }
+      });
+      return buildTemplatesFromLogs(normalized, size);
+    }
+
+    return { total: 0, templates: [] };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback templates thật
     return fallbackDrainTemplates({ size });
@@ -533,6 +581,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
 
   try {
     const mainBody = {
+      track_total_hits: true,
       query: { bool: { filter: filters } },
       size: 0,
       aggs: {

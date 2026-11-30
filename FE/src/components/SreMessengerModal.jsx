@@ -59,8 +59,11 @@ export default function SreMessengerModal({
   onClearTaggedLog,
   onInspectLog,
   isTabMode = false,
-  usersRefreshKey = 0
+  usersRefreshKey = 0,
+  lang = 'vi',
+  addToast
 }) {
+  const isVi = lang === 'vi';
   const myUsername = currentUser?.username || '';
   const [activePeer, setActivePeer] = useState('ALL');
   const [chatUsers, setChatUsers] = useState([]);
@@ -142,7 +145,7 @@ export default function SreMessengerModal({
   }, [isOpen, myUsername, usersRefreshKey, fetchChatUsers]);
 
   // Tải lịch sử tin nhắn theo hội thoại (ALL hoặc peer 1-1)
-  const fetchMessages = useCallback(async (targetPeer = activePeerRef.current) => {
+  const fetchMessages = useCallback(async (targetPeer = activePeerRef.current, showToast = false) => {
     const peerKey = targetPeer || 'ALL';
     if (peerKey !== 'ALL' && !myUsername) return;
 
@@ -166,14 +169,25 @@ export default function SreMessengerModal({
           if (activePeerRef.current.toLowerCase() === peerKey.toLowerCase()) {
             setMessages(sorted);
           }
+          if (showToast) {
+            addToast?.(
+              isVi ? `Đã tải lại ${sorted.length} tin nhắn mới nhất` : `Reloaded ${sorted.length} messages`,
+              'success'
+            );
+          }
         }
+      } else if (showToast) {
+        addToast?.(isVi ? 'Không thể tải lại tin nhắn từ máy chủ' : 'Failed to reload messages from server', 'error');
       }
     } catch (err) {
       console.warn('[SRE Chat] Không thể nạp lịch sử tin nhắn:', err.message);
+      if (showToast) {
+        addToast?.(isVi ? 'Lỗi kết nối khi tải lại tin nhắn' : 'Network error reloading messages', 'error');
+      }
     } finally {
       setLoading(false);
     }
-  }, [myUsername]);
+  }, [myUsername, addToast, isVi]);
 
   useEffect(() => {
     if (isOpen || myUsername) {
@@ -355,7 +369,7 @@ export default function SreMessengerModal({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
               <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <Users size={15} color="var(--accent-primary)" />
-                Hội Thoại
+                {isVi ? 'Hội Thoại' : 'Conversations'}
               </span>
               {!isTabMode && isMobileNarrow && (
                 <button
@@ -373,7 +387,7 @@ export default function SreMessengerModal({
                 type="text"
                 value={peerSearch}
                 onChange={e => setPeerSearch(e.target.value)}
-                placeholder="Tìm thành viên..."
+                placeholder={isVi ? 'Tìm thành viên...' : 'Search members...'}
                 style={{
                   width: '100%',
                   padding: '0.38rem 0.55rem 0.38rem 1.8rem',
@@ -413,9 +427,11 @@ export default function SreMessengerModal({
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    Kênh SRE Chung
+                    {isVi ? 'Kênh SRE Chung' : 'General SRE Channel'}
                   </div>
-                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Tất cả thành viên</div>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                    {isVi ? 'Tất cả thành viên' : 'All team members'}
+                  </div>
                 </div>
               </div>
               {getUnreadCount('ALL') > 0 && (
@@ -537,7 +553,7 @@ export default function SreMessengerModal({
                 <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {activePeer === 'ALL'
-                      ? 'Kênh Trao Đổi SRE Chung'
+                      ? (isVi ? 'Kênh Trao Đổi SRE Chung' : 'General SRE Channel')
                       : (activeUserObj?.displayName || `@${activePeer}`)}
                   </span>
                   <span
@@ -551,13 +567,15 @@ export default function SreMessengerModal({
                       flexShrink: 0
                     }}
                   >
-                    {activePeer === 'ALL' ? 'Chung' : '1-1'}
+                    {activePeer === 'ALL' ? (isVi ? 'Chung' : 'General') : (isVi ? '1-1' : 'Direct')}
                   </span>
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activePeer === 'ALL'
-                    ? 'Trao đổi sự cố chung giữa Admin & Viewer'
-                    : `Tin nhắn riêng tư giữa @${myUsername || 'bạn'} và @${activePeer}`}
+                    ? (isVi ? 'Trao đổi sự cố chung giữa Admin & Viewer' : 'Shared channel for Admin & Viewer')
+                    : (isVi
+                        ? `Tin nhắn riêng tư giữa @${myUsername || 'bạn'} và @${activePeer}`
+                        : `Direct messages between @${myUsername || 'you'} and @${activePeer}`)}
                 </div>
               </div>
             </div>
@@ -565,10 +583,10 @@ export default function SreMessengerModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
               <button
                 type="button"
-                onClick={() => fetchMessages(activePeer)}
+                onClick={() => fetchMessages(activePeer, true)}
                 disabled={loading}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.3rem', borderRadius: '6px' }}
-                title="Tải lại tin nhắn"
+                className="user-action-btn view"
+                title={isVi ? 'Tải lại tin nhắn' : 'Reload messages'}
               >
                 <RefreshCw size={14} className={loading ? 'spin' : ''} />
               </button>
@@ -577,7 +595,7 @@ export default function SreMessengerModal({
                   type="button"
                   onClick={onClose}
                   style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.3rem', borderRadius: '6px' }}
-                  title="Đóng chat"
+                  title={isVi ? 'Đóng chat' : 'Close chat'}
                 >
                   <X size={18} />
                 </button>
@@ -600,11 +618,11 @@ export default function SreMessengerModal({
             {messages.length === 0 ? (
               <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
                 <MessageSquare size={28} style={{ margin: '0 auto 0.5rem', opacity: 0.5 }} />
-                <p style={{ fontWeight: 600 }}>Chưa có tin nhắn nào</p>
+                <p style={{ fontWeight: 600 }}>{isVi ? 'Chưa có tin nhắn nào' : 'No messages yet'}</p>
                 <p style={{ fontSize: '0.74rem' }}>
                   {activePeer === 'ALL'
-                    ? 'Hãy gửi tin nhắn đầu tiên lên kênh chung SRE!'
-                    : `Bắt đầu trao đổi trực tiếp với @${activePeer}.`}
+                    ? (isVi ? 'Hãy gửi tin nhắn đầu tiên lên kênh chung SRE!' : 'Send the first message to the SRE channel!')
+                    : (isVi ? `Bắt đầu trao đổi trực tiếp với @${activePeer}.` : `Start a direct conversation with @${activePeer}.`)}
                 </p>
               </div>
             ) : (
@@ -677,11 +695,11 @@ export default function SreMessengerModal({
                             marginBottom: msg.noi_dung ? '0.5rem' : 0,
                             cursor: onInspectLog ? 'pointer' : 'default'
                           }}
-                          title="Bấm để xem chi tiết log này"
+                          title={isVi ? 'Bấm để xem chi tiết log này' : 'Click to inspect log details'}
                         >
                           <div className="sre-tagged-log-header">
                             <span className="sre-tagged-log-title">
-                              <Terminal size={12} /> Log Đính Kèm
+                              <Terminal size={12} /> {isVi ? 'Log Đính Kèm' : 'Attached Log'}
                             </span>
                             <span className="sre-tagged-log-level">
                               {msg.dinh_kem_log.level || 'ERROR'}
@@ -722,14 +740,17 @@ export default function SreMessengerModal({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
                 <Paperclip size={13} />
-                <span style={{ fontWeight: 600 }}>Đang gắn kèm log:</span>
+                <span style={{ fontWeight: 600 }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px', color: 'var(--text-primary)' }}>
                   [{taggedLog.service}] {taggedLog.message}
                 </span>
               </div>
               <button
                 type="button"
-                onClick={onClearTaggedLog}
+                onClick={() => {
+                  onClearTaggedLog?.();
+                  addToast?.(isVi ? 'Đã gỡ log đính kèm' : 'Removed attached log', 'info');
+                }}
                 style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', padding: '2px' }}
               >
                 <X size={14} />
@@ -754,10 +775,10 @@ export default function SreMessengerModal({
               onChange={e => setInput(e.target.value)}
               placeholder={
                 !currentUser
-                  ? 'Đăng nhập để gửi tin nhắn...'
+                  ? (isVi ? 'Đăng nhập để gửi tin nhắn...' : 'Sign in to send a message...')
                   : activePeer === 'ALL'
-                    ? `Nhắn tới Kênh SRE Chung (${currentUser.displayName})...`
-                    : `Nhắn riêng cho @${activePeer}...`
+                    ? (isVi ? `Nhắn tới Kênh SRE Chung (${currentUser.displayName})...` : `Message General SRE Channel (${currentUser.displayName})...`)
+                    : (isVi ? `Nhắn riêng cho @${activePeer}...` : `Direct message @${activePeer}...`)
               }
               style={{
                 flex: 1,

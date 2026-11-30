@@ -147,7 +147,7 @@ export default function TabHelpModal({ isOpen, onClose, activeTab, lang = 'vi' }
 
   return (
     <div className="modal-overlay" onClick={onClose} aria-modal="true" role="dialog">
-      <div className="modal-container" style={{ maxWidth: '600px' }} onClick={e => e.stopPropagation()}>
+      <div className="modal-container" style={{ maxWidth: '760px', width: '94%' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="modal-header" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-color)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>

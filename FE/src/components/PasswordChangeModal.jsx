@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { KeyRound, X, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { API_BASE } from '../config.js';
 
-export default function PasswordChangeModal({ isOpen, onClose, currentUser, addToast }) {
+export default function PasswordChangeModal({ isOpen, onClose, currentUser, addToast, lang = 'vi' }) {
+  const isVi = lang === 'vi';
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -16,11 +17,11 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
     setError(null);
 
     if (newPassword.length < 6) {
-      setError('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      setError(isVi ? 'Mật khẩu mới phải có ít nhất 6 ký tự.' : 'New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('Mật khẩu xác nhận không khớp với mật khẩu mới.');
+      setError(isVi ? 'Mật khẩu xác nhận không khớp với mật khẩu mới.' : 'Password confirmation does not match.');
       return;
     }
 
@@ -38,10 +39,10 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Đổi mật khẩu thất bại');
+        throw new Error(data.error || (isVi ? 'Đổi mật khẩu thất bại' : 'Password change failed'));
       }
 
-      addToast('Đổi mật khẩu thành công!', 'success');
+      addToast(isVi ? 'Đổi mật khẩu thành công!' : 'Password changed successfully!', 'success');
       onClose();
     } catch (err) {
       setError(err.message);
@@ -52,11 +53,11 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
 
   return (
     <div className="modal-overlay" onClick={onClose} aria-modal="true" role="dialog">
-      <div className="modal-container" style={{ maxWidth: '420px' }} onClick={e => e.stopPropagation()}>
+      <div className="modal-container" style={{ maxWidth: '540px', width: '94%' }} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '1.05rem' }}>
             <KeyRound size={20} color="var(--accent-primary)" />
-            Đổi Mật Khẩu
+            {isVi ? 'Đổi Mật Khẩu' : 'Change Password'}
           </span>
           <button className="toast-close" onClick={onClose} aria-label="Close" style={{ position: 'static' }}>
             <X size={18} />
@@ -65,7 +66,8 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', margin: 0 }}>
-            Đổi mật khẩu cho tài khoản <strong>{currentUser?.displayName || currentUser?.username}</strong>.
+            {isVi ? 'Đổi mật khẩu cho tài khoản ' : 'Changing password for '}
+            <strong>{currentUser?.displayName || currentUser?.username}</strong>.
           </p>
 
           {error && (
@@ -76,7 +78,7 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             <div className="form-group">
-              <label className="form-label" style={{ fontSize: '0.82rem' }}>Mật khẩu hiện tại</label>
+              <label className="form-label" style={{ fontSize: '0.82rem' }}>{isVi ? 'Mật khẩu hiện tại' : 'Current password'}</label>
               <input
                 type="password"
                 className="form-input"
@@ -89,11 +91,11 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontSize: '0.82rem' }}>Mật khẩu mới</label>
+              <label className="form-label" style={{ fontSize: '0.82rem' }}>{isVi ? 'Mật khẩu mới' : 'New password'}</label>
               <input
                 type="password"
                 className="form-input"
-                placeholder="Ít nhất 6 ký tự"
+                placeholder={isVi ? 'Ít nhất 6 ký tự' : 'At least 6 characters'}
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={e => setNewPassword(e.target.value)}
@@ -102,11 +104,11 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontSize: '0.82rem' }}>Xác nhận mật khẩu mới</label>
+              <label className="form-label" style={{ fontSize: '0.82rem' }}>{isVi ? 'Xác nhận mật khẩu mới' : 'Confirm new password'}</label>
               <input
                 type="password"
                 className="form-input"
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder={isVi ? 'Nhập lại mật khẩu mới' : 'Re-enter new password'}
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}
@@ -117,19 +119,19 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
             <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
               <button
                 type="button"
-                className="toggle-btn"
+                className="users-outline-btn"
                 style={{ flex: 1, justifyContent: 'center' }}
                 onClick={onClose}
               >
-                Hủy
+                {isVi ? 'Hủy' : 'Cancel'}
               </button>
               <button
                 type="submit"
-                className="btn-primary"
+                className="users-action-pill btn-tone-primary"
                 style={{ flex: 1, justifyContent: 'center' }}
                 disabled={loading || !currentPassword || !newPassword || !confirmPassword}
               >
-                {loading ? 'Đang cập nhật...' : 'Cập Nhật'}
+                {loading ? (isVi ? 'Đang cập nhật...' : 'Updating...') : (isVi ? 'Cập Nhật' : 'Update')}
               </button>
             </div>
           </form>

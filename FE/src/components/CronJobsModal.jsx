@@ -292,7 +292,7 @@ export default function CronJobsModal({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem' }}>
                 <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color-subtle)', borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#06b6d4', marginBottom: '0.4rem' }}>
-                    {isVi ? 'Tác vụ Cron (lich_su_cron)' : 'Cron Executions'}
+                    {isVi ? 'Tác vụ Cron' : 'Cron Executions'}
                   </div>
                   {cronHistory.length === 0 ? (
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{isVi ? 'Chưa có lượt chạy nào' : 'No executions yet'}</div>
@@ -310,7 +310,7 @@ export default function CronJobsModal({
 
                 <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color-subtle)', borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#818cf8', marginBottom: '0.4rem' }}>
-                    {isVi ? 'Kiểm toán thao tác (nhat_ky_he_thong)' : 'Audit Trail'}
+                    {isVi ? 'Kiểm toán thao tác' : 'Audit Trail'}
                   </div>
                   {auditLogs.length === 0 ? (
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{isVi ? 'Chưa có nhật ký nào' : 'No audit logs yet'}</div>

@@ -55,18 +55,19 @@ export async function uploadAvatarToCloudinary(imageBase64, publicIdPrefix = 'us
   const signString = `folder=${folder}&overwrite=true&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
   const signature = crypto.createHash('sha1').update(signString).digest('hex');
 
-  const formData = new FormData();
-  formData.append('file', filePayload);
-  formData.append('api_key', apiKey);
-  formData.append('timestamp', String(timestamp));
-  formData.append('folder', folder);
-  formData.append('public_id', publicId);
-  formData.append('overwrite', 'true');
-  formData.append('signature', signature);
+  const params = new URLSearchParams();
+  params.append('file', filePayload);
+  params.append('api_key', apiKey);
+  params.append('timestamp', String(timestamp));
+  params.append('folder', folder);
+  params.append('public_id', publicId);
+  params.append('overwrite', 'true');
+  params.append('signature', signature);
 
   const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
     method: 'POST',
-    body: formData
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: params.toString()
   });
 
   const data = await res.json().catch(() => ({}));
