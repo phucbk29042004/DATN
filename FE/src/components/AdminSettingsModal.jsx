@@ -62,6 +62,7 @@ export default function AdminSettingsModal({
   if (!isOpen) return null;
 
   const t = translations[lang] || translations.vi;
+  const isVi = lang === 'vi';
 
   return (
     <div className="modal-overlay" onClick={onClose} aria-modal="true" role="dialog">
@@ -73,9 +74,9 @@ export default function AdminSettingsModal({
         <div className="modal-header" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-color)' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 700, fontSize: '1.1rem' }}>
             <Settings size={22} color="var(--accent-primary)" />
-            Cấu Hình Hệ Thống & Quản Trị Cảnh Báo
+            {isVi ? 'Cấu Hình Hệ Thống & Quản Trị Cảnh Báo' : 'System Settings & Alert Rules'}
           </span>
-          <button className="toast-close" onClick={onClose} aria-label="Đóng" style={{ position: 'static' }}>
+          <button className="toast-close" onClick={onClose} aria-label={isVi ? 'Đóng' : 'Close'} style={{ position: 'static' }}>
             <X size={18} />
           </button>
         </div>
@@ -432,11 +433,13 @@ export default function AdminSettingsModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
               <FileSpreadsheet size={18} color="#10b981" />
               <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-                Xuất Báo Cáo Dữ Liệu (CSV & Excel)
+                {isVi ? 'Xuất Báo Cáo Dữ Liệu (CSV & Excel)' : 'Export Data Reports (CSV & Excel)'}
               </span>
             </div>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-              Tải xuống tập tin báo cáo định dạng CSV (UTF-8) hoặc Excel (.xlsx) chứa danh sách log / sự kiện Anomaly.
+              {isVi
+                ? 'Tải xuống tập tin báo cáo định dạng CSV (UTF-8) hoặc Excel (.xlsx) chứa danh sách log / sự kiện Anomaly.'
+                : 'Download UTF-8 CSV or Excel (.xlsx) reports containing log records and anomaly events.'}
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button
@@ -444,28 +447,28 @@ export default function AdminSettingsModal({
                 className="users-action-pill btn-tone-cyan"
                 onClick={() => handleExportCsv && handleExportCsv('anomalies')}
               >
-                <Download size={14} /> Xuất Anomaly (.csv)
+                <Download size={14} /> {isVi ? 'Xuất Anomaly (.csv)' : 'Export Anomaly (.csv)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-cyan"
                 onClick={() => handleExportCsv && handleExportCsv('logs')}
               >
-                <Download size={14} /> Xuất Log (.csv)
+                <Download size={14} /> {isVi ? 'Xuất Log (.csv)' : 'Export Log (.csv)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-teal"
                 onClick={() => (handleExportExcel || handleExportCsv)?.('anomalies')}
               >
-                <FileSpreadsheet size={14} /> Xuất Anomaly (.xlsx)
+                <FileSpreadsheet size={14} /> {isVi ? 'Xuất Anomaly (.xlsx)' : 'Export Anomaly (.xlsx)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-teal"
                 onClick={() => (handleExportExcel || handleExportCsv)?.('logs')}
               >
-                <FileSpreadsheet size={14} /> Xuất Log (.xlsx)
+                <FileSpreadsheet size={14} /> {isVi ? 'Xuất Log (.xlsx)' : 'Export Log (.xlsx)'}
               </button>
             </div>
           </div>
@@ -473,7 +476,7 @@ export default function AdminSettingsModal({
 
         <div className="modal-footer" style={{ padding: '0.85rem 1.35rem', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
           <button type="button" className="users-outline-btn" onClick={onClose}>
-            Đóng
+            {isVi ? 'Đóng' : 'Close'}
           </button>
           {currentUser?.role === 'admin' && (
             <button
@@ -484,7 +487,7 @@ export default function AdminSettingsModal({
                 onClose();
               }}
             >
-              <Send size={14} /> Lưu Cấu Hình
+              <Send size={14} /> {isVi ? 'Lưu Cấu Hình' : 'Save Settings'}
             </button>
           )}
         </div>

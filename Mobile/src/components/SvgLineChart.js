@@ -109,16 +109,20 @@ export default function SvgLineChart({
     { val: minY, y: paddingTop + innerHeight },
   ];
 
-  // X-axis labels (up to 5 labels)
-  const xStep = Math.max(1, Math.floor(data.length / 4));
+  // X-axis labels (tự co giãn số mốc để tránh đè chữ khi nhãn có DD/MM HH:mm)
+  const maxLabelLen = data.reduce((m, d) => Math.max(m, String(d.label || '').length), 0);
+  const targetLabels = maxLabelLen > 6 ? 4 : 5;
+  const xStep = data.length <= targetLabels ? 1 : Math.ceil((data.length - 1) / (targetLabels - 1));
   const xLabels = [];
   for (let i = 0; i < data.length; i += xStep) {
+    if (data.length - 1 - i > 0 && data.length - 1 - i < Math.ceil(xStep * 0.55)) continue;
     xLabels.push({ index: i, text: data[i].label || `${i}` });
   }
   // Ensure last label is included
   if (data.length > 1 && xLabels[xLabels.length - 1]?.index !== data.length - 1) {
     xLabels.push({ index: data.length - 1, text: data[data.length - 1].label || '' });
   }
+  const dotStep = data.length > 36 ? Math.ceil(data.length / 24) : 1;
 
   const thresholdY = showThreshold ? getY(thresholdValue) : null;
 
@@ -203,17 +207,39 @@ export default function SvgLineChart({
           />
         ) : null}
 
-        {/* Points for line 1 */}
+        {/* Points for line 1 (tỉa bớt chấm khi dày >36 điểm, luôn giữ điểm vượt ngưỡng) */}
         {data.map((item, idx) => {
+          const val = item[valueKey] || 0;
+          const isAlert = showThreshold && val >= thresholdValue;
+          if (!isAlert && dotStep > 1 && idx % dotStep !== 0 && idx !== data.length - 1) {
+            return null;
+          }
           const x = getX(idx);
-          const y = getY(item[valueKey] || 0);
+          const y = getY(val);
           return (
             <Circle
               key={`dot-${idx}`}
               cx={x}
               cy={y}
-              r="3"
-              fill={color}
+              r={isAlert ? '3.5' : '2.8'}
+              fill={isAlert ? '#ef4444' : color}
+              stroke={colors.surface}
+              strokeWidth="1.5"
+            />
+          );
+        })}
+
+        {/* Anomaly spike points for line 2 */}
+        {valueKey2 && data.map((item, idx) => {
+          const val2 = item[valueKey2] || 0;
+          if (val2 <= 0) return null;
+          return (
+            <Circle
+              key={`dot2-${idx}`}
+              cx={getX(idx)}
+              cy={getY(val2)}
+              r="3.2"
+              fill={color2}
               stroke={colors.surface}
               strokeWidth="1.5"
             />
@@ -226,9 +252,9 @@ export default function SvgLineChart({
             key={`xlbl-${i}`}
             x={getX(lbl.index)}
             y={height - 6}
-            fontSize="10"
+            fontSize="9.5"
             fill={colors.textMuted || '#7a7a7a'}
-            textAnchor="middle"
+            textAnchor={xLabels.length > 1 && i === 0 ? 'start' : xLabels.length > 1 && i === xLabels.length - 1 ? 'end' : 'middle'}
             fontWeight="400"
           >
             {lbl.text}

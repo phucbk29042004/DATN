@@ -17,7 +17,7 @@ const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, ge
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
 const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml } = await import('../search-api/alertService.js');
-const { buildTemplatesFromLogs } = await import('../search-api/opensearchQueries.js');
+const { buildTemplatesFromLogs, getTimelineConfig } = await import('../search-api/opensearchQueries.js');
 
 let apiBaseUrl;
 let collectorServer;
@@ -522,10 +522,26 @@ test('Avatar Persistence & ISO Audit Timestamps: Lưu avatarUrl và chuẩn hóa
   }
 });
 
-test('OpenSearch track_total_hits & Drain Template Extractor: Không giới hạn 10,000 và tự trích xuất mẫu từ log thô', async () => {
+test('OpenSearch track_total_hits, resolveExactTotal & Dynamic Timeline Intervals: Không giới hạn 10,000 và chống bó cục 24h/7d', async () => {
   const osSource = fs.readFileSync(path.resolve('search-api/opensearchQueries.js'), 'utf-8');
   const trackMatches = osSource.match(/track_total_hits:\s*true/g) || [];
   assert.ok(trackMatches.length >= 6, `Kỳ vọng ít nhất 6 truy vấn OpenSearch bật track_total_hits: true, nhận được ${trackMatches.length}`);
+  assert.ok(osSource.includes('resolveExactTotal'), 'Phải có helper resolveExactTotal để xử lý khi hits.total.relation === gte (10,000)');
+  assert.ok(osSource.includes('opensearchClient.count'), 'Phải có fallback opensearchClient.count khi vượt ngưỡng 10,000');
+
+  const now = Date.now();
+  const cfg1h = getTimelineConfig(new Date(now - 3600 * 1000).toISOString(), new Date(now).toISOString());
+  const cfg6h = getTimelineConfig(new Date(now - 6 * 3600 * 1000).toISOString(), new Date(now).toISOString());
+  const cfg24h = getTimelineConfig(new Date(now - 24 * 3600 * 1000).toISOString(), new Date(now).toISOString());
+  const cfg7d = getTimelineConfig(new Date(now - 7 * 24 * 3600 * 1000).toISOString(), new Date(now).toISOString());
+  assert.equal(cfg1h.interval, '2m');
+  assert.equal(cfg1h.includeDate, false);
+  assert.equal(cfg6h.interval, '10m');
+  assert.equal(cfg6h.includeDate, false);
+  assert.equal(cfg24h.interval, '30m');
+  assert.equal(cfg24h.includeDate, true);
+  assert.equal(cfg7d.interval, '4h');
+  assert.equal(cfg7d.includeDate, true);
 
   const extracted = buildTemplatesFromLogs([
     { level: 'ERROR', service_name: 'auth-service', message: 'Failed login from 192.168.1.10 after 3 tries' },

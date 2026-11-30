@@ -164,14 +164,16 @@ export default function IncidentNoteModal({
           {/* Status & Priority Bar */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.8rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-color)', flexWrap: 'wrap', gap: '0.4rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Trạng thái:</span>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                {isVi ? 'Trạng thái:' : 'Status:'}
+              </span>
               {status === 'RESOLVED' ? (
                 <span className="badge" style={{ background: 'rgba(16,185,129,0.15)', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)', fontSize: '0.75rem' }}>
-                  <CheckCircle2 size={11} /> Đã Giải Quyết
+                  <CheckCircle2 size={11} /> {isVi ? 'Đã Giải Quyết' : 'Resolved'}
                 </span>
               ) : status === 'ACKNOWLEDGED' ? (
                 <span className="badge" style={{ background: 'rgba(245,158,11,0.15)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.3)', fontSize: '0.75rem' }}>
-                  <Eye size={11} /> Đang Xử Lý
+                  <Eye size={11} /> {isVi ? 'Đang Xử Lý' : 'Acknowledged'}
                 </span>
               ) : (
                 <span className="badge" style={{ background: 'rgba(239,68,68,0.15)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', fontSize: '0.75rem' }}>

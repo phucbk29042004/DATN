@@ -61,6 +61,64 @@ function getRealDatasetLogs() {
   return realLogsCache || [];
 }
 
+/**
+ * Chọn bước thời gian thích ứng cho date_histogram dựa theo độ dài khoảng [from, to],
+ * giúp giữ số điểm biểu đồ ổn định (~30-48 điểm) và không bị bó cục ở khung 24h / 7d.
+ */
+export function getTimelineConfig(from, to) {
+  const fromMs = new Date(from).getTime();
+  const toMs = new Date(to).getTime();
+  const rangeMs = (!Number.isNaN(fromMs) && !Number.isNaN(toMs) && toMs > fromMs)
+    ? (toMs - fromMs)
+    : 3600 * 1000;
+
+  if (rangeMs <= 2 * 3600 * 1000) {
+    return { interval: '2m', bucketMs: 2 * 60 * 1000, includeDate: false };
+  }
+  if (rangeMs <= 8 * 3600 * 1000) {
+    return { interval: '10m', bucketMs: 10 * 60 * 1000, includeDate: false };
+  }
+  if (rangeMs <= 36 * 3600 * 1000) {
+    return { interval: '30m', bucketMs: 30 * 60 * 1000, includeDate: true };
+  }
+  if (rangeMs <= 10 * 24 * 3600 * 1000) {
+    return { interval: '4h', bucketMs: 4 * 3600 * 1000, includeDate: true };
+  }
+  return { interval: '1d', bucketMs: 24 * 3600 * 1000, includeDate: true };
+}
+
+function formatBucketLabel(ts, includeDate = false) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const hhmm = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  if (!includeDate) return hhmm;
+  const ddmm = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  return `${ddmm} ${hhmm}`;
+}
+
+/**
+ * Đảm bảo lấy đúng tổng số log thực tế ngay cả khi OpenSearch hits.total bị giới hạn mặc định 10,000 (relation: "gte").
+ */
+async function resolveExactTotal({ index = INDEX_PATTERN, query, hitsTotal, aggTotal }) {
+  const rawHitTotal = hitsTotal?.value || 0;
+  let exact = typeof aggTotal === 'number' && !Number.isNaN(aggTotal)
+    ? Math.max(aggTotal, rawHitTotal)
+    : rawHitTotal;
+
+  if (hitsTotal?.relation === 'gte' || (exact === 10000 && query)) {
+    try {
+      const countResp = await opensearchClient.count({ index, body: { query } });
+      const counted = countResp?.body?.count;
+      if (typeof counted === 'number') {
+        exact = Math.max(exact, counted);
+      }
+    } catch {
+      // Giữ giá trị hiện có nếu _count lỗi tạm thời
+    }
+  }
+  return exact;
+}
+
 // ── BỘ XỬ LÝ DỮ LIỆU THẬT DỰ PHÒNG (FALLBACK ENGINE KHI OPENSEARCH OFFLINE) ──
 
 function fallbackSearchLogs({ query, level, service, page = 1, size = 50 }) {
@@ -241,11 +299,14 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
     throughput: 14.8
   };
 
+  const { bucketMs, includeDate } = getTimelineConfig(from, to);
   const levelMap = {};
   const serviceMap = {};
   const timelineMap = {};
 
-  for (const l of filtered) {
+  const sortedLogs = [...filtered].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+  for (const l of sortedLogs) {
     const lvl = l.level || 'INFO';
     levelMap[lvl] = (levelMap[lvl] || 0) + 1;
 
@@ -254,34 +315,70 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
       serviceMap[svc] = (serviceMap[svc] || 0) + 1;
     }
 
-    const t = new Date(l.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-    if (!timelineMap[t]) {
-      timelineMap[t] = { time: t, timestamp: l.timestamp, total: 0, anomaly_count: 0, INFO: 0, WARN: 0, ERROR: 0, FATAL: 0 };
+    const rawMs = new Date(l.timestamp).getTime();
+    const bucketKey = Number.isNaN(rawMs) ? 0 : Math.floor(rawMs / bucketMs) * bucketMs;
+    const bucketIso = new Date(bucketKey || Date.now()).toISOString();
+    if (!timelineMap[bucketKey]) {
+      timelineMap[bucketKey] = {
+        time: formatBucketLabel(bucketIso, includeDate),
+        timestamp: bucketIso,
+        total: 0,
+        anomaly_count: 0,
+        max_score: 0,
+        top_service: l.service || l.service_name || 'hdfs-cluster',
+        top_level: lvl,
+        INFO: 0,
+        WARN: 0,
+        ERROR: 0,
+        FATAL: 0
+      };
     }
-    timelineMap[t].total += 1;
-    timelineMap[t][lvl] = (timelineMap[t][lvl] || 0) + 1;
-    if ((l.anomaly_score || 0) >= 0.7) {
-      timelineMap[t].anomaly_count += 1;
+    const bucket = timelineMap[bucketKey];
+    bucket.total += 1;
+    bucket[lvl] = (bucket[lvl] || 0) + 1;
+    const score = l.anomaly_score || 0;
+    if (score >= 0.7) bucket.anomaly_count += 1;
+    if (score >= bucket.max_score) {
+      bucket.max_score = score;
+      bucket.top_service = l.service || l.service_name || 'hdfs-cluster';
+      bucket.top_level = lvl;
     }
   }
 
-  const timeline = Object.values(timelineMap).slice(0, 30);
+  const orderedBuckets = Object.entries(timelineMap)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([, val]) => val);
+
+  const timeline = orderedBuckets.slice(-48).map(({ max_score, top_service, top_level, ...entry }) => entry);
   const levelDistribution = Object.entries(levelMap).map(([name, value]) => ({ name, value }));
   const topErrorServices = Object.entries(serviceMap)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([service, count]) => ({ service, count }));
 
-  const anomalyScores = filtered
-    .filter(l => (l.anomaly_score || 0) > 0)
-    .slice(0, 50)
-    .map(l => ({
-      time: new Date(l.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      timestamp: l.timestamp,
-      score: l.anomaly_score,
-      service: l.service || l.service_name,
-      level: l.level
+  const bucketScores = orderedBuckets
+    .filter(b => b.max_score > 0)
+    .slice(-48)
+    .map(b => ({
+      time: b.time,
+      timestamp: b.timestamp,
+      score: b.max_score,
+      service: b.top_service,
+      level: b.top_level
     }));
+
+  const anomalyScores = bucketScores.length > 0
+    ? bucketScores
+    : sortedLogs
+        .filter(l => (l.anomaly_score || 0) > 0)
+        .slice(-45)
+        .map(l => ({
+          time: formatBucketLabel(l.timestamp, includeDate),
+          timestamp: l.timestamp,
+          score: l.anomaly_score,
+          service: l.service || l.service_name,
+          level: l.level
+        }));
 
   const heatmap = [
     { day: 'T2', dayIndex: 1, hour: 8, date: '17/11', error_count: 2, count: 2, total: 15 },
@@ -345,13 +442,14 @@ export async function searchLogs({ query, level, service, from, to, page, size }
   };
 
   try {
-    const response = await opensearchClient.search({ index: INDEX_PATTERN, body });
+    const response = await opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body });
     const hits = response.body.hits;
+    const exactTotal = await resolveExactTotal({ query: body.query, hitsTotal: hits.total });
     return {
-      total: hits.total.value,
+      total: exactTotal,
       page,
       size,
-      total_pages: Math.ceil(hits.total.value / size),
+      total_pages: Math.ceil(exactTotal / size),
       logs: hits.hits.map(h => ({ id: h._id, ...h._source }))
     };
   } catch (error) {
@@ -364,29 +462,36 @@ export async function searchLogs({ query, level, service, from, to, page, size }
  * Thống kê số log theo level và danh sách services trong time window
  */
 export async function getLogStats({ from, to }) {
+  const { interval, includeDate } = getTimelineConfig(from, to);
   const body = {
     track_total_hits: true,
     query: { range: { timestamp: { gte: from, lte: to } } },
     size: 0,
     aggs: {
+      total_logs: { value_count: { field: 'timestamp' } },
       by_level: { terms: { field: 'level.keyword', size: 10 } },
       by_service: { terms: { field: 'service_name.keyword', size: 50 } },
       logs_over_time: {
-        date_histogram: { field: 'timestamp', calendar_interval: 'minute' }
+        date_histogram: { field: 'timestamp', fixed_interval: interval }
       }
     }
   };
 
   try {
-    const response = await opensearchClient.search({ index: INDEX_PATTERN, body });
+    const response = await opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body });
     const aggs = response.body.aggregations;
+    const total = await resolveExactTotal({
+      query: body.query,
+      hitsTotal: response.body.hits?.total,
+      aggTotal: aggs?.total_logs?.value
+    });
     return {
       time_range: { from, to },
-      total: response.body.hits.total.value,
+      total,
       by_level: aggs.by_level.buckets.map(b => ({ level: b.key, count: b.doc_count })),
       by_service: aggs.by_service.buckets.map(b => ({ service: b.key, count: b.doc_count })),
       over_time: aggs.logs_over_time.buckets.map(b => ({
-        time: new Date(b.key_as_string).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        time: formatBucketLabel(b.key_as_string, includeDate),
         timestamp: b.key_as_string,
         logs: b.doc_count
       }))
@@ -411,6 +516,7 @@ export async function getKpiStats() {
       query: { range: { timestamp: { gte: twentyFourHoursAgo, lte: now } } },
       size: 0,
       aggs: {
+        total_logs: { value_count: { field: 'timestamp' } },
         by_level: { terms: { field: 'level.keyword', size: 10 } },
         template_count: { cardinality: { field: 'drain_template_id.keyword' } }
       }
@@ -426,17 +532,31 @@ export async function getKpiStats() {
           ]
         }
       },
-      size: 0
+      size: 0,
+      aggs: {
+        total_anomalies: { value_count: { field: 'timestamp' } }
+      }
     };
 
     const [statsResp, anomalyResp] = await Promise.all([
-      opensearchClient.search({ index: INDEX_PATTERN, body: statsBody }),
-      opensearchClient.search({ index: INDEX_PATTERN, body: anomalyBody })
+      opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body: statsBody }),
+      opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body: anomalyBody })
     ]);
 
     const aggs = statsResp.body.aggregations || {};
-    const totalLogs = statsResp.body.hits?.total?.value || 0;
-    const anomalyCount = anomalyResp.body.hits?.total?.value || 0;
+    const anomAggs = anomalyResp.body.aggregations || {};
+    const [totalLogs, anomalyCount] = await Promise.all([
+      resolveExactTotal({
+        query: statsBody.query,
+        hitsTotal: statsResp.body.hits?.total,
+        aggTotal: aggs.total_logs?.value
+      }),
+      resolveExactTotal({
+        query: anomalyBody.query,
+        hitsTotal: anomalyResp.body.hits?.total,
+        aggTotal: anomAggs.total_anomalies?.value
+      })
+    ]);
     let templateCount = aggs.template_count?.value || 0;
 
     if (templateCount === 0) {
@@ -482,10 +602,11 @@ export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50 
   };
 
   try {
-    const response = await opensearchClient.search({ index: INDEX_PATTERN, body });
+    const response = await opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body });
     const hits = response.body.hits;
+    const exactTotal = await resolveExactTotal({ query: body.query, hitsTotal: hits.total });
     return {
-      total: hits.total.value,
+      total: exactTotal,
       anomalies: hits.hits.map(h => ({ id: h._id, ...h._source }))
     };
   } catch (error) {
@@ -578,6 +699,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
   ];
   if (service) filters.push({ term: { 'service_name.keyword': service } });
   if (level) filters.push({ term: { 'level.keyword': level } });
+  const { interval, includeDate } = getTimelineConfig(from, to);
 
   try {
     const mainBody = {
@@ -595,7 +717,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
         timeline: {
           date_histogram: {
             field: 'timestamp',
-            calendar_interval: 'minute'
+            fixed_interval: interval
           },
           aggs: {
             by_level: {
@@ -603,6 +725,14 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
             },
             anomaly_markers: {
               filter: { range: { anomaly_score: { gte: 0.7 } } }
+            },
+            max_score: { max: { field: 'anomaly_score' } },
+            top_score_hit: {
+              top_hits: {
+                size: 1,
+                sort: [{ anomaly_score: { order: 'desc', unmapped_type: 'float' } }],
+                _source: ['service_name', 'level', 'anomaly_score']
+              }
             }
           }
         },
@@ -643,6 +773,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
     };
 
     const scoreBody = {
+      track_total_hits: true,
       query: {
         bool: {
           filter: [
@@ -651,18 +782,22 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
           ]
         }
       },
-      size: 200,
-      sort: [{ timestamp: { order: 'asc' } }],
+      size: 60,
+      sort: [{ timestamp: { order: 'desc' } }],
       _source: ['timestamp', 'anomaly_score', 'service_name', 'level']
     };
 
     const [mainResp, scoreResp] = await Promise.all([
-      opensearchClient.search({ index: INDEX_PATTERN, body: mainBody }),
-      opensearchClient.search({ index: INDEX_PATTERN, body: scoreBody })
+      opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body: mainBody }),
+      opensearchClient.search({ index: INDEX_PATTERN, track_total_hits: true, body: scoreBody })
     ]);
 
     const aggs = mainResp?.body?.aggregations || {};
-    const totalLogs = mainResp?.body?.hits?.total?.value || 0;
+    const totalLogs = await resolveExactTotal({
+      query: mainBody.query,
+      hitsTotal: mainResp?.body?.hits?.total,
+      aggTotal: aggs.total_logs?.value
+    });
     
     const errorCount = aggs.error_count?.doc_count || 0;
     const kpi = {
@@ -678,9 +813,10 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
       })() : 0
     };
 
-    const timeline = (aggs.timeline?.buckets || []).map(b => {
+    const rawTimelineBuckets = aggs.timeline?.buckets || [];
+    const timeline = rawTimelineBuckets.map(b => {
       const entry = {
-        time: new Date(b.key_as_string).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        time: formatBucketLabel(b.key_as_string, includeDate),
         timestamp: b.key_as_string,
         total: b.doc_count,
         anomaly_count: b.anomaly_markers?.doc_count || 0
@@ -701,13 +837,28 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
       count: b.doc_count
     }));
 
-    const anomalyScores = (scoreResp?.body?.hits?.hits || []).map(h => ({
-      time: new Date(h._source.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      timestamp: h._source.timestamp,
-      score: h._source.anomaly_score,
-      service: h._source.service_name,
-      level: h._source.level
-    }));
+    const bucketScores = rawTimelineBuckets
+      .filter(b => typeof b.max_score?.value === 'number')
+      .map(b => {
+        const topHit = b.top_score_hit?.hits?.hits?.[0]?._source;
+        return {
+          time: formatBucketLabel(b.key_as_string, includeDate),
+          timestamp: b.key_as_string,
+          score: b.max_score.value,
+          service: topHit?.service_name || 'cluster',
+          level: topHit?.level || 'INFO'
+        };
+      });
+
+    const anomalyScores = bucketScores.length >= 3
+      ? bucketScores
+      : (scoreResp?.body?.hits?.hits || []).slice().reverse().map(h => ({
+          time: formatBucketLabel(h._source.timestamp, includeDate),
+          timestamp: h._source.timestamp,
+          score: h._source.anomaly_score,
+          service: h._source.service_name,
+          level: h._source.level
+        }));
 
     const heatmapRaw = (aggs.heatmap?.buckets || []);
     const heatmap = heatmapRaw.map(b => {

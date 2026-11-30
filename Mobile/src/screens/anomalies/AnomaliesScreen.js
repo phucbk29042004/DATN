@@ -632,10 +632,17 @@ export default function AnomaliesScreen({ navigation }) {
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 25 }} />
             ) : (analyticsData?.anomalyScores || analyticsData?.score_timeline || []).length > 0 ? (
               <SvgLineChart
-                data={(analyticsData?.anomalyScores || analyticsData?.score_timeline || []).map((item) => ({
-                  label: item.time || (item.timestamp ? item.timestamp.slice(11, 16) : ''),
-                  score: item.score ?? item.anomaly_score ?? 0,
-                }))}
+                data={(analyticsData?.anomalyScores || analyticsData?.score_timeline || []).map((item) => {
+                  const fallbackLabel = item.timestamp
+                    ? (analyticsTimeRange === '24h' || analyticsTimeRange === '7d'
+                        ? `${new Date(item.timestamp).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })} ${new Date(item.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                        : item.timestamp.slice(11, 16))
+                    : '';
+                  return {
+                    label: item.time || fallbackLabel,
+                    score: item.score ?? item.anomaly_score ?? 0,
+                  };
+                })}
                 valueKey="score"
                 color="#f59e0b"
                 height={185}

@@ -2,6 +2,23 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [30/11/2026 21:03] — Khắc Phục Đếm 10,000 Log OpenSearch & Chống Bó Cục Biểu Đồ 24h / 7d (Web + Mobile)
+- **Loại**: Sửa lỗi OpenSearch (`_count` / `aggs.total_logs`) & Tối ưu biểu đồ đa khung giờ (`opensearch_exact_count_and_24h_7d_charts_plan.md`)
+- **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `Mobile/src/components/SvgLineChart.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `tiendo.md`
+- **Mô tả**:
+  1. Backend (`opensearchQueries.js`): Thêm `resolveExactTotal()` (ưu tiên `value_count` + `opensearchClient.count` fallback khi `hits.total.relation === 'gte'`) và truyền `track_total_hits: true` cả top-level lẫn body cho KPI, Search và Analytics (`6h/24h/7d`).
+  2. Biểu đồ `24h` / `7d` (`opensearchQueries.js`, `App.jsx`, `SvgLineChart.js`, `AnomaliesScreen.js`): Đổi sang `getTimelineConfig()` với `fixed_interval` thích ứng (`2m` cho `1h`, `10m` cho `6h`, `30m` cho `24h`, `4h` cho `7d`), nhãn `DD/MM HH:mm`, `max_score` theo bucket trên `score_timeline`, thêm `minTickGap` trên Web và tỉa điểm/căn nhãn SVG trên Mobile.
+  3. Search Sync (`App.jsx`): Tự đồng bộ tổng log thực tế ở tab Tìm Kiếm khi chuyển tab hoặc có log live mới chưa lọc hẹp.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`10.27s`), `esbuild` JSX Mobile 2 file 0 lỗi.
+
+### [30/11/2026 20:43] — Sửa Lỗi Toast Che Nút Chuyển Ngôn Ngữ (`EN`), Lưu Trạng Thái & Đồng Bộ Cổng WebSocket Local `:5000`
+- **Loại**: Khắc phục lỗi phát hiện từ Browser Testing (`browser_test_issues.md`)
+- **File**: `BE/search-api/index.js`, `BE/.env.example`, `FE/vite.config.js`, `FE/src/index.css`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `browser_test_issues.md`, `tiendo.md`
+- **Mô tả**:
+  1. Cổng Backend & WebSocket (`index.js`, `.env.example`, `vite.config.js`): Khi chạy local ưu tiên `SEARCH_API_PORT` (`5000`) để FE chạy đúng `:3000` và BE chạy đúng `:5000` (Render vẫn dùng `PORT`); bổ sung proxy `/socket.io` (`ws: true`).
+  2. Toast & Ngôn ngữ (`index.css`, `App.jsx`, `AdminSettingsModal.jsx`, `IncidentNoteModal.jsx`): Hạ `.toast-container` xuống `top: 4.65rem` + `pointer-events: none` tránh che nút Header khi có thông báo; lưu `lang`/`theme` vào `localStorage` và dịch đủ các nhãn modal còn sót sang `EN`.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`11.28s`).
+
 ### [30/11/2026 18:38] — Gỡ Trần OpenSearch 10,000, Sửa Local Templates = 0, Light Mode Modal, DatePicker & Văn Bản Có Cấu Trúc
 - **Loại**: Sửa lỗi OpenSearch (`track_total_hits`, Local Drain Mining) & Nâng cấp UX Modal / DatePicker / Nút đồng bộ (`opensearch_10k_templates_dates_modals_plan.md`)
 - **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `FE/src/custom_styles.css`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/components/PipelineHealthWidget.jsx`, `FE/src/components/TabHelpModal.jsx`, `FE/src/components/PasswordChangeModal.jsx`, `tiendo.md`
@@ -170,17 +187,3 @@
   3. Cập nhật Bảng kế hoạch 15 tuần (Table 0, Rows 10, 11, 12) phản ánh chính xác các module đã xây dựng.
   4. Can thiệp trực tiếp thẻ XML `<w:t>` bảo toàn 100% font chữ Times New Roman, cỡ chữ, bảng biểu, lề trang và style nguyên bản.
 - **Kết quả**: File DOCX cập nhật hoàn hảo, không lệch bất kỳ định dạng nào, nội dung đồng bộ tuyệt đối với mã nguồn.
-
-### [22/11/2026 11:05] — Nâng Cấp Toàn Diện 8 Hạng Mục: Chatbot Vision, Drain Infinite Scroll, Custom Select, Đồng Bộ Anomaly & SRE Messenger
-- **Loại**: Nâng cấp tính năng, Sửa lỗi hệ thống & Tối ưu UI/UX (AIOps, UI Modernization & Realtime Communication)
-- **File**: `BE/search-api/index.js`, `BE/search-api/opensearchQueries.js`, `BE/search-api/aiService.js`, `BE/database/sqlite.js`, `FE/src/App.jsx`, `FE/src/components/AiAssistant.jsx`, `FE/src/components/CustomSelect.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/TabHelpModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/custom_styles.css`, `tiendo.md`
-- **Mô tả**:
-  1. AI Chatbot: Bổ sung hiệu ứng Typewriter Render mượt mà và tính năng quét/phân tích hình ảnh sơ đồ/log (Multimodal Vision qua Gemini API, hỗ trợ upload ảnh hoặc dán Ctrl+V từ clipboard).
-  2. Drain Mining: Bóc tách mẫu từ 100% dữ liệu log thật từ hệ thống (OpenSearch/HDFS/BGL), hỗ trợ phân trang kéo cuộn vô hạn (Infinite Scroll 10 bản ghi/lần).
-  3. Custom Select: Xây dựng component `CustomSelect.jsx` chuẩn Dark Glassmorphism, thay thế toàn bộ thẻ select mặc định trên toàn hệ thống.
-  4. Sửa lỗi 500 Simulator: Thêm cơ chế Fallback Ingestion trực tiếp vào SQLite và broadcast Socket.IO khi collector port 4000 offline.
-  5. Đồng bộ Anomaly (25 vs 52): Duy trì buffer runtime và gắn listener `new_log` tự động đẩy anomaly mới vào bảng Danh Sách Anomaly Events, khớp hoàn toàn với KPI và Chatbot.
-  6. Heatmap 24h: Chuẩn hóa CSS Grid `repeat(24, 28px)` căn thẳng hàng tuyệt đối giữa giờ và ô dữ liệu; click ô mở Modal xem chi tiết lỗi; bổ sung phân tích giờ cao điểm và khuyến nghị SRE lấp đầy khoảng trắng.
-  7. Chú thích màn hình: Cập nhật đầy đủ hướng dẫn chi tiết cho 7 tab và sub-tab trong `TabHelpModal.jsx`.
-  8. SRE Internal Messenger: Xây dựng kênh chat realtime Admin <-> Viewer lưu trữ SQLite, hỗ trợ gắn thẻ (tag) log sự cố vào cuộc hội thoại và xem chi tiết tức thì.
-- **Kết quả**: Tất cả backend & frontend build thành công 100%, 8 hạng mục vận hành trơn tru và đồng bộ.

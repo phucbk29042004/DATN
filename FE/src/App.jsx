@@ -124,8 +124,20 @@ function KpiSkeleton() {
 // ── Main App ─────────────────────────────────────────────────────────────────
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
-  const [theme, setTheme] = useState('dark');
-  const [lang, setLang] = useState('vi');
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('logpulse_theme') || 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [lang, setLang] = useState(() => {
+    try {
+      return localStorage.getItem('logpulse_lang') || 'vi';
+    } catch {
+      return 'vi';
+    }
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isReportMenuOpen, setIsReportMenuOpen] = useState(true);
@@ -180,6 +192,10 @@ export default function App() {
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
+  const defaultSearchRef = useRef(true);
+  useEffect(() => {
+    defaultSearchRef.current = !searchQuery && searchLevel === 'ALL' && !searchFrom && !searchTo;
+  }, [searchQuery, searchLevel, searchFrom, searchTo]);
 
   // ── Heatmap Modal & Selection ──
   const [selectedHeatmapCell, setSelectedHeatmapCell] = useState(null);
@@ -809,6 +825,15 @@ export default function App() {
           fatal_count_1h: isFatal ? (prev.fatal_count_1h || 0) + 1 : prev.fatal_count_1h
         };
       });
+
+      // Đồng bộ tổng số kết quả ở tab Tìm Kiếm Log khi đang xem chế độ mặc định chưa lọc hẹp
+      setSearchResults(prev => {
+        if (!prev || !defaultSearchRef.current) return prev;
+        return {
+          ...prev,
+          total: (prev.total || 0) + 1
+        };
+      });
     });
 
     // Lắng nghe tin nhắn mới từ Kênh Trao Đổi SRE để hiển thị badge thông báo số tin chưa đọc
@@ -1020,6 +1045,12 @@ export default function App() {
     if (activeTab === 'search' && searchResults === null) handleSearch(false);
     if (activeTab === 'pipeline') fetchPipelineHealth();
   }, [activeTab, anomalies, templates, searchResults, fetchAnomalies, fetchTemplates, handleSearch, fetchPipelineHealth]);
+
+  useEffect(() => {
+    if (activeTab === 'search' && searchResults !== null && defaultSearchRef.current && searchPageRef.current === 1) {
+      handleSearchRef.current?.(false, true);
+    }
+  }, [activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (isAdminSettingsOpen || activeTab === 'cron') {
@@ -1322,26 +1353,36 @@ export default function App() {
             <div className="controls-group">
               {/* Theme & Lang toggles */}
               <button
+                id="btn-theme-toggle"
                 className="toggle-btn"
                 onClick={() => {
                   const next = theme === 'dark' ? 'light' : 'dark';
                   setTheme(next);
-                  addToast(next === 'light' ? 'Đã chuyển sang chế độ Sáng (Light Mode)' : 'Đã chuyển sang chế độ Tối (Dark Mode)', 'info');
+                  try { localStorage.setItem('logpulse_theme', next); } catch {}
+                  addToast(
+                    next === 'light'
+                      ? (isVi ? 'Đã chuyển sang chế độ Sáng (Light Mode)' : 'Switched to Light Mode')
+                      : (isVi ? 'Đã chuyển sang chế độ Tối (Dark Mode)' : 'Switched to Dark Mode'),
+                    'info'
+                  );
                 }}
-                title="Chuyển chế độ giao diện"
+                title={isVi ? 'Chuyển chế độ giao diện' : 'Toggle theme'}
                 aria-label="Chuyển theme"
               >
                 {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 <span className="btn-text">{theme === 'dark' ? t.themeLight : t.themeDark}</span>
               </button>
               <button
+                id="btn-lang-toggle"
+                data-lang={lang}
                 className="toggle-btn"
                 onClick={() => {
                   const next = lang === 'vi' ? 'en' : 'vi';
                   setLang(next);
+                  try { localStorage.setItem('logpulse_lang', next); } catch {}
                   addToast(next === 'vi' ? 'Đã chuyển ngôn ngữ: Tiếng Việt' : 'Language switched: English', 'info');
                 }}
-                title="Chuyển ngôn ngữ"
+                title={isVi ? 'Chuyển ngôn ngữ' : 'Switch language'}
                 aria-label="Chuyển ngôn ngữ"
               >
                 <Globe size={16} />
@@ -2337,7 +2378,7 @@ export default function App() {
                     <ResponsiveContainer width="100%" height={300}>
                       <ComposedChart data={analyticsData.timeline} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-                        <XAxis dataKey="time" tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
+                        <XAxis dataKey="time" tick={{ fill: 'var(--text-muted)', fontSize: 11 }} minTickGap={36} interval="preserveStartEnd" />
                         <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
                         <Tooltip
                           contentStyle={{ background: 'var(--bg-secondary)', borderColor: 'var(--border-color)', color: 'var(--text-primary)', borderRadius: '10px' }}
@@ -2482,7 +2523,7 @@ export default function App() {
                             formatter={v => [(v * 100).toFixed(1) + '%', isVi ? 'Điểm số' : 'Score']}
                           />
                           <ReferenceLine y={0.7} stroke="#ef4444" strokeDasharray="5 3" label={{ value: isVi ? 'Ngưỡng 70%' : 'Threshold 70%', fill: '#ef4444', fontSize: 10, position: 'insideTopRight' }} />
-                          <Line type="monotone" dataKey="score" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3, fill: '#f59e0b' }} name={isVi ? 'Điểm Bất Thường' : 'Anomaly Score'} />
+                          <Line type="monotone" dataKey="score" stroke="#f59e0b" strokeWidth={2} dot={analyticsData.score_timeline.length <= 45 ? { r: 3, fill: '#f59e0b' } : false} activeDot={{ r: 5 }} name={isVi ? 'Điểm Bất Thường' : 'Anomaly Score'} />
                         </ComposedChart>
                       </ResponsiveContainer>
                     ) : (

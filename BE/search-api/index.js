@@ -294,7 +294,9 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = process.env.PORT || process.env.SEARCH_API_PORT || 5000;
+const PORT = process.env.RENDER
+  ? (process.env.PORT || 5000)
+  : (process.env.SEARCH_API_PORT || 5000);
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (req, res) => {

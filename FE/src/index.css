@@ -970,7 +970,7 @@ body {
 /* ── Toast Notifications (Nền đặc gọn, không đổ bóng phát sáng) ───────────── */
 .toast-container {
   position: fixed;
-  top: 1.25rem;
+  top: 4.65rem;
   right: 1.25rem;
   z-index: 9999;
   display: flex;
@@ -978,6 +978,7 @@ body {
   gap: 0.5rem;
   max-width: 380px;
   width: calc(100% - 2.5rem);
+  pointer-events: none;
 }
 
 .toast {
@@ -992,6 +993,7 @@ body {
   font-size: 0.85rem;
   font-weight: 500;
   box-shadow: none;
+  pointer-events: auto;
   animation: toast-in 0.18s ease-out;
 }
 

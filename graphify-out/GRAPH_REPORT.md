@@ -1,24 +1,24 @@
 # Graph Report - DATN  (2026-11-30)
 
 ## Corpus Check
-- 100 files · ~108,269 words
+- 100 files · ~109,478 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 17 file(s) not represented in the graph (top: .pkl 4, (none) 3, .example 2)
 
 ## Summary
-- 686 nodes · 1567 edges · 29 communities (26 shown, 3 thin omitted)
+- 689 nodes · 1573 edges · 30 communities (28 shown, 2 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 17 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5f529493`
+- Built from commit: `b3504f78`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - useTheme
 - BE/package.json
-- incidentService.js
+- bgl/generate_vectors.js
 - ml_api.py
 - App.jsx
 - Mobile/package.json
@@ -42,8 +42,9 @@
 - vercel.json
 - stream_real_hdfs.js
 - log_generator.js
-- dotenv
+- ref_path
 - parseLog
+- export_real_dataset.js
 
 ## God Nodes (most connected - your core abstractions)
 1. `react` - 44 edges
@@ -58,21 +59,21 @@
 10. `scripts` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `App()` --calls--> `PasswordChangeModal()`  [EXTRACTED]
+  FE/src/App.jsx → FE/src/components/PasswordChangeModal.jsx
+- `App()` --calls--> `PipelineHealthWidget()`  [EXTRACTED]
+  FE/src/App.jsx → FE/src/components/PipelineHealthWidget.jsx
+- `App()` --calls--> `TabHelpModal()`  [EXTRACTED]
+  FE/src/App.jsx → FE/src/components/TabHelpModal.jsx
 - `runFullEvaluation()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/full_evaluation.js → BE/anomaly-engine/template-mining/drain.js
 - `runBenchmark()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/pipeline_benchmark.js → BE/anomaly-engine/template-mining/drain.js
-- `RootNavigator()` --calls--> `AuthStackNavigator()`  [EXTRACTED]
-  Mobile/src/navigation/RootNavigator.js → Mobile/src/navigation/AuthStackNavigator.js
-- `setMaintenanceMode()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
-  BE/search-api/alertService.js → BE/database/sqlite.js
-- `assignIncident()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
-  BE/search-api/incidentService.js → BE/database/sqlite.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (29 total, 3 thin omitted)
+## Communities (30 total, 2 thin omitted)
 
 ### Community 0 - "useTheme"
 Cohesion: 0.06
@@ -82,9 +83,9 @@ Nodes (89): App(), MainApp(), apiClient(), getAuthToken(), setAuthToken(), CURRE
 Cohesion: 0.05
 Nodes (46): dependencies, bcryptjs@^3.0.3, better-sqlite3@^13.2.0, bullmq@^5.1.0, cors@^2.8.5, dotenv@^16.4.5, express@^4.19.2, ioredis@^5.3.2 (+38 more)
 
-### Community 2 - "incidentService.js"
-Cohesion: 0.36
-Nodes (7): db, assignIncident(), enrichAnomaliesWithIncidentState(), getIncidentState(), getIncidentStmt, getNotesStmt, updateIncidentStatus()
+### Community 2 - "bgl/generate_vectors.js"
+Cohesion: 0.24
+Nodes (7): buildBglTimeWindows(), loadBglDataset(), parseBglLogFile(), __dirname, LOG_FILE, OUT_FILE, VOCAB_OUT_FILE
 
 ### Community 3 - "ml_api.py"
 Cohesion: 0.07
@@ -111,20 +112,20 @@ Cohesion: 0.10
 Nodes (20): aiLimiter, allowedOrigins, app, authLimiter, broadcastNewLog(), corsOptions, currentFile, __dirname (+12 more)
 
 ### Community 9 - "aiService.js"
-Cohesion: 0.09
-Nodes (21): bglPath, __dirname, hdfsPath, outputPath, parseBglLine(), parseHdfsLine(), run(), children (+13 more)
+Cohesion: 0.27
+Nodes (10): callAI(), callGemini(), callGroq(), chatWithAI(), cleanOutput(), DEPRECATED_GEMINI_MODELS, __dirname, explainLog() (+2 more)
 
 ### Community 10 - "authService.js"
-Cohesion: 0.20
-Nodes (16): ghiNhatKyHeThong(), authenticateToken(), changePassword(), createUser(), deleteUser(), getUserProfileById(), JWT_SECRET, listChatDirectory() (+8 more)
+Cohesion: 0.14
+Nodes (23): db, ghiNhatKyHeThong(), authenticateToken(), changePassword(), createUser(), deleteUser(), getUserProfileById(), JWT_SECRET (+15 more)
 
 ### Community 11 - "expo"
 Cohesion: 0.11
 Nodes (17): backgroundColor, adaptiveIcon, googleServicesFile, package, expo, android, ios, name (+9 more)
 
 ### Community 12 - "ref_path"
-Cohesion: 0.16
-Nodes (12): __dirname, LOG_FILE, OUT_FILE, VOCAB_OUT_FILE, __dirname, LABEL_FILE, LOG_FILE, OUT_FILE (+4 more)
+Cohesion: 0.27
+Nodes (8): __dirname, LABEL_FILE, LOG_FILE, OUT_FILE, buildHdfsSequences(), loadHdfsDataset(), loadHdfsLabels(), parseHdfsLogFile()
 
 ### Community 13 - "sqlite.js"
 Cohesion: 0.18
@@ -135,24 +136,24 @@ Cohesion: 0.17
 Nodes (13): callMlPredict(), __dirname, DRAIN_WORKER_PATH, exportVectorsForML(), __filename, FROZEN_VOCAB_PATH, loadFrozenVocab(), ML_API_TIMEOUT_MS (+5 more)
 
 ### Community 15 - "opensearchQueries.js"
-Cohesion: 0.19
-Nodes (18): buildTemplatesFromLogs(), __dirname, extractDrainTemplate(), fallbackAnomalyAnalytics(), fallbackDrainTemplates(), fallbackKpiStats(), fallbackLogStats(), fallbackRecentAnomalies() (+10 more)
+Cohesion: 0.20
+Nodes (21): buildTemplatesFromLogs(), __dirname, extractDrainTemplate(), fallbackAnomalyAnalytics(), fallbackDrainTemplates(), fallbackKpiStats(), fallbackLogStats(), fallbackRecentAnomalies() (+13 more)
 
 ### Community 17 - "cronService.js"
-Cohesion: 0.29
-Nodes (13): ghiLichSuCron(), escapeHtml(), renderOperationalEmailShell(), buildDailyDigestEmailHtml(), cronConfig, generate24hDigestData(), initCronJobs(), reloadCronJobs() (+5 more)
+Cohesion: 0.35
+Nodes (10): ghiLichSuCron(), cronConfig, generate24hDigestData(), initCronJobs(), reloadCronJobs(), runLogRetentionCleanup(), sendDailyDigestReport(), sendDiscordDigest() (+2 more)
 
 ### Community 18 - "alertService.js"
-Cohesion: 0.27
-Nodes (11): alertConfig, alertDeduplicationMap, buildAlertEmailHtml(), checkDeduplication(), dispatchAlerts(), getMaintenanceMode(), loadConfigFromSqlite(), saveConfigToSqlite() (+3 more)
+Cohesion: 0.24
+Nodes (14): alertConfig, alertDeduplicationMap, buildAlertEmailHtml(), checkDeduplication(), dispatchAlerts(), escapeHtml(), getMaintenanceMode(), loadConfigFromSqlite() (+6 more)
 
 ### Community 19 - "DrainParser"
 Cohesion: 0.23
 Nodes (8): DrainParser, LogCluster, mergeTemplates(), similarity(), tokenize(), fitDrain(), sequenceToVector(), vectorizeWithFrozenVocab()
 
 ### Community 20 - "full_evaluation.js"
-Cohesion: 0.18
-Nodes (13): BGL_LOG, calculateMetrics(), calculatePercentiles(), __dirname, generateMockLogs(), HDFS_LABEL, HDFS_LOG, RESULTS_BGL (+5 more)
+Cohesion: 0.24
+Nodes (10): BGL_LOG, calculateMetrics(), calculatePercentiles(), __dirname, generateMockLogs(), HDFS_LABEL, HDFS_LOG, RESULTS_BGL (+2 more)
 
 ### Community 21 - "rule-based/detector.js"
 Cohesion: 0.26
@@ -174,14 +175,22 @@ Nodes (6): __dirname, main(), parseBglLine(), parseHdfsLine(), readLogFile(), se
 Cohesion: 0.33
 Nodes (5): generateRandomBatch(), LEVELS, MESSAGES, sendLogsToCollector(), SERVICES
 
+### Community 27 - "ref_path"
+Cohesion: 0.15
+Nodes (6): children, __dirname, __filename, services, __dirname, uploadAvatarToCloudinary()
+
 ### Community 28 - "parseLog"
 Cohesion: 0.62
 Nodes (6): generateLogHashId(), parseJsonLog(), parseLog(), parseNginxLog(), parseSyslog(), RFC-3164
 
+### Community 29 - "export_real_dataset.js"
+Cohesion: 0.32
+Nodes (7): bglPath, __dirname, hdfsPath, outputPath, parseBglLine(), parseHdfsLine(), run()
+
 ## Knowledge Gaps
 - **1 isolated node(s):** `RFC-3164`
   These have ≤1 connection - possible missing edges. (Counts symbols only; 213 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **3 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **2 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -191,12 +200,12 @@ _Questions this graph is uniquely positioned to answer:_
 - **What connects `RFC-3164` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `useTheme` be split into smaller, more focused modules?**
-  _Cohesion score 0.06138726677111522 - nodes in this community are weakly interconnected._
-- **Why does `dotenv` connect `queue/config.js` to `BE/package.json`, `search-api/index.js`, `aiService.js`, `authService.js`, `anomaly-engine/index.js`, `cronService.js`, `alertService.js`, `pushService.js`, `dotenv`?**
+  _Cohesion score 0.06124483691781797 - nodes in this community are weakly interconnected._
+- **Why does `dotenv` connect `queue/config.js` to `BE/package.json`, `search-api/index.js`, `aiService.js`, `authService.js`, `anomaly-engine/index.js`, `cronService.js`, `alertService.js`, `pushService.js`, `ref_path`?**
   _High betweenness centrality (0.028) - this node is a cross-community bridge._
 - **Should `BE/package.json` be split into smaller, more focused modules?**
   _Cohesion score 0.05272895467160037 - nodes in this community are weakly interconnected._
 - **Should `ml_api.py` be split into smaller, more focused modules?**
   _Cohesion score 0.07419712070874862 - nodes in this community are weakly interconnected._
 - **Should `App.jsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.05818395533352924 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05612694681163679 - nodes in this community are weakly interconnected._
