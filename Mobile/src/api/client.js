@@ -63,7 +63,7 @@ export const apiClient = async (endpoint, options = {}) => {
   } catch (err) {
     clearTimeout(timeoutId);
     if (err.name === 'AbortError') {
-      throw new Error('Yêu cầu hết thời gian chờ (Timeout). Vui lòng kiểm tra kết nối mạng hoặc IP máy chủ.');
+      throw new Error('Yêu cầu hết thời gian chờ. Vui lòng kiểm tra kết nối mạng hoặc địa chỉ IP máy chủ.');
     }
     throw err;
   }

@@ -63,7 +63,7 @@ function GlobalNotificationBridge({ username }) {
         if (String(payload.assignee).toLowerCase() !== username.toLowerCase()) return;
         showLocalNotification({
           title: 'Phân công xử lý sự cố mới',
-          body: `${payload.assignedBy || 'Admin'} đã giao sự cố ${String(payload.incidentId || '').slice(0, 18)} cho bạn.`,
+          body: `${payload.assignedBy || 'Quản trị viên'} đã giao sự cố ${String(payload.incidentId || '').slice(0, 18)} cho bạn.`,
           data: { type: 'incident_assigned', incidentId: payload.incidentId },
         });
       });

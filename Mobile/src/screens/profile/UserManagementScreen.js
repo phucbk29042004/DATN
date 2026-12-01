@@ -100,7 +100,7 @@ export default function UserManagementScreen({ navigation }) {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        showToast('Cần cấp quyền thư viện ảnh để tải avatar', 'error');
+        showToast('Cần cấp quyền thư viện ảnh để tải ảnh đại diện', 'error');
         return;
       }
       const picked = await ImagePicker.launchImageLibraryAsync({
@@ -299,7 +299,7 @@ export default function UserManagementScreen({ navigation }) {
                         { color: isRoleAdmin ? colors.danger : activeBlue },
                       ]}
                     >
-                      {u.role.toUpperCase()}
+                      {isRoleAdmin ? 'Quản trị viên' : 'Người xem'}
                     </Text>
                   </View>
                 </View>
@@ -393,7 +393,7 @@ export default function UserManagementScreen({ navigation }) {
                 <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Tên đăng nhập *</Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
-                  placeholder="vd: viewer2"
+                  placeholder="vd: nguoixem2"
                   placeholderTextColor={colors.textMuted}
                   autoCapitalize="none"
                   value={username}
@@ -405,7 +405,7 @@ export default function UserManagementScreen({ navigation }) {
             <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Tên hiển thị</Text>
             <TextInput
               style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
-              placeholder="vd: Giám Sát Viên 2"
+              placeholder="vd: Người Xem 2"
               placeholderTextColor={colors.textMuted}
               value={displayName}
               onChangeText={setDisplayName}
@@ -423,7 +423,7 @@ export default function UserManagementScreen({ navigation }) {
               onChangeText={setPassword}
             />
 
-            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Vai trò (RBAC)</Text>
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Vai trò</Text>
             <View style={styles.roleSwitchRow}>
               {['viewer', 'admin'].map((r) => {
                 const selected = role === r;
@@ -440,7 +440,7 @@ export default function UserManagementScreen({ navigation }) {
                     onPress={() => setRole(r)}
                   >
                     <Text style={[styles.roleChoiceText, { color: selected ? activeBlue : colors.textSecondary }]}>
-                      {r === 'admin' ? 'ADMIN (Quản trị)' : 'VIEWER (Giám sát)'}
+                      {r === 'admin' ? 'Quản trị viên' : 'Người xem'}
                     </Text>
                   </TouchableOpacity>
                 );

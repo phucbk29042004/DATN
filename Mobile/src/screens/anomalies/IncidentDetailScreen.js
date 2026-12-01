@@ -35,20 +35,20 @@ import { apiClient } from '../../api/client';
 import SreMessengerModal from '../../components/SreMessengerModal';
 
 const ROOT_CAUSES = [
-  'Lỗi Code / Ứng Dụng (Application Bug)',
-  'Cơ Sở Dữ Liệu (Database Failure)',
-  'Kết Nối Mạng / Timeout (Network / Latency)',
-  'Quá Tải Tài Nguyên (CPU/Memory Spike)',
-  'Sai Cấu Hình (Misconfiguration)',
-  'Báo Động Giả (False Positive)',
+  'Lỗi mã nguồn / Ứng dụng',
+  'Lỗi cơ sở dữ liệu',
+  'Lỗi kết nối mạng / Hết thời gian chờ',
+  'Quá tải tài nguyên hệ thống (CPU / Bộ nhớ)',
+  'Sai lệch cấu hình hệ thống',
+  'Cảnh báo giả',
 ];
 
 const ACTIONS_TAKEN = [
-  'Đã Khởi Động Lại Dịch Vụ (Restart Service)',
-  'Đã Rollback Phiên Bản (Rollback Release)',
-  'Đã Mở Rộng Tài Nguyên (Scale CPU/RAM)',
-  'Đã Vá Lỗi Nóng (Applied Hotfix)',
-  'Đã Bỏ Qua / Thêm Ngoại Lệ (Whitelisted)',
+  'Đã khởi động lại dịch vụ',
+  'Đã khôi phục phiên bản trước đó',
+  'Đã mở rộng tài nguyên (CPU / Bộ nhớ)',
+  'Đã cập nhật bản vá lỗi khẩn cấp',
+  'Đã thêm ngoại lệ bỏ qua cảnh báo',
 ];
 
 const PRIORITIES = [
@@ -272,7 +272,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
                   },
                 ]}
               >
-                {status === 'RESOLVED' ? 'ĐÃ GIẢI QUYẾT' : status === 'ACKNOWLEDGED' ? 'ĐANG XỬ LÝ' : 'MỚI'}
+                {status === 'RESOLVED' ? 'ĐÃ XỬ LÝ' : status === 'ACKNOWLEDGED' ? 'ĐÃ TIẾP NHẬN' : 'MỚI'}
               </Text>
             </View>
           </View>
@@ -285,7 +285,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
           </View>
 
           <View style={styles.cardRow}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Độ bất thường (Score):</Text>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Điểm bất thường:</Text>
             <Text style={[styles.value, { color: colors.danger, fontWeight: '800' }]}>{scorePercent}</Text>
           </View>
 
@@ -316,21 +316,21 @@ export default function IncidentDetailScreen({ route, navigation }) {
           <View style={[styles.card, { backgroundColor: 'rgba(16,185,129,0.06)', borderColor: 'rgba(16,185,129,0.3)', marginTop: 10 }]}>
             <View style={styles.resolutionHeaderRow}>
               <ShieldCheck size={16} color="#10b981" />
-              <Text style={styles.resolutionTitle}>Biên Bản Khắc Phục (SRE Resolution)</Text>
+              <Text style={styles.resolutionTitle}>Biên Bản Khắc Phục Sự Cố</Text>
             </View>
 
             <View style={styles.reportRow}>
-              <Text style={[styles.reportLabel, { color: colors.textSecondary }]}>Nguyên nhân:</Text>
+              <Text style={[styles.reportLabel, { color: colors.textSecondary }]}>Nguyên nhân gốc:</Text>
               <Text style={[styles.reportVal, { color: colors.text }]}>{anomaly.root_cause || 'Đang cập nhật'}</Text>
             </View>
             <View style={styles.reportRow}>
-              <Text style={[styles.reportLabel, { color: colors.textSecondary }]}>Biện pháp:</Text>
+              <Text style={[styles.reportLabel, { color: colors.textSecondary }]}>Biện pháp khắc phục:</Text>
               <Text style={[styles.reportVal, { color: colors.text }]}>{anomaly.action_taken || 'Đang cập nhật'}</Text>
             </View>
             <View style={styles.reportRow}>
               <Text style={[styles.reportLabel, { color: colors.textSecondary }]}>Người xử lý:</Text>
               <Text style={[styles.reportVal, { color: colors.primary, fontWeight: '700' }]}>
-                {anomaly.resolved_by || anomaly.acknowledged_by || 'Admin'}
+                {anomaly.resolved_by || anomaly.acknowledged_by || 'Quản trị viên'}
               </Text>
             </View>
           </View>
@@ -357,7 +357,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
                 activeOpacity={0.8}
               >
                 <Check size={15} color="#ffffff" />
-                <Text style={styles.btnActionText}>Hoàn Tất Biên Bản (Resolve)</Text>
+                <Text style={styles.btnActionText}>Hoàn Tất Biên Bản</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -377,14 +377,14 @@ export default function IncidentDetailScreen({ route, navigation }) {
           </TouchableOpacity>
         )}
 
-        {/* Trao đổi trong SRE Chat */}
+        {/* Trao đổi trong Chat SRE */}
         <TouchableOpacity
           style={[styles.btnAction, { backgroundColor: colors.primaryLight, borderColor: colors.borderSubtle, borderWidth: 1, marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }]}
           onPress={() => setMessengerOpen(true)}
           activeOpacity={0.8}
         >
           <MessageSquare size={16} color={colors.link || colors.primary} />
-          <Text style={[styles.btnActionText, { color: colors.link || colors.primary, fontWeight: '600' }]}>Trao Đổi Trong SRE Chat</Text>
+          <Text style={[styles.btnActionText, { color: colors.link || colors.primary, fontWeight: '600' }]}>Trao Đổi Trong Chat SRE</Text>
         </TouchableOpacity>
 
         {/* Message Log */}
@@ -405,7 +405,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
             </Text>
             {!isAdmin && (
               <Text style={{ fontSize: 11, color: colors.primary, fontWeight: '600' }}>
-                Viewer có thể gửi ghi chú
+                Người xem có thể gửi ghi chú
               </Text>
             )}
           </View>
@@ -425,7 +425,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
                       </Text>
                       <View style={[styles.roleBadgeSmall, { backgroundColor: colors.primaryLight }]}>
                         <Text style={[styles.roleBadgeSmallText, { color: colors.link || colors.primary }]}>
-                          {isViewer ? 'Giám sát viên' : 'Quản trị viên'}
+                          {isViewer ? 'Người xem' : 'Quản trị viên'}
                         </Text>
                       </View>
                     </View>
@@ -445,7 +445,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
           <View style={[styles.addNoteRow, { borderTopColor: colors.borderSubtle }]}>
             <TextInput
               style={[styles.noteInput, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
-              placeholder={isAdmin ? 'Thêm ghi chú xử lý...' : 'Ghi chú điều tra / manh mối lỗi (Viewer)...'}
+              placeholder={isAdmin ? 'Thêm ghi chú xử lý...' : 'Ghi chú điều tra / manh mối lỗi...'}
               placeholderTextColor={colors.textMuted}
               value={newNoteText}
               onChangeText={setNewNoteText}
@@ -477,7 +477,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
             </View>
 
             <ScrollView style={{ maxHeight: 420 }}>
-              <Text style={[styles.modalFieldLabel, { color: colors.textSecondary }]}>Nguyên nhân gốc rễ (Root Cause):</Text>
+              <Text style={[styles.modalFieldLabel, { color: colors.textSecondary }]}>Nguyên nhân gốc:</Text>
               <View style={styles.radioGroup}>
                 {ROOT_CAUSES.map((rc, idx) => {
                   const isSelected = selectedRootCause === rc;
@@ -502,7 +502,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
               </View>
 
               <Text style={[styles.modalFieldLabel, { color: colors.textSecondary, marginTop: 12 }]}>
-                Biện pháp đã khắc phục (Action Taken):
+                Biện pháp khắc phục:
               </Text>
               <View style={styles.radioGroup}>
                 {ACTIONS_TAKEN.map((act, idx) => {
@@ -607,7 +607,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
                         {u.displayName || u.username} (@{u.username})
                       </Text>
                       <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSecondary }}>
-                        {String(u.role || 'viewer').toUpperCase()}
+                        {String(u.role || 'viewer').toLowerCase() === 'admin' ? 'Quản trị viên' : 'Người xem'}
                       </Text>
                     </TouchableOpacity>
                   );

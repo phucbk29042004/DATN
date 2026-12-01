@@ -19,7 +19,7 @@ export async function ensureNotificationPermission() {
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-        name: 'LogPulse SRE Alerts',
+        name: 'Cảnh báo LogPulse SRE',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 200, 150, 200],
         lightColor: '#0066cc',

@@ -157,7 +157,7 @@ export default function AdminSettingsScreen({ navigation }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>Ngưỡng & Từ Khóa Cảnh Báo</Text>
             </View>
             <Text style={[styles.label, { color: colors.textSecondary, marginTop: 10 }]}>
-              Ngưỡng Anomaly Score kích hoạt cảnh báo (0.1 - 1.0):
+              Ngưỡng điểm bất thường kích hoạt cảnh báo (0.1 - 1.0):
             </Text>
             <TextInput
               style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
@@ -169,7 +169,7 @@ export default function AdminSettingsScreen({ navigation }) {
             />
 
             <Text style={[styles.label, { color: colors.textSecondary, marginTop: 12 }]}>
-              Từ khóa cảnh báo động (Tags):
+              Từ khóa cảnh báo động:
             </Text>
             <View style={styles.keywordInputRow}>
               <TextInput
@@ -223,7 +223,7 @@ export default function AdminSettingsScreen({ navigation }) {
                 thumbColor="#ffffff"
               />
             </View>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Webhook URL:</Text>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Đường dẫn Webhook:</Text>
             <TextInput
               style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
               placeholder="https://discord.com/api/webhooks/..."
@@ -265,7 +265,7 @@ export default function AdminSettingsScreen({ navigation }) {
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Calendar size={18} color={activeBlue} />
-                <Text style={[styles.cardTitle, { color: colors.text }]}>Báo Cáo Định Kỳ 08:00 (Daily Digest)</Text>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>Báo Cáo Tổng Hợp Hằng Ngày (08:00)</Text>
               </View>
               <Switch
                 value={dailyDigestEnabled}
@@ -281,7 +281,7 @@ export default function AdminSettingsScreen({ navigation }) {
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Clock size={18} color={colors.warning} />
-                <Text style={[styles.cardTitle, { color: colors.text }]}>Lưu Trữ Tự Động (Retention)</Text>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>Chính Sách Lưu Giữ Log Tự Động</Text>
               </View>
               <Switch
                 value={autoCleanupEnabled}

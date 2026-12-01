@@ -15,12 +15,12 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
     {
       name: 'Parser Worker',
       status: healthData?.parser?.status || 'OK',
-      desc: 'BullMQ Queue',
+      desc: 'Hàng đợi BullMQ',
     },
     {
       name: 'OpenSearch',
       status: healthData?.opensearch?.status || 'OK',
-      desc: 'Cluster 9200',
+      desc: 'Cụm 9200',
     },
   ];
 
@@ -29,7 +29,7 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Activity size={17} color={colors.success} />
-          <Text style={[styles.title, { color: colors.text }]}>Sức Khỏe Pipeline Xử Lý</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Sức Khỏe Pipeline</Text>
         </View>
         <TouchableOpacity
           onPress={onOpenDetails}

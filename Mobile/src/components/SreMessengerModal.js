@@ -34,6 +34,13 @@ import { useToast } from '../context/ToastContext';
 import { apiClient, getAuthToken } from '../api/client';
 import { getServerUrl } from '../api/config';
 
+const LEVEL_LABELS_VI = {
+  INFO: 'Thông tin',
+  WARN: 'Chú ý',
+  ERROR: 'Lỗi',
+  FATAL: 'Nghiêm trọng',
+};
+
 function getCacheKey(myUsername, peer) {
   return `@logpulse_sre_chat_${(myUsername || 'anon').toLowerCase()}_${(peer || 'ALL').toLowerCase()}`;
 }
@@ -237,7 +244,7 @@ export default function SreMessengerModal({
     const messageText = input.trim();
     const payload = {
       sender: currentUser?.username || 'mobile-user',
-      displayName: currentUser?.displayName || currentUser?.username || 'Mobile User',
+      displayName: currentUser?.displayName || currentUser?.username || 'Người dùng di động',
       role: currentUser?.role || 'viewer',
       recipient: activePeer || 'ALL',
       content: messageText || 'Đã gửi một bản ghi log sự cố cần kiểm tra.',
@@ -320,7 +327,7 @@ export default function SreMessengerModal({
           </Text>
           <View style={[styles.roleBadge, { backgroundColor: isAdmin ? colors.primaryLight : colors.surfaceVariant }]}>
             <Text style={[styles.roleText, { color: isAdmin ? activeBlue : colors.textSecondary }]}>
-              {isAdmin ? 'ADMIN' : 'VIEWER'}
+              {isAdmin ? 'Quản trị viên' : 'Người xem'}
             </Text>
           </View>
           <Text style={[styles.timeText, { color: colors.textMuted }]}>
@@ -349,10 +356,12 @@ export default function SreMessengerModal({
               <View style={styles.taggedHeader}>
                 <Terminal size={12} color={isMe ? '#e0f2fe' : colors.primary} />
                 <Text style={[styles.taggedService, { color: isMe ? '#e0f2fe' : colors.primary }]}>
-                  {tagged.service || 'Log Attachment'}
+                  {tagged.service || 'Thẻ log đính kèm'}
                 </Text>
                 <View style={[styles.taggedLevel, { backgroundColor: tagged.level === 'FATAL' || tagged.level === 'ERROR' ? '#ef4444' : '#eab308' }]}>
-                  <Text style={styles.taggedLevelText}>{tagged.level || 'LOG'}</Text>
+                  <Text style={styles.taggedLevelText}>
+                    {LEVEL_LABELS_VI[(tagged.level || 'INFO').toUpperCase()] || tagged.level || 'Log'}
+                  </Text>
                 </View>
               </View>
               <Text style={[styles.taggedMessage, { color: isMe ? '#f1f5f9' : colors.textSecondary }]} numberOfLines={2}>
@@ -370,14 +379,14 @@ export default function SreMessengerModal({
       {
         key: 'ALL',
         title: 'Kênh SRE Chung',
-        subtitle: 'Trao đổi toàn đội Admin & Viewer',
+        subtitle: 'Trao đổi toàn đội Quản trị viên & Người xem',
         isChannel: true,
         role: null,
       },
       ...filteredUsers.map((u) => ({
         key: u.username,
         title: u.displayName || u.username,
-        subtitle: `@${u.username} · ${String(u.role || 'viewer').toUpperCase()}`,
+        subtitle: `@${u.username} · ${String(u.role || 'viewer').toLowerCase() === 'admin' ? 'Quản trị viên' : 'Người xem'}`,
         isChannel: false,
         role: u.role,
       })),
@@ -414,7 +423,7 @@ export default function SreMessengerModal({
             <Search size={14} color={colors.textMuted} />
             <TextInput
               style={[styles.searchInput, { color: colors.text }]}
-              placeholder="Tìm thành viên (@username)..."
+              placeholder="Tìm thành viên..."
               placeholderTextColor={colors.textMuted}
               value={peerSearch}
               onChangeText={setPeerSearch}
@@ -520,7 +529,7 @@ export default function SreMessengerModal({
                 </Text>
                 <Text style={[styles.headerSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
                   {activePeer === 'ALL'
-                    ? 'Tất cả thành viên SRE · Real-time'
+                    ? 'Tất cả thành viên SRE · Thời gian thực'
                     : `Nhắn riêng 1-1 với @${activePeer}`}
                 </Text>
               </View>

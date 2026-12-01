@@ -144,7 +144,7 @@ export default function FloatingAiAssistant() {
                 <View>
                   <Text style={[styles.headerTitle, { color: colors.text }]}>Hỗ Trợ Vận Hành Hệ Thống</Text>
                   <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-                    Quyền hạn: {currentUser?.role === 'admin' ? 'Quản Trị Viên' : 'Giám Sát Viên'}
+                    Quyền hạn: {currentUser?.role === 'admin' ? 'Quản trị viên' : 'Người xem'}
                   </Text>
                 </View>
               </View>

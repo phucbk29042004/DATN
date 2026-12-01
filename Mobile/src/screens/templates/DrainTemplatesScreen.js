@@ -24,14 +24,14 @@ export default function DrainTemplatesScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchTemplates = useCallback(async (isUserAction = false) => {
-    if (isUserAction) showToast('Đang làm mới danh sách mẫu Drain...', 'info');
+    if (isUserAction) showToast('Đang làm mới danh sách mẫu log Drain...', 'info');
     try {
       const data = await apiClient('/templates');
       setTemplates(data?.templates || []);
-      if (isUserAction) showToast('Đã làm mới danh sách mẫu Drain', 'success');
+      if (isUserAction) showToast('Đã làm mới danh sách mẫu log Drain', 'success');
     } catch (err) {
-      console.warn('Lỗi tải mẫu Drain:', err);
-      if (isUserAction) showToast('Lỗi khi tải mẫu Drain', 'error');
+      console.warn('Lỗi tải mẫu log Drain:', err);
+      if (isUserAction) showToast('Lỗi khi tải mẫu log Drain', 'error');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -81,7 +81,7 @@ export default function DrainTemplatesScreen({ navigation }) {
       ) : templates.length === 0 ? (
         <View style={styles.centerBox}>
           <Layers size={46} color={colors.textMuted} />
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>Chưa có mẫu Drain nào</Text>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Chưa có mẫu log Drain nào</Text>
           <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
             Parser Worker sẽ tự động bóc tách các mẫu log khi nhận dữ liệu từ pipeline.
           </Text>

@@ -41,7 +41,7 @@ export default function ChangePasswordScreen({ navigation }) {
     try {
       await changePassword(oldPassword, newPassword);
       Alert.alert('Thành công', 'Đổi mật khẩu thành công!', [
-        { text: 'OK', onPress: () => navigation.goBack() },
+        { text: 'Đóng', onPress: () => navigation.goBack() },
       ]);
     } catch (err) {
       Alert.alert('Lỗi đổi mật khẩu', err.message || 'Không thể đổi mật khẩu.');

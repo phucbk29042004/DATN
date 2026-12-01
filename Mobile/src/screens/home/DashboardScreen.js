@@ -32,6 +32,20 @@ import io from 'socket.io-client';
 import KpiCard from '../../components/KpiCard';
 import PipelineHealthCard from '../../components/PipelineHealthCard';
 
+const LEVEL_LABELS_VI = {
+  INFO: 'Thông tin',
+  WARN: 'Chú ý',
+  ERROR: 'Lỗi',
+  FATAL: 'Nghiêm trọng',
+};
+
+const HEALTH_LABELS_VI = {
+  HEALTHY: 'Ổn định',
+  WARNING: 'Chú ý',
+  DEGRADED: 'Suy giảm',
+  UNHEALTHY: 'Mất kết nối',
+};
+
 export default function DashboardScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
@@ -172,7 +186,7 @@ export default function DashboardScreen({ navigation }) {
                 { color: currentUser?.role === 'admin' ? colors.primary : colors.textSecondary },
               ]}
             >
-              {currentUser?.role === 'admin' ? 'Quản Trị Viên (Admin)' : 'Giám Sát Viên (Viewer)'}
+              {currentUser?.role === 'admin' ? 'Quản trị viên' : 'Người xem'}
             </Text>
           </View>
         </View>
@@ -221,7 +235,7 @@ export default function DashboardScreen({ navigation }) {
             onPress={() => navigation.navigate('QuickAction')}
           />
           <KpiCard
-            title="Sự cố bất thường"
+            title="Sự kiện bất thường"
             value={kpi?.anomaly_count_1h !== undefined ? kpi.anomaly_count_1h.toString() : '0'}
             icon={AlertTriangle}
             color={colors.danger}
@@ -232,7 +246,7 @@ export default function DashboardScreen({ navigation }) {
 
         <View style={styles.kpiRow}>
           <KpiCard
-            title="Mẫu Drain"
+            title="Mẫu log"
             value={kpi?.template_count !== undefined ? kpi.template_count.toString() : '0'}
             icon={Layers}
             color={colors.secondary}
@@ -240,7 +254,7 @@ export default function DashboardScreen({ navigation }) {
             onPress={() => navigation.navigate('Templates')}
           />
           <KpiCard
-            title="Logs/phút"
+            title="Log/phút"
             value={getLogsPerMinute()}
             icon={TrendingUp}
             color={colors.warning}
@@ -259,7 +273,7 @@ export default function DashboardScreen({ navigation }) {
 
         {/* Level Distribution Summary */}
         <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>Phân Phối Mức Độ Log (24h)</Text>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Phân Phối Mức Độ Nghiêm Trọng (24h)</Text>
           <View style={styles.levelsRow}>
             {['INFO', 'WARN', 'ERROR', 'FATAL'].map((lvl) => {
               const count =
@@ -275,7 +289,7 @@ export default function DashboardScreen({ navigation }) {
                     { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text style={[styles.levelLabel, { color: lvlColor }]}>{lvl}</Text>
+                  <Text style={[styles.levelLabel, { color: lvlColor }]}>{LEVEL_LABELS_VI[lvl] || lvl}</Text>
                   <Text style={[styles.levelCount, { color: colors.text }]}>
                     {count.toLocaleString('vi-VN')}
                   </Text>
@@ -328,10 +342,12 @@ export default function DashboardScreen({ navigation }) {
                   >
                     <View style={styles.logRowTop}>
                       <View style={[styles.badgePill, { backgroundColor: `${lvlColor}18`, borderColor: `${lvlColor}40` }]}>
-                        <Text style={[styles.badgeText, { color: lvlColor }]}>{log.level || 'INFO'}</Text>
+                        <Text style={[styles.badgeText, { color: lvlColor }]}>
+                          {LEVEL_LABELS_VI[String(log.level || 'INFO').toUpperCase()] || log.level || 'Thông tin'}
+                        </Text>
                       </View>
                       <Text style={[styles.serviceNameText, { color: colors.textSecondary }]} numberOfLines={1}>
-                        {log.service_name || log.service || 'unknown-service'}
+                        {log.service_name || log.service || 'Không rõ'}
                       </Text>
                       <View style={styles.timeWrapper}>
                         <Clock size={11} color={colors.textMuted} />
@@ -356,7 +372,7 @@ export default function DashboardScreen({ navigation }) {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle }]}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Chi Tiết Log Entry</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Chi Tiết Dòng Log</Text>
               <TouchableOpacity onPress={() => setSelectedLog(null)}>
                 <X size={18} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -366,13 +382,13 @@ export default function DashboardScreen({ navigation }) {
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Mức độ:</Text>
                   <Text style={[styles.detailVal, { color: getLevelColor(selectedLog.level), fontWeight: '700' }]}>
-                    {selectedLog.level}
+                    {LEVEL_LABELS_VI[String(selectedLog.level || 'INFO').toUpperCase()] || selectedLog.level}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Dịch vụ:</Text>
                   <Text style={[styles.detailVal, { color: colors.text }]}>
-                    {selectedLog.service_name || selectedLog.service || 'N/A'}
+                    {selectedLog.service_name || selectedLog.service || 'Không rõ'}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
@@ -381,7 +397,7 @@ export default function DashboardScreen({ navigation }) {
                 </View>
                 {selectedLog.drain_template ? (
                   <View style={styles.detailBlock}>
-                    <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Drain Template:</Text>
+                    <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Mẫu log (Drain):</Text>
                     <Text style={[styles.detailCode, { backgroundColor: colors.surfaceVariant, color: colors.primary }]}>
                       {selectedLog.drain_template}
                     </Text>
@@ -423,21 +439,21 @@ export default function DashboardScreen({ navigation }) {
               <View style={[styles.healthItem, { borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.healthItemTitle, { color: colors.text }]}>1. Trạng Thái Hệ Thống Tổng Thể</Text>
                 <Text style={[styles.healthItemStatus, { color: healthData?.status === 'DEGRADED' ? colors.danger : healthData?.status === 'WARNING' ? colors.warning : colors.success }]}>
-                  • {healthData?.status ? `Trạng thái: ${healthData.status} | Throughput: ${healthData.throughput_per_sec ?? 0} log/s | Latency: ${healthData.avg_latency_ms ?? 0} ms` : 'Đang chờ dữ liệu từ Search API...'}
+                  • {healthData?.status ? `Trạng thái: ${HEALTH_LABELS_VI[healthData.status] || healthData.status} | Thông lượng: ${healthData.throughput_per_sec ?? 0} log/s | Độ trễ: ${healthData.avg_latency_ms ?? 0} ms` : 'Đang chờ dữ liệu từ máy chủ...'}
                 </Text>
               </View>
 
               <View style={[styles.healthItem, { borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.healthItemTitle, { color: colors.text }]}>2. Parser Worker (BullMQ + Redis)</Text>
                 <Text style={[styles.healthItemStatus, { color: healthData?.redis_connected === false ? colors.danger : colors.success }]}>
-                  • {healthData?.queue ? `Chờ: ${healthData.queue.waiting ?? 0} | Đang xử lý: ${healthData.queue.active ?? 0} | Hoàn tất: ${healthData.queue.completed ?? 0} | Lỗi: ${healthData.queue.failed ?? 0}` : 'Chưa kết nối được Redis Queue'}
+                  • {healthData?.queue ? `Chờ: ${healthData.queue.waiting ?? 0} | Đang xử lý: ${healthData.queue.active ?? 0} | Hoàn tất: ${healthData.queue.completed ?? 0} | Lỗi: ${healthData.queue.failed ?? 0}` : 'Chưa kết nối được hàng đợi Redis'}
                 </Text>
               </View>
 
               <View style={[styles.healthItem, { borderColor: colors.borderSubtle }]}>
-                <Text style={[styles.healthItemTitle, { color: colors.text }]}>3. OpenSearch & SQLite Fallback</Text>
+                <Text style={[styles.healthItemTitle, { color: colors.text }]}>3. OpenSearch & Bộ Đệm Dự Phòng SQLite</Text>
                 <Text style={[styles.healthItemStatus, { color: healthData?.opensearch_connected === false ? colors.warning : colors.success }]}>
-                  • {healthData?.opensearch_connected ? 'OpenSearch Cluster đang trực tuyến (port 9200)' : 'OpenSearch ngoại tuyến — Đang dùng bộ đệm dự phòng'}
+                  • {healthData?.opensearch_connected ? 'Cụm OpenSearch đang trực tuyến (cổng 9200)' : 'OpenSearch ngoại tuyến — Đang dùng bộ đệm dự phòng'}
                 </Text>
               </View>
             </View>

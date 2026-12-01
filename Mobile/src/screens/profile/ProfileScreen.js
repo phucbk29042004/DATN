@@ -42,7 +42,7 @@ export default function ProfileScreen({ navigation }) {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        showToast('Cần cấp quyền truy cập thư viện ảnh để đổi avatar', 'error');
+        showToast('Cần cấp quyền truy cập thư viện ảnh để đổi ảnh đại diện', 'error');
         return;
       }
       const picked = await ImagePicker.launchImageLibraryAsync({
@@ -126,7 +126,7 @@ export default function ProfileScreen({ navigation }) {
             </Text>
             <View style={[styles.rolePill, { backgroundColor: isAdmin ? colors.primaryLight : colors.surfaceVariant }]}>
               <Text style={[styles.rolePillText, { color: isAdmin ? activeBlue : colors.textSecondary }]}>
-                {isAdmin ? 'QUẢN TRỊ VIÊN' : 'GIÁM SÁT VIÊN'}
+                {isAdmin ? 'QUẢN TRỊ VIÊN' : 'NGƯỜI XEM'}
               </Text>
             </View>
           </View>
@@ -138,7 +138,7 @@ export default function ProfileScreen({ navigation }) {
           <View style={styles.menuItem}>
             <View style={styles.menuItemLeft}>
               {isDark ? <Moon size={17} color={activeBlue} /> : <Sun size={17} color={colors.warning} />}
-              <Text style={[styles.menuItemText, { color: colors.text }]}>Giao diện Tối (Dark Mode)</Text>
+              <Text style={[styles.menuItemText, { color: colors.text }]}>Giao diện Tối</Text>
             </View>
             <Switch
               value={isDark}
@@ -196,7 +196,7 @@ export default function ProfileScreen({ navigation }) {
               <View style={styles.menuItemLeft}>
                 <Info size={16} color={colors.textMuted} />
                 <Text style={[styles.menuItemText, { color: colors.textMuted, fontSize: 12.5 }]}>
-                  Tài khoản Viewer chỉ có quyền xem dữ liệu
+                  Tài khoản Người xem chỉ có quyền xem dữ liệu
                 </Text>
               </View>
             </View>
@@ -214,7 +214,7 @@ export default function ProfileScreen({ navigation }) {
         </TouchableOpacity>
 
         <Text style={[styles.versionText, { color: colors.textMuted }]}>
-          LogPulse AI Enterprise Mobile v1.0.0
+          LogPulse AI Di Động v1.0.0
         </Text>
       </ScrollView>
     </View>

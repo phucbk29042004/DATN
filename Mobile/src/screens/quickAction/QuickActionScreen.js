@@ -19,11 +19,19 @@ import { apiClient } from '../../api/client';
 import { getServerUrl } from '../../api/config';
 
 const TIME_RANGES = [
-  { key: '1h', label: '1 giờ' },
-  { key: '24h', label: '24 giờ' },
-  { key: '7d', label: '7 ngày' },
+  { key: '1h', label: '1h qua' },
+  { key: '24h', label: '24h qua' },
+  { key: '7d', label: '7d qua' },
   { key: 'ALL', label: 'Tất cả' },
 ];
+
+const LEVEL_LABELS_VI = {
+  ALL: 'Tất cả',
+  INFO: 'Thông tin',
+  WARN: 'Chú ý',
+  ERROR: 'Lỗi',
+  FATAL: 'Nghiêm trọng',
+};
 
 export default function QuickActionScreen() {
   const insets = useSafeAreaInsets();
@@ -128,7 +136,7 @@ export default function QuickActionScreen() {
   const toggleRealtime = () => {
     const next = !isRealtime;
     setIsRealtime(next);
-    showToast(next ? 'Đã bật luồng log realtime' : 'Đã tạm dừng realtime', 'info');
+    showToast(next ? 'Đã bật luồng log thời gian thực' : 'Đã tạm dừng thời gian thực', 'info');
   };
 
   const getLevelColor = (lvl) => {
@@ -168,7 +176,7 @@ export default function QuickActionScreen() {
               { color: isRealtime ? '#10b981' : colors.textMuted },
             ]}
           >
-            {isRealtime ? 'Realtime Bật' : 'Tạm dừng'}
+            {isRealtime ? 'Thời gian thực' : 'Tạm dừng'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -271,7 +279,7 @@ export default function QuickActionScreen() {
                       },
                     ]}
                   >
-                    {lvl}
+                    {LEVEL_LABELS_VI[lvl] || lvl}
                   </Text>
                 </TouchableOpacity>
               );
@@ -282,7 +290,7 @@ export default function QuickActionScreen() {
         {/* Actions Bar */}
         <View style={styles.actionsBar}>
           <Text style={[styles.resultCountText, { color: colors.textSecondary }]}>
-            {loading ? 'Đang tìm kiếm...' : `Hiển thị ${logs.length} / ${totalCount.toLocaleString()} logs`}
+            {loading ? 'Đang tìm kiếm...' : `Hiển thị ${logs.length} / ${totalCount.toLocaleString('vi-VN')} log`}
           </Text>
 
           <View style={styles.actionButtonsRight}>
@@ -317,7 +325,7 @@ export default function QuickActionScreen() {
         <View style={styles.centerBox}>
           <Clock size={36} color={colors.textMuted} />
           <Text style={[styles.emptyTitle, { color: colors.text }]}>
-            {isRealtime ? 'Đang chờ luồng log realtime...' : 'Không tìm thấy kết quả phù hợp'}
+            {isRealtime ? 'Đang chờ luồng log thời gian thực...' : 'Không tìm thấy kết quả phù hợp'}
           </Text>
           <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
             {isRealtime
@@ -349,10 +357,10 @@ export default function QuickActionScreen() {
               >
                 <View style={styles.logMetaRow}>
                   <View style={[styles.badgePill, { backgroundColor: `${lvlColor}18`, borderColor: `${lvlColor}40` }]}>
-                    <Text style={[styles.badgeText, { color: lvlColor }]}>{lvl}</Text>
+                    <Text style={[styles.badgeText, { color: lvlColor }]}>{LEVEL_LABELS_VI[lvl] || lvl}</Text>
                   </View>
                   <Text style={[styles.logService, { color: colors.text }]} numberOfLines={1}>
-                    {item.service_name || item.service || 'unknown-service'}
+                    {item.service_name || item.service || 'Không rõ'}
                   </Text>
                   {score >= 0.7 && (
                     <View style={[styles.scoreBadge, { backgroundColor: 'rgba(239,68,68,0.15)' }]}>
@@ -378,7 +386,7 @@ export default function QuickActionScreen() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle }]}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Chi Tiết Log Entry</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Chi Tiết Dòng Log</Text>
               <TouchableOpacity onPress={() => setSelectedLog(null)}>
                 <X size={18} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -388,13 +396,13 @@ export default function QuickActionScreen() {
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Mức độ:</Text>
                   <Text style={[styles.detailVal, { color: getLevelColor(selectedLog.level), fontWeight: '700' }]}>
-                    {selectedLog.level}
+                    {LEVEL_LABELS_VI[String(selectedLog.level || 'INFO').toUpperCase()] || selectedLog.level}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Dịch vụ:</Text>
                   <Text style={[styles.detailVal, { color: colors.text }]}>
-                    {selectedLog.service_name || selectedLog.service || 'N/A'}
+                    {selectedLog.service_name || selectedLog.service || 'Không rõ'}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
@@ -403,7 +411,7 @@ export default function QuickActionScreen() {
                 </View>
                 {selectedLog.drain_template ? (
                   <View style={styles.detailBlock}>
-                    <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Drain Template:</Text>
+                    <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Mẫu log (Drain):</Text>
                     <Text style={[styles.detailCode, { backgroundColor: colors.surfaceVariant, color: colors.primary }]}>
                       {selectedLog.drain_template}
                     </Text>

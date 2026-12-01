@@ -46,9 +46,15 @@ const LEVEL_COLORS = {
 
 const LEVEL_NAMES_VI = {
   INFO: 'Thông tin',
-  WARN: 'Cảnh báo',
+  WARN: 'Chú ý',
   ERROR: 'Lỗi',
   FATAL: 'Nghiêm trọng',
+};
+
+const STATUS_NAMES_VI = {
+  NEW: 'MỚI',
+  ACKNOWLEDGED: 'ĐÃ TIẾP NHẬN',
+  RESOLVED: 'ĐÃ XỬ LÝ',
 };
 
 export default function AnomaliesScreen({ navigation }) {
@@ -142,7 +148,7 @@ export default function AnomaliesScreen({ navigation }) {
 
   const handleUpdateStatus = async (id, newStatus, itemObj = null) => {
     if (!isAdmin) {
-      Alert.alert('Không có quyền', 'Chỉ Quản trị viên (Admin) mới được phép cập nhật trạng thái sự cố.');
+      Alert.alert('Không có quyền', 'Chỉ Quản trị viên mới được phép cập nhật trạng thái sự cố.');
       return;
     }
     if (newStatus === 'RESOLVED' && itemObj) {
@@ -170,7 +176,7 @@ export default function AnomaliesScreen({ navigation }) {
             : item
         )
       );
-      Alert.alert('Thành công', `Đã cập nhật trạng thái sự cố sang: ${newStatus}`);
+      Alert.alert('Thành công', `Đã cập nhật trạng thái sự cố sang: ${STATUS_NAMES_VI[newStatus] || newStatus}`);
     } catch (err) {
       Alert.alert('Lỗi cập nhật', err.message);
     }
@@ -218,10 +224,10 @@ export default function AnomaliesScreen({ navigation }) {
       <View style={[styles.header, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
         <View style={styles.titleRow}>
           <AlertTriangle size={20} color={colors.danger} />
-          <Text style={[styles.title, { color: colors.text }]}>Sự Cố Bất Thường</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Sự Kiện Bất Thường</Text>
         </View>
         <Text style={[styles.countBadge, { color: colors.textSecondary }]}>
-          {anomalies.length} sự cố
+          {anomalies.length} sự kiện
         </Text>
       </View>
 
@@ -319,7 +325,7 @@ export default function AnomaliesScreen({ navigation }) {
               <AlertTriangle size={42} color={colors.textMuted} />
               <Text style={[styles.emptyTitle, { color: colors.text }]}>Không có sự cố nào</Text>
               <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-                Bộ lọc "{filter}" hiện không có dữ liệu cần xử lý.
+                Bộ lọc "{filterButtons.find((b) => b.key === filter)?.label || filter}" hiện không có dữ liệu cần xử lý.
               </Text>
             </View>
           ) : (
@@ -412,7 +418,7 @@ export default function AnomaliesScreen({ navigation }) {
                         { color: isSelected ? (lvl === 'ERROR' || lvl === 'FATAL' ? colors.danger : colors.primary) : colors.textSecondary, fontWeight: isSelected ? '700' : '500' },
                       ]}
                     >
-                      {lvl}
+                      {lvl === 'ALL' ? 'Tất cả' : (LEVEL_NAMES_VI[lvl] || lvl)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -459,42 +465,42 @@ export default function AnomaliesScreen({ navigation }) {
                   <Text style={[styles.kpiSubText, { color: colors.textMuted }]}>Khung {analyticsTimeRange} gần nhất</Text>
                 </View>
 
-                {/* KPI 2: Log Lỗi ERROR/FATAL */}
+                {/* KPI 2: Log Lỗi Nghiêm trọng */}
                 <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>ERROR / FATAL</Text>
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Lỗi / Nghiêm trọng</Text>
                     <View style={[styles.kpiIconCircle, { backgroundColor: 'rgba(239,68,68,0.12)' }]}>
                       <AlertTriangle size={15} color="#ef4444" />
                     </View>
                   </View>
                   <Text style={[styles.kpiValue, { color: colors.danger }]}>
-                    {analyticsLoading ? '...' : errorCount.toLocaleString()}
+                    {analyticsLoading ? '...' : errorCount.toLocaleString('vi-VN')}
                   </Text>
                   <Text style={[styles.kpiSubText, { color: errorCount > 0 ? colors.danger : colors.textMuted }]}>
                     {errorRate}% tổng số log
                   </Text>
                 </View>
 
-                {/* KPI 3: Bất Thường Phát Hiện */}
+                {/* KPI 3: Sự Kiện Bất Thường */}
                 <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Bất Thường</Text>
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Sự Kiện Bất Thường</Text>
                     <View style={[styles.kpiIconCircle, { backgroundColor: 'rgba(245,158,11,0.12)' }]}>
                       <ShieldAlert size={15} color="#f59e0b" />
                     </View>
                   </View>
                   <Text style={[styles.kpiValue, { color: '#f59e0b' }]}>
-                    {analyticsLoading ? '...' : anomalyCount.toLocaleString()}
+                    {analyticsLoading ? '...' : anomalyCount.toLocaleString('vi-VN')}
                   </Text>
                   <Text style={[styles.kpiSubText, { color: anomalyCount > 0 ? '#f59e0b' : colors.textMuted }]}>
                     {anomalyCount > 0 ? 'Ngưỡng > 70%' : 'Không có sự cố'}
                   </Text>
                 </View>
 
-                {/* KPI 4: Thông Lượng Logs/s */}
+                {/* KPI 4: Thông Lượng Log/s */}
                 <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Logs / Giây</Text>
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Log / Giây</Text>
                     <View style={[styles.kpiIconCircle, { backgroundColor: 'rgba(16,185,129,0.12)' }]}>
                       <TrendingUp size={15} color="#10b981" />
                     </View>
@@ -540,7 +546,7 @@ export default function AnomaliesScreen({ navigation }) {
                 height={185}
               />
             ) : (
-              <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu timeline trong khung giờ này</Text>
+              <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu dòng thời gian trong khung giờ này</Text>
             )}
           </View>
 
@@ -582,7 +588,7 @@ export default function AnomaliesScreen({ navigation }) {
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.cardHeader}>
               <Database size={16} color={colors.secondary} />
-              <Text style={[styles.cardTitle, { color: colors.text }]}>Dịch Vụ Nào Lỗi Nhiều Nhất?</Text>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Dịch Vụ Lỗi Nhiều Nhất</Text>
             </View>
             {analyticsLoading ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 20 }} />
@@ -655,11 +661,11 @@ export default function AnomaliesScreen({ navigation }) {
             )}
           </View>
 
-          {/* HÀNG 4a: Heatmap Giờ × Ngày (Cuộn Ngang) */}
+          {/* HÀNG 4a: Bản Đồ Nhiệt Giờ × Ngày */}
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.cardHeader}>
               <Calendar size={16} color={colors.primary} />
-              <Text style={[styles.cardTitle, { color: colors.text }]}>Mật Độ Lỗi Theo Khung Giờ (Heatmap)</Text>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Bản Đồ Nhiệt Mật Độ Lỗi</Text>
             </View>
             {analyticsLoading ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 20 }} />
@@ -741,15 +747,15 @@ export default function AnomaliesScreen({ navigation }) {
                 );
               })()
             ) : (
-              <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu heatmap khung giờ</Text>
+              <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu bản đồ nhiệt khung giờ</Text>
             )}
           </View>
 
-          {/* HÀNG 4b: Top Template Log (Drain Mining) */}
+          {/* HÀNG 4b: Top Mẫu Log (Khai Phá Drain) */}
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.cardHeader}>
               <Layers size={16} color={colors.success} />
-              <Text style={[styles.cardTitle, { color: colors.text }]}>Top Mẫu Log (Drain Mining)</Text>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Top Mẫu Log (Khai Phá Drain)</Text>
             </View>
             {analyticsLoading ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 20 }} />
@@ -760,20 +766,22 @@ export default function AnomaliesScreen({ navigation }) {
                     <View style={styles.templateHeader}>
                       <Text style={[styles.templateId, { color: colors.primary }]}>{tpl.template_id || `T${idx + 1}`}</Text>
                       <View style={[styles.templateBadge, { backgroundColor: LEVEL_COLORS[tpl.level] || colors.primary }]}>
-                        <Text style={styles.templateBadgeText}>{tpl.level || 'INFO'}</Text>
+                        <Text style={styles.templateBadgeText}>
+                          {LEVEL_NAMES_VI[(tpl.level || 'INFO').toUpperCase()] || tpl.level || 'Thông tin'}
+                        </Text>
                       </View>
                     </View>
                     <Text style={[styles.templateText, { color: colors.text }]} numberOfLines={2}>
                       {tpl.template}
                     </Text>
                     <Text style={[styles.templateCount, { color: colors.textSecondary }]}>
-                      Xuất hiện: <Text style={{ fontWeight: '700', color: colors.text }}>{(tpl.count || 0).toLocaleString()}</Text> lần
+                      Xuất hiện: <Text style={{ fontWeight: '700', color: colors.text }}>{(tpl.count || 0).toLocaleString('vi-VN')}</Text> lần
                     </Text>
                   </View>
                 ))}
               </View>
             ) : (
-              <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu template mining</Text>
+              <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu khai phá mẫu log</Text>
             )}
           </View>
         </ScrollView>
@@ -870,7 +878,9 @@ export default function AnomaliesScreen({ navigation }) {
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                         <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>{anom.service || 'Hệ thống'}</Text>
                         <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: '#ef4444' }}>
-                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#fff' }}>{anom.level || 'ERROR'}</Text>
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#fff' }}>
+                            {LEVEL_NAMES_VI[(anom.level || 'ERROR').toUpperCase()] || anom.level || 'Lỗi'}
+                          </Text>
                         </View>
                       </View>
                       <Text style={{ fontSize: 11, color: colors.text, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' }} numberOfLines={2}>

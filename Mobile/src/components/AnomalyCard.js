@@ -3,6 +3,13 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { CheckCircle2, Clock, AlertCircle, Eye, Check, FileText } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 
+const LEVEL_LABELS_VI = {
+  INFO: 'Thông tin',
+  WARN: 'Chú ý',
+  ERROR: 'Lỗi',
+  FATAL: 'Nghiêm trọng',
+};
+
 export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onAddNote, onPress }) {
   const { colors } = useTheme();
 
@@ -10,6 +17,7 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
   const scorePercent = item.anomaly_score ? `${(item.anomaly_score * 100).toFixed(0)}%` : '0%';
   const serviceName = item.service || item.service_name || 'Hệ thống';
   const level = (item.level || 'INFO').toUpperCase();
+  const levelLabel = LEVEL_LABELS_VI[level] || level;
 
   const getStatusBadge = () => {
     if (status === 'RESOLVED') {
@@ -50,7 +58,7 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
           </Text>
           <View style={[styles.levelBadge, { backgroundColor: level === 'ERROR' || level === 'FATAL' ? colors.dangerLight : colors.primaryLight }]}>
             <Text style={[styles.levelText, { color: level === 'ERROR' || level === 'FATAL' ? colors.danger : colors.primary }]}>
-              {level}
+              {levelLabel}
             </Text>
           </View>
           {(item.incident_priority || item.priority) && (
