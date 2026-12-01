@@ -203,7 +203,7 @@ export function sendIncidentAssignedPush({ incidentId, assignee, actorName }) {
   return dispatchPushNotification({
     targetUsername: assignee,
     title: 'Phân công xử lý sự cố mới',
-    body: `${actorName || 'Admin'} đã giao sự cố ${String(incidentId).slice(0, 18)} cho bạn.`,
+    body: `${actorName || 'Quản trị viên'} đã giao sự cố ${String(incidentId).slice(0, 18)} cho bạn.`,
     data: {
       type: 'incident_assigned',
       incidentId: String(incidentId),

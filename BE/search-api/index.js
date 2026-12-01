@@ -153,7 +153,7 @@ const authLimiter = createRateLimiter({
 const aiLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: parseInt(process.env.AI_RATE_LIMIT_MAX || '30', 10),
-  message: 'Đã vượt giới hạn gọi AI Assistant, vui lòng thử lại sau.'
+  message: 'Đã vượt giới hạn gọi Trợ lý AI, vui lòng thử lại sau.'
 });
 
 // --- Socket.IO setup ---
@@ -337,10 +337,10 @@ app.post('/api/v1/upload/avatar', authenticateToken, async (req, res) => {
   try {
     const { imageBase64, targetUserId, previewOnly = false } = req.body || {};
     if (!imageBase64) {
-      return res.status(400).json({ error: 'Thiếu dữ liệu hình ảnh (imageBase64)' });
+      return res.status(400).json({ error: 'Thiếu dữ liệu hình ảnh' });
     }
     if (targetUserId && targetUserId !== req.user.id && req.user.role !== 'admin') {
-      return res.status(403).json({ error: 'Chỉ Admin mới có quyền cập nhật ảnh tài khoản khác' });
+      return res.status(403).json({ error: 'Chỉ Quản trị viên mới có quyền cập nhật ảnh tài khoản khác' });
     }
     const prefix = targetUserId || req.user.username;
     const avatarUrl = await uploadAvatarToCloudinary(imageBase64, prefix);
@@ -468,7 +468,7 @@ app.get('/api/v1/stats/kpi', async (req, res) => {
     return res.status(200).json(kpi);
   } catch (error) {
     console.error('[KPI API Error]:', error.message);
-    return res.status(500).json({ error: 'Lỗi khi lấy KPI stats' });
+    return res.status(500).json({ error: 'Lỗi khi lấy chỉ số KPI' });
   }
 });
 
@@ -501,7 +501,7 @@ app.get('/api/v1/anomalies', async (req, res) => {
     });
   } catch (error) {
     console.error('[Anomalies API Error]:', error.message);
-    return res.status(500).json({ error: 'Lỗi khi lấy danh sách anomaly' });
+    return res.status(500).json({ error: 'Lỗi khi lấy danh sách sự kiện bất thường' });
   }
 });
 
@@ -584,7 +584,7 @@ app.get('/api/v1/templates', async (req, res) => {
     return res.status(200).json(result);
   } catch (error) {
     console.error('[Templates API Error]:', error.message);
-    return res.status(500).json({ error: 'Lỗi khi lấy Drain templates' });
+    return res.status(500).json({ error: 'Lỗi khi lấy mẫu log Drain' });
   }
 });
 
@@ -722,7 +722,7 @@ app.post('/api/v1/reports/digest/trigger', requireAdmin, async (req, res) => {
     const data = await sendDailyDigestReport();
     return res.status(200).json({
       success: true,
-      message: 'Đã tổng hợp và gửi báo cáo Daily Digest thành công qua Discord và Email.',
+      message: 'Đã tổng hợp và gửi báo cáo tổng hợp hằng ngày thành công qua Discord và Email.',
       data
     });
   } catch (err) {
@@ -758,7 +758,7 @@ app.get('/api/v1/export/csv', authenticateToken, async (req, res) => {
     }
 
     // Biến đổi thành định dạng CSV
-    const headers = ['Timestamp', 'Service', 'Level', 'Anomaly_Score', 'Message'];
+    const headers = ['Thời gian', 'Dịch vụ', 'Mức độ', 'Điểm bất thường', 'Nội dung'];
     const rows = logs.map(l => [
       `"${new Date(l.timestamp || Date.now()).toLocaleString('vi-VN')}"`,
       `"${(l.service || l.service_name || '').replace(/"/g, '""')}"`,
@@ -789,13 +789,13 @@ app.post('/api/v1/ai/chat', aiLimiter, async (req, res) => {
       messages = [{ role: 'user', content: query }];
     }
     if (!Array.isArray(messages) || messages.length === 0) {
-      return res.status(400).json({ error: 'Thiếu nội dung tin nhắn (messages)' });
+      return res.status(400).json({ error: 'Thiếu nội dung tin nhắn' });
     }
     const result = await chatWithAI(messages, systemContext || '', image || null);
     return res.status(200).json({ reply: result.text, answer: result.text, provider: result.provider });
   } catch (err) {
     console.error('[AI Chat Error]:', err.message);
-    return res.status(500).json({ error: err.message || 'AI Assistant không phản hồi' });
+    return res.status(500).json({ error: err.message || 'Trợ lý AI không phản hồi' });
   }
 });
 
@@ -807,7 +807,7 @@ app.post('/api/v1/ai/query', aiLimiter, (req, res) => {
   }
   return chatWithAI(messages || [], systemContext || '', image || null)
     .then(result => res.status(200).json({ reply: result.text, answer: result.text, provider: result.provider }))
-    .catch(err => res.status(500).json({ error: err.message || 'AI Assistant không phản hồi' }));
+    .catch(err => res.status(500).json({ error: err.message || 'Trợ lý AI không phản hồi' }));
 });
 
 // ── SRE INTERNAL CHAT (ADMIN <-> VIEWER MESSENGER) ───────────────────────────
@@ -992,7 +992,7 @@ app.post('/api/v1/simulator/generate', async (req, res) => {
         success: true,
         count: logs.length,
         mode: 'sqlite_fallback_ingestion',
-        message: 'Collector offline — Đã lưu log dự phòng vào SQLite và phát sóng trực tiếp.'
+        message: 'Collector ngoại tuyến — Đã lưu log dự phòng vào SQLite và phát sóng trực tiếp.'
       });
     }
 
@@ -1008,7 +1008,7 @@ app.post('/api/v1/push/register', authenticateToken, (req, res) => {
   try {
     const { token, platform = 'android' } = req.body || {};
     if (!token || !String(token).trim()) {
-      return res.status(400).json({ error: 'Thiếu device push token' });
+      return res.status(400).json({ error: 'Thiếu mã thông báo đẩy thiết bị' });
     }
     upsertPushToken({
       token: String(token).trim(),
@@ -1034,7 +1034,7 @@ app.post('/api/v1/push/unregister', authenticateToken, (req, res) => {
 // ── Catch-all JSON 404 cho các route /api/* chưa tồn tại (tránh trả HTML <!DOCTYPE>) ──
 app.use('/api', (req, res) => {
   return res.status(404).json({
-    error: `API endpoint không tồn tại: ${req.method} ${req.originalUrl}`
+    error: `Đường dẫn API không tồn tại: ${req.method} ${req.originalUrl}`
   });
 });
 

@@ -66,7 +66,7 @@ export function getIncidentState(id) {
  * @param {Object} [meta] - { priority, root_cause, action_taken }
  */
 export function updateIncidentStatus(id, status, user = {}, noteText = '', meta = {}) {
-  if (!id) throw new Error('Thiếu Incident ID');
+  if (!id) throw new Error('Thiếu mã sự cố');
   const validStatuses = ['NEW', 'ACKNOWLEDGED', 'RESOLVED'];
   if (!validStatuses.includes(status)) {
     throw new Error(`Trạng thái không hợp lệ: ${status}`);
@@ -74,11 +74,11 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
 
   const existing = getIncidentStmt.get(id);
   if (existing && existing.trang_thai === 'RESOLVED' && status === 'NEW') {
-    throw new Error('Không thể chuyển ngược sự cố đã RESOLVED về trạng thái NEW');
+    throw new Error('Không thể chuyển ngược sự cố ĐÃ XỬ LÝ về trạng thái MỚI');
   }
 
   const now = new Date().toISOString();
-  const userName = user.displayName || user.username || 'System Admin';
+  const userName = user.displayName || user.username || 'Quản trị viên hệ thống';
 
   const priority = meta.priority || (existing ? existing.muc_do_uu_tien : 'P2');
   const root_cause = meta.root_cause !== undefined ? meta.root_cause : (existing ? existing.nguyen_nhan_goc : null);
@@ -86,7 +86,7 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
 
   if (status === 'RESOLVED') {
     if (!root_cause || !String(root_cause).trim() || !action_taken || !String(action_taken).trim()) {
-      throw new Error('Khi đóng sự cố (RESOLVED) bắt buộc phải nhập Nguyên nhân gốc (root_cause) và Biện pháp khắc phục (action_taken)');
+      throw new Error('Khi đóng sự cố (ĐÃ XỬ LÝ) bắt buộc phải nhập Nguyên nhân gốc và Biện pháp khắc phục');
     }
   }
   let acknowledgedBy = existing ? existing.nguoi_tiep_nhan : null;
@@ -146,14 +146,14 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
  * @param {string} [noteType] - 'NOTE' | 'INVESTIGATION' | 'RESOLUTION'
  */
 export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE') {
-  if (!id) throw new Error('Thiếu Incident ID');
+  if (!id) throw new Error('Thiếu mã sự cố');
   if (!noteText || !noteText.trim()) {
     throw new Error('Nội dung ghi chú không được để trống');
   }
 
   const existing = getIncidentStmt.get(id);
   const now = new Date().toISOString();
-  const userName = user.displayName || user.username || 'System Operator';
+  const userName = user.displayName || user.username || 'Người vận hành hệ thống';
   const noteId = `note_${Date.now()}`;
 
   if (!existing) {
@@ -189,7 +189,7 @@ export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE')
  * @param {Object} [actor]
  */
 export function assignIncident(id, assigneeUsername, actor = {}) {
-  if (!id) throw new Error('Thiếu Incident ID');
+  if (!id) throw new Error('Thiếu mã sự cố');
   const cleanAssignee = assigneeUsername ? String(assigneeUsername).trim() : '';
   let resolvedAssignee = null;
 

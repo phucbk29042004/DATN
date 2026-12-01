@@ -250,7 +250,7 @@ test('Export CSV: Yêu cầu JWT (401) và trả CSV UTF-8 BOM khi có token', a
   assert.equal(rawBytes[1], 0xbb);
   assert.equal(rawBytes[2], 0xbf);
   const text = rawBytes.subarray(3).toString('utf8');
-  assert.ok(text.startsWith('Timestamp,Service,Level,Anomaly_Score,Message'));
+  assert.ok(text.startsWith('Thời gian,Dịch vụ,Mức độ,Điểm bất thường,Nội dung'));
 });
 
 test('Pipeline Health: Trả về 0ms thay vì số giả lập cứng khi chưa có log xử lý', async () => {
@@ -392,7 +392,7 @@ test('User Management CRUD & RBAC, Incident Assignee, SRE 1-1 DM & Minimalist Em
     message: 'Out of memory <script>alert(1)</script>'
   });
   assert.ok(alertHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
-  assert.ok(alertHtml.includes('LogPulse Operations'));
+  assert.ok(alertHtml.includes('LogPulse Vận Hành'));
   assert.equal(alertHtml.includes('#6366f1'), false);
 
   const digestHtml = buildDailyDigestEmailHtml({
@@ -403,7 +403,7 @@ test('User Management CRUD & RBAC, Incident Assignee, SRE 1-1 DM & Minimalist Em
     levels: { INFO: 1200, WARN: 40, ERROR: 8, FATAL: 2 },
     topServices: [{ service: 'payment-api', count: 500 }]
   });
-  assert.ok(digestHtml.includes('24H DIGEST'));
+  assert.ok(digestHtml.includes('TỔNG HỢP 24H'));
   assert.equal(digestHtml.includes('#6366f1'), false);
 });
 

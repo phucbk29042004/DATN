@@ -223,10 +223,10 @@ async function callAI(messages, image = null) {
   }
 
   if (!GROQ_API_KEY && !GEMINI_API_KEY) {
-    throw new Error('Chưa cấu hình API key cho AI Assistant (GROQ_API_KEY hoặc GEMINI_API_KEY).');
+    throw new Error('Chưa cấu hình khóa API cho Trợ lý AI (GROQ_API_KEY hoặc GEMINI_API_KEY).');
   }
   const detail = [groqErrorMsg, geminiErrorMsg].filter(Boolean).join(' | ');
-  throw new Error(`Cả Groq và Gemini đều không phản hồi (${detail || 'Vui lòng kiểm tra API key'}).`);
+  throw new Error(`Cả Groq và Gemini đều không phản hồi (${detail || 'Vui lòng kiểm tra khóa API'}).`);
 }
 
 /**

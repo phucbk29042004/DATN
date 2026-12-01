@@ -174,7 +174,7 @@ export function createUser({ username, password, displayName, role = 'viewer', a
   }
   const cleanRole = role === 'admin' ? 'admin' : (role === 'viewer' ? 'viewer' : null);
   if (!cleanRole) {
-    throw new Error('Vai trò không hợp lệ (chỉ hỗ trợ admin hoặc viewer)');
+    throw new Error('Vai trò không hợp lệ (chỉ hỗ trợ Quản trị viên hoặc Người xem)');
   }
 
   const existing = db.prepare('SELECT id FROM nguoi_dung WHERE LOWER(ten_dang_nhap) = LOWER(?)').get(cleanUsername);
@@ -212,19 +212,19 @@ export function updateUser(targetId, { displayName, role, newPassword, avatarUrl
 
   const nextRole = role !== undefined ? role : existing.vai_tro;
   if (nextRole !== 'admin' && nextRole !== 'viewer') {
-    throw new Error('Vai trò không hợp lệ (chỉ hỗ trợ admin hoặc viewer)');
+    throw new Error('Vai trò không hợp lệ (chỉ hỗ trợ Quản trị viên hoặc Người xem)');
   }
 
   const isSelf = actor.id === existing.id ||
     (actor.username && actor.username.toLowerCase() === existing.ten_dang_nhap.toLowerCase());
   if (isSelf && nextRole !== 'admin') {
-    throw new Error('Không thể tự hạ quyền tài khoản Admin đang đăng nhập');
+    throw new Error('Không thể tự hạ quyền tài khoản Quản trị viên đang đăng nhập');
   }
 
   if (existing.vai_tro === 'admin' && nextRole !== 'admin') {
     const adminCount = db.prepare("SELECT COUNT(*) AS cnt FROM nguoi_dung WHERE vai_tro = 'admin'").get().cnt;
     if (adminCount <= 1) {
-      throw new Error('Hệ thống phải duy trì ít nhất một tài khoản Admin');
+      throw new Error('Hệ thống phải duy trì ít nhất một tài khoản Quản trị viên');
     }
   }
 
@@ -294,7 +294,7 @@ export function deleteUser(targetId, actor = {}) {
   if (existing.vai_tro === 'admin') {
     const adminCount = db.prepare("SELECT COUNT(*) AS cnt FROM nguoi_dung WHERE vai_tro = 'admin'").get().cnt;
     if (adminCount <= 1) {
-      throw new Error('Không thể xóa tài khoản Admin cuối cùng');
+      throw new Error('Không thể xóa tài khoản Quản trị viên cuối cùng');
     }
   }
 
@@ -335,7 +335,7 @@ export function requireAdmin(req, res, next) {
     if (req.user && req.user.role === 'admin') {
       return next();
     }
-    return res.status(403).json({ error: 'Bạn không có quyền thực hiện thao tác này (Chỉ dành cho Admin)' });
+    return res.status(403).json({ error: 'Bạn không có quyền thực hiện thao tác này (Chỉ dành cho Quản trị viên)' });
   });
 }
 

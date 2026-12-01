@@ -108,25 +108,25 @@ async function sendDiscordDigest(data) {
   if (!alertConfig.discordEnabled || !alertConfig.discordWebhookUrl) return;
 
   const topSvcStr = data.topServices.length > 0
-    ? data.topServices.map(s => `• \`${s.service}\`: ${s.count.toLocaleString()} logs`).join('\n')
+    ? data.topServices.map(s => `• \`${s.service}\`: ${s.count.toLocaleString('vi-VN')} log`).join('\n')
     : 'Chưa ghi nhận';
 
   const embed = {
-    title: '[LogPulse Digest] Báo Cáo Tổng Kết Ca Trực 24 Giờ',
-    description: `Bản báo cáo tình trạng hệ thống tự động từ ${new Date(data.from).toLocaleString('vi-VN')} đến ${new Date(data.to).toLocaleString('vi-VN')}.`,
+    title: '[Báo Cáo Tổng Hợp LogPulse] Tổng Kết Ca Trực 24 Giờ',
+    description: `Báo cáo tình trạng hệ thống tự động từ ${new Date(data.from).toLocaleString('vi-VN')} đến ${new Date(data.to).toLocaleString('vi-VN')}.`,
     color: 6513905, // Màu Indigo #6366f1
     fields: [
-      { name: 'Tổng Log Thu Thập', value: `\`${data.totalLogs.toLocaleString()}\``, inline: true },
-      { name: 'Sự Cố Bất Thường', value: `\`${data.anomalyCount.toLocaleString()}\``, inline: true },
-      { name: 'Log ERROR / FATAL', value: `\`${(data.levels.ERROR + data.levels.FATAL).toLocaleString()}\``, inline: true },
+      { name: 'Tổng Log Thu Thập', value: `\`${data.totalLogs.toLocaleString('vi-VN')}\``, inline: true },
+      { name: 'Sự Kiện Bất Thường', value: `\`${data.anomalyCount.toLocaleString('vi-VN')}\``, inline: true },
+      { name: 'Log Lỗi / Nghiêm trọng', value: `\`${(data.levels.ERROR + data.levels.FATAL).toLocaleString('vi-VN')}\``, inline: true },
       { name: 'Top Dịch Vụ Hoạt Động', value: topSvcStr, inline: false },
       {
-        name: 'Phân Bố Mức Độ',
-        value: `INFO: \`${data.levels.INFO}\` | WARN: \`${data.levels.WARN}\` | ERROR: \`${data.levels.ERROR}\` | FATAL: \`${data.levels.FATAL}\``,
+        name: 'Phân Bố Mức Độ Nghiêm Trọng',
+        value: `Thông tin: \`${data.levels.INFO}\` | Chú ý: \`${data.levels.WARN}\` | Lỗi: \`${data.levels.ERROR}\` | Nghiêm trọng: \`${data.levels.FATAL}\``,
         inline: false
       }
     ],
-    footer: { text: 'LogPulse Sentinel • Daily Digest Automated Report' },
+    footer: { text: 'LogPulse Sentinel • Báo cáo tổng hợp hằng ngày tự động' },
     timestamp: new Date().toISOString()
   };
 
@@ -170,11 +170,11 @@ export function buildDailyDigestEmailHtml(data) {
           <div style="margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: #1d1d1f;">${Number(data.totalLogs || 0).toLocaleString('vi-VN')}</div>
         </td>
         <td width="33.33%" style="padding: 14px 12px; border-right: 1px solid #ececee; text-align: left;">
-          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">Sự cố Anomaly</div>
+          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">Sự kiện bất thường</div>
           <div style="margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${data.anomalyCount > 0 ? '#b45309' : '#1d1d1f'};">${Number(data.anomalyCount || 0).toLocaleString('vi-VN')}</div>
         </td>
         <td width="33.33%" style="padding: 14px 12px; text-align: left;">
-          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">ERROR / FATAL</div>
+          <div style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: #6e6e73;">Lỗi / Nghiêm trọng</div>
           <div style="margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${criticalCount > 0 ? '#b91c1c' : '#1d1d1f'};">${criticalCount.toLocaleString('vi-VN')}</div>
         </td>
       </tr>
@@ -185,10 +185,10 @@ export function buildDailyDigestEmailHtml(data) {
     </div>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e0e0e0; border-radius: 5px; border-collapse: collapse; margin-bottom: 20px; font-size: 12.5px;">
       <tr style="background-color: #f5f5f7;">
-        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">INFO</th>
-        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">WARN</th>
-        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">ERROR</th>
-        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">FATAL</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">Thông tin</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">Chú ý</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">Lỗi</th>
+        <th align="left" style="padding: 7px 12px; font-weight: 600; color: #6e6e73; border-bottom: 1px solid #e0e0e0;">Nghiêm trọng</th>
       </tr>
       <tr>
         <td style="padding: 9px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: #1d1d1f;">${Number(data.levels.INFO || 0).toLocaleString('vi-VN')}</td>
@@ -211,12 +211,12 @@ export function buildDailyDigestEmailHtml(data) {
   `;
 
   return renderOperationalEmailShell({
-    badgeText: '24H DIGEST',
+    badgeText: 'TỔNG HỢP 24H',
     badgeColor: '#0066cc',
     title: 'Báo cáo tổng kết vận hành 24 giờ',
     subtitle: `Kỳ giám sát: ${fromStr} – ${toStr} (UTC+7)`,
     bodyHtml,
-    footerText: 'Báo cáo tổng kết ca trực tự động từ LogPulse SRE Engine.'
+    footerText: 'Báo cáo tổng kết ca trực tự động từ Hệ thống LogPulse SRE.'
   });
 }
 
@@ -244,7 +244,7 @@ async function sendEmailDigest(data) {
     await transporter.sendMail({
       from: `"LogPulse Reporter" <${alertConfig.smtpUser}>`,
       to: alertConfig.receiverEmail,
-      subject: `[LogPulse 24h Digest] ${data.totalLogs.toLocaleString()} logs, ${data.anomalyCount} anomalies`,
+      subject: `[LogPulse Báo Cáo 24h] ${data.totalLogs.toLocaleString('vi-VN')} log, ${data.anomalyCount} bất thường`,
       html
     });
 

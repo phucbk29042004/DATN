@@ -648,7 +648,7 @@ export async function getDrainTemplates({ size = 100 } = {}) {
           count: b.doc_count,
           template_id: b.example_id?.hits?.hits?.[0]?._source?.drain_template_id || `T${idx + 1}`,
           level: b.example_id?.hits?.hits?.[0]?._source?.level || 'INFO',
-          service: b.example_id?.hits?.hits?.[0]?._source?.service_name || 'unknown'
+          service: b.example_id?.hits?.hits?.[0]?._source?.service_name || 'Không rõ'
         }))
       };
     }
@@ -881,7 +881,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
       count: b.doc_count,
       template_id: b.sample?.hits?.hits?.[0]?._source?.drain_template_id || `T${idx + 1}`,
       level: b.sample?.hits?.hits?.[0]?._source?.level || 'INFO',
-      service: b.sample?.hits?.hits?.[0]?._source?.service_name || 'unknown'
+      service: b.sample?.hits?.hits?.[0]?._source?.service_name || 'Không rõ'
     }));
 
     // Nếu OpenSearch chưa lập trường drain_template.keyword -> tự bóc tách mẫu Drain từ log thô khớp bộ lọc

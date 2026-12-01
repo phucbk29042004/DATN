@@ -191,18 +191,28 @@ export async function sendDiscordAlert(logEntry) {
   const isFatal = logEntry.level === 'FATAL';
   const color = isFatal ? 14423100 : 16101643;
 
+  const LEVEL_LABELS_VI = {
+    INFO: 'Thông tin',
+    WARN: 'Chú ý',
+    ERROR: 'Lỗi',
+    FATAL: 'Nghiêm trọng'
+  };
+  const levelKey = String(logEntry.level || 'INFO').toUpperCase();
+  const levelVi = LEVEL_LABELS_VI[levelKey] || levelKey;
+  const serviceName = logEntry.service || logEntry.service_name || 'Hệ thống';
+
   const embed = {
-    title: `[LogPulse Alert] Sự cố ${logEntry.level || 'ANOMALY'} tại ${logEntry.service || logEntry.service_name || 'System'}`,
+    title: `[Cảnh báo LogPulse] Sự kiện ${levelVi} tại ${serviceName}`,
     description: `Hệ thống vừa phát hiện sự kiện bất thường cần chú ý.`,
     color: color,
     fields: [
-      { name: 'Dịch vụ', value: `\`${logEntry.service || logEntry.service_name || 'System'}\``, inline: true },
-      { name: 'Mức độ', value: `\`${logEntry.level || 'INFO'}\``, inline: true },
-      { name: 'Điểm Anomaly', value: `\`${score}%\``, inline: true },
+      { name: 'Dịch vụ', value: `\`${serviceName}\``, inline: true },
+      { name: 'Mức độ', value: `\`${levelVi}\``, inline: true },
+      { name: 'Điểm bất thường', value: `\`${score}%\``, inline: true },
       { name: 'Thời gian', value: new Date(logEntry.timestamp || Date.now()).toLocaleString('vi-VN'), inline: false },
       { name: 'Nội dung Log', value: `\`\`\`${(logEntry.message || logEntry.content || '').slice(0, 500)}\`\`\``, inline: false }
     ],
-    footer: { text: 'LogPulse Monitoring System • Enterprise SRE' },
+    footer: { text: 'Hệ thống Giám sát LogPulse • Vận hành SRE' },
     timestamp: new Date().toISOString()
   };
 
@@ -248,8 +258,8 @@ export function renderOperationalEmailShell({
   subtitle = '',
   bodyHtml,
   ctaUrl = process.env.DASHBOARD_URL || 'https://fedatn-xi.vercel.app',
-  ctaLabel = 'Mở Dashboard LogPulse',
-  footerText = 'Thông báo vận hành tự động từ LogPulse SRE Engine.'
+  ctaLabel = 'Mở Bảng Điều Khiển LogPulse',
+  footerText = 'Thông báo vận hành tự động từ Hệ thống LogPulse SRE.'
 }) {
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -268,7 +278,7 @@ export function renderOperationalEmailShell({
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: #6e6e73;">
-                    LogPulse Operations
+                    LogPulse Vận Hành
                   </td>
                   <td align="right">
                     <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: ${badgeColor}; border: 1px solid ${badgeColor}; background-color: #ffffff;">
@@ -311,10 +321,17 @@ export function renderOperationalEmailShell({
  * Tạo HTML cảnh báo sự cố chi tiết
  */
 export function buildAlertEmailHtml(logEntry) {
+  const LEVEL_LABELS_VI = {
+    INFO: 'Thông tin',
+    WARN: 'Chú ý',
+    ERROR: 'Lỗi',
+    FATAL: 'Nghiêm trọng'
+  };
   const level = String(logEntry.level || 'INFO').toUpperCase();
+  const levelVi = LEVEL_LABELS_VI[level] || level;
   const isFatal = level === 'FATAL';
   const score = ((logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0) * 100).toFixed(0);
-  const serviceName = logEntry.service || logEntry.service_name || 'System';
+  const serviceName = logEntry.service || logEntry.service_name || 'Hệ thống';
   const timeStr = new Date(logEntry.timestamp || Date.now()).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
   const levelColor = isFatal ? '#b91c1c' : (level === 'ERROR' ? '#c2410c' : '#b45309');
   const rawMessage = (logEntry.message || logEntry.content || '(Không có nội dung)').slice(0, 1200);
@@ -327,7 +344,7 @@ export function buildAlertEmailHtml(logEntry) {
       </tr>
       <tr>
         <td style="padding: 8px 0; color: #6e6e73; border-bottom: 1px solid #ececee;">Mức độ log</td>
-        <td style="padding: 8px 0; font-weight: 600; color: ${levelColor}; border-bottom: 1px solid #ececee;">${escapeHtml(level)}</td>
+        <td style="padding: 8px 0; font-weight: 600; color: ${levelColor}; border-bottom: 1px solid #ececee;">${escapeHtml(levelVi)}</td>
       </tr>
       <tr>
         <td style="padding: 8px 0; color: #6e6e73; border-bottom: 1px solid #ececee;">Điểm bất thường (Drain)</td>
@@ -345,12 +362,12 @@ export function buildAlertEmailHtml(logEntry) {
   `;
 
   return renderOperationalEmailShell({
-    badgeText: level,
+    badgeText: levelVi,
     badgeColor: levelColor,
     title: `Cảnh báo sự cố tại ${serviceName}`,
     subtitle: `Phát hiện bất thường vượt ngưỡng vận hành (${score}%).`,
     bodyHtml,
-    footerText: 'Cảnh báo tự động từ LogPulse SRE Engine. Vui lòng kiểm tra trên bảng điều khiển để tiếp nhận và phân công xử lý.'
+    footerText: 'Cảnh báo tự động từ Hệ thống LogPulse SRE. Vui lòng kiểm tra trên bảng điều khiển để tiếp nhận và phân công xử lý.'
   });
 }
 
@@ -381,10 +398,14 @@ export async function sendEmailAlert(logEntry) {
       }
     });
 
+    const LEVEL_LABELS_VI = { INFO: 'Thông tin', WARN: 'Chú ý', ERROR: 'Lỗi', FATAL: 'Nghiêm trọng' };
+    const levelKey = String(logEntry.level || 'INFO').toUpperCase();
+    const levelVi = LEVEL_LABELS_VI[levelKey] || levelKey;
+
     await transporter.sendMail({
       from: `"LogPulse Sentinel" <${alertConfig.smtpUser}>`,
       to: alertConfig.receiverEmail,
-      subject: `[LogPulse Alert] ${logEntry.level || 'ANOMALY'} tại ${logEntry.service || 'System'} (${score}%)`,
+      subject: `[Cảnh báo LogPulse] ${levelVi} tại ${logEntry.service || 'Hệ thống'} (${score}%)`,
       html: htmlContent
     });
 
