@@ -8,7 +8,7 @@ import {
   ChevronRight, ChevronDown, Home, TrendingUp, TrendingDown, RefreshCw, Calendar,
   Settings, Download, Send, FileText, Eye, Shield, LogIn, LogOut,
   BellOff, Plus, Trash2, Check, KeyRound, ListFilter,
-  CheckCircle2, XCircle, AlertCircle, RotateCcw, HelpCircle, Play, FileSpreadsheet,
+  CheckCircle2, XCircle, AlertCircle, RotateCcw, HelpCircle, Play, Pause, FileSpreadsheet,
   BarChart3, CalendarClock, Server, MessageSquare, User, Users, UserCheck
 } from 'lucide-react';
 import {
@@ -168,9 +168,17 @@ export default function App() {
   const [searchResults, setSearchResults] = useState(null);
   const [searchLoading, setSearchLoading] = useState(false);
 
-  // ── Anomalies Tab ──
+  // ── Anomalies Tab & Realtime Pause ──
   const [anomalies, setAnomalies] = useState(null);
   const [anomalyLoading, setAnomalyLoading] = useState(false);
+  const [isStreamPaused, setIsStreamPaused] = useState(false);
+  const [pausedLogsCount, setPausedLogsCount] = useState(0);
+  const isStreamPausedRef = useRef(false);
+  const pausedLogsBufferRef = useRef([]);
+  const [isAnomalyStreamPaused, setIsAnomalyStreamPaused] = useState(false);
+  const [pausedAnomaliesCount, setPausedAnomaliesCount] = useState(0);
+  const isAnomalyStreamPausedRef = useRef(false);
+  const pausedAnomaliesBufferRef = useRef([]);
 
   // ── Anomaly Analytics Sub-Tab ──
   const [anomalySubTab, setAnomalySubTab] = useState('list');
@@ -797,22 +805,32 @@ export default function App() {
 
     // Nhận log mới realtime
     socket.on('new_log', (log) => {
-      setRealtimeLogs(prev => [log, ...prev].slice(0, 200));
+      if (isStreamPausedRef.current) {
+        pausedLogsBufferRef.current = [log, ...pausedLogsBufferRef.current].slice(0, 200);
+        setPausedLogsCount(pausedLogsBufferRef.current.length);
+      } else {
+        setRealtimeLogs(prev => [log, ...prev].slice(0, 200));
+      }
 
       const isAnomaly = (log.anomaly_score || 0) >= 0.5 || log.is_anomaly || log.level === 'ERROR' || log.level === 'FATAL';
       const isFatal = log.level === 'FATAL';
 
       // Tự động đẩy anomaly vào bảng Danh Sách Anomaly Events để số liệu khớp hoàn toàn với KPI và Chatbot
       if (isAnomaly) {
-        setAnomalies(prev => {
-          if (!prev) return { total: 1, anomalies: [log] };
-          const exists = prev.anomalies.some(a => (a.id && a.id === log.id) || (a.timestamp === log.timestamp && a.message === log.message));
-          if (exists) return prev;
-          return {
-            total: (prev.total || 0) + 1,
-            anomalies: [log, ...prev.anomalies].slice(0, 100)
-          };
-        });
+        if (isAnomalyStreamPausedRef.current) {
+          pausedAnomaliesBufferRef.current = [log, ...pausedAnomaliesBufferRef.current].slice(0, 100);
+          setPausedAnomaliesCount(pausedAnomaliesBufferRef.current.length);
+        } else {
+          setAnomalies(prev => {
+            if (!prev) return { total: 1, anomalies: [log] };
+            const exists = prev.anomalies.some(a => (a.id && a.id === log.id) || (a.timestamp === log.timestamp && a.message === log.message));
+            if (exists) return prev;
+            return {
+              total: (prev.total || 0) + 1,
+              anomalies: [log, ...prev.anomalies].slice(0, 100)
+            };
+          });
+        }
       }
 
       // Tự động cộng dồn số lượng log trên thẻ KPI Realtime
@@ -1694,7 +1712,7 @@ export default function App() {
                     tabIndex={0}
                   >
                     <div className="kpi-header">
-                      <span>Logs/phút (Realtime)</span>
+                      <span>{isVi ? 'Logs/phút (Realtime)' : 'Logs/min (Realtime)'}</span>
                       <Activity size={18} color="#10b981" />
                     </div>
                     <div className="kpi-value" style={{ color: '#10b981' }}>
@@ -1839,15 +1857,46 @@ export default function App() {
                       </span>
                     )}
                   </span>
-                  <button
-                    className="users-action-pill btn-tone-cyan"
-                    onClick={() => handleRefreshData('stats')}
-                    title={isVi ? 'Làm mới dữ liệu' : 'Refresh data'}
-                    aria-label="Làm mới"
-                  >
-                    <RefreshCw size={14} />
-                    <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
-                  </button>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                      id="btn-pause-realtime"
+                      className={`users-action-pill ${isStreamPaused ? 'btn-tone-success' : 'btn-tone-filter'}`}
+                      onClick={() => {
+                        const nextPaused = !isStreamPausedRef.current;
+                        isStreamPausedRef.current = nextPaused;
+                        setIsStreamPaused(nextPaused);
+                        if (!nextPaused && pausedLogsBufferRef.current.length > 0) {
+                          const buffered = pausedLogsBufferRef.current;
+                          pausedLogsBufferRef.current = [];
+                          setPausedLogsCount(0);
+                          setRealtimeLogs(prev => [...buffered, ...prev].slice(0, 200));
+                        }
+                        addToast(
+                          nextPaused
+                            ? (isVi ? 'Đã tạm dừng cuộn log realtime' : 'Realtime log stream paused')
+                            : (isVi ? 'Đã tiếp tục nhận log realtime' : 'Realtime log stream resumed'),
+                          'info'
+                        );
+                      }}
+                      title={isStreamPaused ? (isVi ? 'Tiếp tục nhận log realtime' : 'Resume live stream') : (isVi ? 'Tạm dừng bảng log để thao tác dễ hơn' : 'Pause stream')}
+                    >
+                      {isStreamPaused ? <Play size={14} /> : <Pause size={14} />}
+                      <span>
+                        {isStreamPaused
+                          ? `${isVi ? 'Tiếp tục' : 'Resume'}${pausedLogsCount > 0 ? ` (+${pausedLogsCount})` : ''}`
+                          : (isVi ? 'Tạm dừng' : 'Pause')}
+                      </span>
+                    </button>
+                    <button
+                      className="users-action-pill btn-tone-cyan"
+                      onClick={() => handleRefreshData('stats')}
+                      title={isVi ? 'Làm mới dữ liệu' : 'Refresh data'}
+                      aria-label="Làm mới"
+                    >
+                      <RefreshCw size={14} />
+                      <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="toolbar">
@@ -1964,7 +2013,9 @@ export default function App() {
                     </table>
                     {visibleRealtimeCount < filteredLogs.length && (
                       <div style={{ textAlign: 'center', padding: '0.6rem', color: 'var(--text-muted)', fontSize: '0.78rem', borderTop: '1px solid var(--border-color-subtle)' }}>
-                        Đang hiển thị {Math.min(visibleRealtimeCount, filteredLogs.length)} / {filteredLogs.length} log (Cuộn xuống để tải thêm)
+                        {isVi
+                          ? `Đang hiển thị ${Math.min(visibleRealtimeCount, filteredLogs.length)} / ${filteredLogs.length} log (Cuộn xuống để tải thêm)`
+                          : `Showing ${Math.min(visibleRealtimeCount, filteredLogs.length)} / ${filteredLogs.length} logs (Scroll down to load more)`}
                       </div>
                     )}
                   </>
@@ -2011,7 +2062,47 @@ export default function App() {
                       <span className="badge badge-error" style={{ fontSize: '0.7rem' }}>{anomalies.total}</span>
                     )}
                   </span>
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      id="btn-pause-anomalies"
+                      className={`users-action-pill ${isAnomalyStreamPaused ? 'btn-tone-success' : 'btn-tone-filter'}`}
+                      onClick={() => {
+                        const nextPaused = !isAnomalyStreamPausedRef.current;
+                        isAnomalyStreamPausedRef.current = nextPaused;
+                        setIsAnomalyStreamPaused(nextPaused);
+                        if (!nextPaused && pausedAnomaliesBufferRef.current.length > 0) {
+                          const buffered = pausedAnomaliesBufferRef.current;
+                          pausedAnomaliesBufferRef.current = [];
+                          setPausedAnomaliesCount(0);
+                          setAnomalies(prev => {
+                            if (!prev) return { total: buffered.length, anomalies: buffered };
+                            const merged = [...buffered];
+                            for (const item of prev.anomalies) {
+                              const dup = merged.some(m => (m.id && m.id === item.id) || (m.timestamp === item.timestamp && m.message === item.message));
+                              if (!dup) merged.push(item);
+                            }
+                            return {
+                              total: (prev.total || 0) + buffered.length,
+                              anomalies: merged.slice(0, 100)
+                            };
+                          });
+                        }
+                        addToast(
+                          nextPaused
+                            ? (isVi ? 'Đã tạm dừng danh sách sự cố realtime' : 'Incident stream paused')
+                            : (isVi ? 'Đã tiếp tục cập nhật sự cố realtime' : 'Incident stream resumed'),
+                          'info'
+                        );
+                      }}
+                      title={isAnomalyStreamPaused ? (isVi ? 'Tiếp tục cập nhật danh sách sự cố' : 'Resume incident stream') : (isVi ? 'Tạm dừng bảng sự cố để thao tác tiếp nhận/ghi chú' : 'Pause incident stream')}
+                    >
+                      {isAnomalyStreamPaused ? <Play size={14} /> : <Pause size={14} />}
+                      <span>
+                        {isAnomalyStreamPaused
+                          ? `${isVi ? 'Tiếp tục' : 'Resume'}${pausedAnomaliesCount > 0 ? ` (+${pausedAnomaliesCount})` : ''}`
+                          : (isVi ? 'Tạm dừng' : 'Pause')}
+                      </span>
+                    </button>
                     <button className="users-action-pill btn-tone-teal" onClick={() => handleExportExcel('anomalies')}>
                       <FileSpreadsheet size={14} /> {isVi ? 'Xuất Excel (.xlsx)' : 'Export Excel'}
                     </button>
@@ -2222,7 +2313,9 @@ export default function App() {
                         </table>
                         {filteredAnomalies.length > 10 && (
                           <div style={{ textAlign: 'center', padding: '0.65rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            Đang hiển thị {Math.min(visibleAnomalyCount, filteredAnomalies.length)} / {filteredAnomalies.length} sự cố (Cuộn xuống để xem thêm)
+                            {isVi
+                              ? `Đang hiển thị ${Math.min(visibleAnomalyCount, filteredAnomalies.length)} / ${filteredAnomalies.length} sự cố (Cuộn xuống để xem thêm)`
+                              : `Showing ${Math.min(visibleAnomalyCount, filteredAnomalies.length)} / ${filteredAnomalies.length} incidents (Scroll down to load more)`}
                           </div>
                         )}
                       </div>
@@ -3585,6 +3678,7 @@ export default function App() {
         theme={theme}
         currentUser={currentUser}
         kpiStats={kpiStats}
+        activeTab={activeTab}
       />
 
       {/* ── AUTH & LOGIN MODAL ──────────────────────────────────────────────── */}

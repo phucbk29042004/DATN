@@ -25,7 +25,7 @@
   "23": "statistical/detector.js",
   "24": "vercel.json",
   "25": "stream_real_hdfs.js",
-  "26": "log_generator.js",
+  "26": "incidentService.js",
   "27": "ref_path",
   "28": "parseLog",
   "29": "export_real_dataset.js"

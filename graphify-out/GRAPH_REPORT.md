@@ -1,17 +1,17 @@
-# Graph Report - DATN  (2026-11-30)
+# Graph Report - DATN  (2026-12-01)
 
 ## Corpus Check
-- 100 files · ~109,478 words
+- 100 files · ~110,081 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 17 file(s) not represented in the graph (top: .pkl 4, (none) 3, .example 2)
 
 ## Summary
-- 689 nodes · 1573 edges · 30 communities (28 shown, 2 thin omitted)
+- 689 nodes · 1578 edges · 30 communities (28 shown, 2 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 17 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b3504f78`
+- Built from commit: `4ce89bc4`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -41,7 +41,7 @@
 - statistical/detector.js
 - vercel.json
 - stream_real_hdfs.js
-- log_generator.js
+- incidentService.js
 - ref_path
 - parseLog
 - export_real_dataset.js
@@ -51,7 +51,7 @@
 2. `useTheme()` - 39 edges
 3. `apiClient()` - 28 edges
 4. `react-native` - 23 edges
-5. `App()` - 21 edges
+5. `App()` - 22 edges
 6. `useAuth()` - 21 edges
 7. `lucide-react-native` - 18 edges
 8. `useToast()` - 17 edges
@@ -59,16 +59,16 @@
 10. `scripts` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `App()` --calls--> `PasswordChangeModal()`  [EXTRACTED]
-  FE/src/App.jsx → FE/src/components/PasswordChangeModal.jsx
-- `App()` --calls--> `PipelineHealthWidget()`  [EXTRACTED]
-  FE/src/App.jsx → FE/src/components/PipelineHealthWidget.jsx
-- `App()` --calls--> `TabHelpModal()`  [EXTRACTED]
-  FE/src/App.jsx → FE/src/components/TabHelpModal.jsx
 - `runFullEvaluation()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/full_evaluation.js → BE/anomaly-engine/template-mining/drain.js
 - `runBenchmark()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/pipeline_benchmark.js → BE/anomaly-engine/template-mining/drain.js
+- `RootNavigator()` --calls--> `AuthStackNavigator()`  [EXTRACTED]
+  Mobile/src/navigation/RootNavigator.js → Mobile/src/navigation/AuthStackNavigator.js
+- `setMaintenanceMode()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
+  BE/search-api/alertService.js → BE/database/sqlite.js
+- `addIncidentNote()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
+  BE/search-api/incidentService.js → BE/database/sqlite.js
 
 ## Import Cycles
 - None detected.
@@ -116,8 +116,8 @@ Cohesion: 0.27
 Nodes (10): callAI(), callGemini(), callGroq(), chatWithAI(), cleanOutput(), DEPRECATED_GEMINI_MODELS, __dirname, explainLog() (+2 more)
 
 ### Community 10 - "authService.js"
-Cohesion: 0.14
-Nodes (23): db, ghiNhatKyHeThong(), authenticateToken(), changePassword(), createUser(), deleteUser(), getUserProfileById(), JWT_SECRET (+15 more)
+Cohesion: 0.22
+Nodes (15): ghiNhatKyHeThong(), authenticateToken(), changePassword(), createUser(), deleteUser(), getUserProfileById(), JWT_SECRET, listChatDirectory() (+7 more)
 
 ### Community 11 - "expo"
 Cohesion: 0.11
@@ -136,16 +136,16 @@ Cohesion: 0.17
 Nodes (13): callMlPredict(), __dirname, DRAIN_WORKER_PATH, exportVectorsForML(), __filename, FROZEN_VOCAB_PATH, loadFrozenVocab(), ML_API_TIMEOUT_MS (+5 more)
 
 ### Community 15 - "opensearchQueries.js"
-Cohesion: 0.20
+Cohesion: 0.21
 Nodes (21): buildTemplatesFromLogs(), __dirname, extractDrainTemplate(), fallbackAnomalyAnalytics(), fallbackDrainTemplates(), fallbackKpiStats(), fallbackLogStats(), fallbackRecentAnomalies() (+13 more)
 
 ### Community 17 - "cronService.js"
-Cohesion: 0.35
-Nodes (10): ghiLichSuCron(), cronConfig, generate24hDigestData(), initCronJobs(), reloadCronJobs(), runLogRetentionCleanup(), sendDailyDigestReport(), sendDiscordDigest() (+2 more)
+Cohesion: 0.29
+Nodes (13): ghiLichSuCron(), escapeHtml(), renderOperationalEmailShell(), buildDailyDigestEmailHtml(), cronConfig, generate24hDigestData(), initCronJobs(), reloadCronJobs() (+5 more)
 
 ### Community 18 - "alertService.js"
-Cohesion: 0.24
-Nodes (14): alertConfig, alertDeduplicationMap, buildAlertEmailHtml(), checkDeduplication(), dispatchAlerts(), escapeHtml(), getMaintenanceMode(), loadConfigFromSqlite() (+6 more)
+Cohesion: 0.27
+Nodes (11): alertConfig, alertDeduplicationMap, buildAlertEmailHtml(), checkDeduplication(), dispatchAlerts(), getMaintenanceMode(), loadConfigFromSqlite(), saveConfigToSqlite() (+3 more)
 
 ### Community 19 - "DrainParser"
 Cohesion: 0.23
@@ -171,9 +171,9 @@ Nodes (6): buildTimeSeries(), detectMovingAverage(), detectStatistical(), detect
 Cohesion: 0.48
 Nodes (6): __dirname, main(), parseBglLine(), parseHdfsLine(), readLogFile(), sendBatch()
 
-### Community 26 - "log_generator.js"
-Cohesion: 0.33
-Nodes (5): generateRandomBatch(), LEVELS, MESSAGES, sendLogsToCollector(), SERVICES
+### Community 26 - "incidentService.js"
+Cohesion: 0.31
+Nodes (8): db, addIncidentNote(), assignIncident(), enrichAnomaliesWithIncidentState(), getIncidentState(), getIncidentStmt, getNotesStmt, updateIncidentStatus()
 
 ### Community 27 - "ref_path"
 Cohesion: 0.15
@@ -184,8 +184,8 @@ Cohesion: 0.62
 Nodes (6): generateLogHashId(), parseJsonLog(), parseLog(), parseNginxLog(), parseSyslog(), RFC-3164
 
 ### Community 29 - "export_real_dataset.js"
-Cohesion: 0.32
-Nodes (7): bglPath, __dirname, hdfsPath, outputPath, parseBglLine(), parseHdfsLine(), run()
+Cohesion: 0.15
+Nodes (12): bglPath, __dirname, hdfsPath, outputPath, parseBglLine(), parseHdfsLine(), run(), generateRandomBatch() (+4 more)
 
 ## Knowledge Gaps
 - **1 isolated node(s):** `RFC-3164`
@@ -208,4 +208,4 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `ml_api.py` be split into smaller, more focused modules?**
   _Cohesion score 0.07419712070874862 - nodes in this community are weakly interconnected._
 - **Should `App.jsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.05612694681163679 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05700852189244784 - nodes in this community are weakly interconnected._

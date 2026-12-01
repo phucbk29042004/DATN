@@ -326,8 +326,8 @@ export default function SreMessengerModal({
       style={isTabMode ? {
         position: 'relative',
         width: '100%',
-        height: 'calc(100vh - 102px)',
-        minHeight: '500px',
+        height: 'calc(100vh - 165px)',
+        minHeight: '460px',
         display: 'flex',
         flexDirection: 'row',
         borderRadius: '14px',
@@ -706,7 +706,7 @@ export default function SreMessengerModal({
                             </span>
                           </div>
                           <div className="sre-tagged-log-msg">
-                            [{msg.dinh_kem_log.service || 'unknown'}] {msg.dinh_kem_log.message}
+                            [{msg.dinh_kem_log.service || msg.dinh_kem_log.service_name || 'unknown'}] {msg.dinh_kem_log.message}
                           </div>
                         </div>
                       )}
@@ -742,7 +742,7 @@ export default function SreMessengerModal({
                 <Paperclip size={13} />
                 <span style={{ fontWeight: 600 }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px', color: 'var(--text-primary)' }}>
-                  [{taggedLog.service}] {taggedLog.message}
+                  [{taggedLog.service || taggedLog.service_name || 'unknown'}] {taggedLog.message}
                 </span>
               </div>
               <button

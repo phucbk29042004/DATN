@@ -22,7 +22,7 @@ function cleanAsterisks(text) {
     .replace(/\*/g, '');
 }
 
-export default function AiAssistant({ lang, t, theme, currentUser, kpiStats }) {
+export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, activeTab }) {
   const storageKey = `logpulse_ai_chat_${currentUser?.username || 'guest'}`;
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState(() => {
@@ -407,7 +407,8 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats }) {
           } : {
             cursor: 'grab',
             userSelect: 'none',
-            touchAction: 'none'
+            touchAction: 'none',
+            ...(activeTab === 'sre-chat' ? { bottom: '1rem', right: '1.25rem' } : {})
           }}
           onMouseDown={handleMouseDown}
           onTouchStart={handleTouchStart}

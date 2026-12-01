@@ -528,6 +528,8 @@ test('OpenSearch track_total_hits, resolveExactTotal & Dynamic Timeline Interval
   assert.ok(trackMatches.length >= 6, `Kỳ vọng ít nhất 6 truy vấn OpenSearch bật track_total_hits: true, nhận được ${trackMatches.length}`);
   assert.ok(osSource.includes('resolveExactTotal'), 'Phải có helper resolveExactTotal để xử lý khi hits.total.relation === gte (10,000)');
   assert.ok(osSource.includes('opensearchClient.count'), 'Phải có fallback opensearchClient.count khi vượt ngưỡng 10,000');
+  const analyticsSlice = osSource.slice(osSource.indexOf('export async function getAnomalyAnalytics'));
+  assert.ok(analyticsSlice.includes('buildTemplatesFromLogs(rawHits, 8)'), 'getAnomalyAnalytics phải fallback trích xuất mẫu Drain khi thiếu field drain_template.keyword');
 
   const now = Date.now();
   const cfg1h = getTimelineConfig(new Date(now - 3600 * 1000).toISOString(), new Date(now).toISOString());

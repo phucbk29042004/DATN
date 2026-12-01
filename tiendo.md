@@ -2,6 +2,23 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [01/12/2026 10:23] — Bổ Sung Fallback Trích Xuất `Top Mẫu Log (Drain Mining)` Trong `Biểu Đồ Phân Tích`
+- **Loại**: Khắc phục dữ liệu trống card `Top Mẫu Log` khi thiếu field `.keyword` (`getAnomalyAnalytics`)
+- **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `browser_test_issues.md`, `tiendo.md`
+- **Mô tả**:
+  1. Trong `getAnomalyAnalytics` (`opensearchQueries.js`): Khi `aggs.top_templates.templates.buckets` rỗng nhưng `totalLogs > 0`, tự động truy vấn tối đa 250 log thô khớp bộ lọc (`from/to/service/level`) để trích xuất 8 mẫu nổi bật qua `buildTemplatesFromLogs(rawHits, 8)` (và fallback `getDrainTemplates({ size: 8 })`), đồng bộ dữ liệu cho cả Web và Mobile.
+  2. Bổ sung assertion kiểm tra luồng fallback này trong `BE/tests/api_security.test.js`.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**; đã khởi động Redis/OpenSearch/BE/FE (`browser` subagent chưa gắn được vào Chrome do tắt `remote-debugging`).
+
+### [30/11/2026 23:24] — Hoàn Thiện Nút `Pause/Resume`, Chống Đè Nút Gửi SRE Chat, Sửa i18n `EN` & Xác Minh E2E Toàn Hệ Thống
+- **Loại**: Khắc phục lỗi chức năng E2E & Kiểm thử hồi quy trình duyệt (`functional_e2e_fixes_plan.md`)
+- **File**: `FE/src/App.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/AiAssistant.jsx`, `browser_test_issues.md`, `tiendo.md`
+- **Mô tả**:
+  1. `Pause / Resume` (`App.jsx`): Thêm `#btn-pause-realtime` và `#btn-pause-anomalies` kèm bộ đệm `+N mới` giúp đóng băng bảng log/sự cố khi đang mở chi tiết, thêm ghi chú hoặc phân công xử lý.
+  2. SRE Chat & AI Bubble (`SreMessengerModal.jsx`, `AiAssistant.jsx`): Điều chỉnh chiều cao tab chat `calc(100vh - 165px)` tránh `.ai-fab` đè nút `Send`; sửa hiển thị thẻ log đính kèm `[service || service_name || 'unknown']` hết `[]` rỗng và hoàn thiện các chuỗi `EN` còn sót trên tab `Tổng quan` / `Sự cố`.
+  3. Restart Backend `:5000` & Kiểm thử E2E (`browser` subagent): Xác minh `19,087+` log thực trên `Tổng quan`, `6h` (`19,680`), `24h` (`19,715`), `7d` (`38,418`), `Tìm Kiếm Log` (`19,865`), `12 TEMPLATES`, nhãn trục X `DD-MM HH:mm` rõ nét, cùng thao tác Ghi chú / Assignee thành công cho cả `admin` và `viewer`.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.65s`), E2E trình duyệt `175` requests `0` lỗi HTTP `4xx/5xx`, `0` JS Console errors.
+
 ### [30/11/2026 21:03] — Khắc Phục Đếm 10,000 Log OpenSearch & Chống Bó Cục Biểu Đồ 24h / 7d (Web + Mobile)
 - **Loại**: Sửa lỗi OpenSearch (`_count` / `aggs.total_logs`) & Tối ưu biểu đồ đa khung giờ (`opensearch_exact_count_and_24h_7d_charts_plan.md`)
 - **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `Mobile/src/components/SvgLineChart.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `tiendo.md`

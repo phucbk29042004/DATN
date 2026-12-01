@@ -1,27 +1,27 @@
 {
   "title": "BÁO CÁO ĐÁNH GIÁ ĐỊNH LƯỢNG VÀ HIỆU NĂNG HỆ THỐNG LOGPULSE",
-  "generated_at": "2026-11-26T07:44:34.064Z",
+  "generated_at": "2026-12-01T03:33:50.199Z",
   "benchmark_throughput": {
     "parser": {
-      "throughput": 121101,
-      "avg": "0.008",
-      "p50": "0.005",
+      "throughput": 144165,
+      "avg": "0.007",
+      "p50": "0.004",
       "p90": "0.008",
-      "p99": "0.029"
-    },
-    "drain": {
-      "throughput": 205636,
-      "avg": "0.005",
-      "p50": "0.003",
-      "p90": "0.005",
       "p99": "0.020"
     },
+    "drain": {
+      "throughput": 262166,
+      "avg": "0.004",
+      "p50": "0.002",
+      "p90": "0.004",
+      "p99": "0.009"
+    },
     "rule_engine": {
-      "throughput": 712175,
+      "throughput": 701341,
       "avg": "0.001",
       "p50": "0.001",
       "p90": "0.002",
-      "p99": "0.004"
+      "p99": "0.003"
     }
   },
   "datasets_evaluation": {

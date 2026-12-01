@@ -875,7 +875,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
       };
     });
 
-    const topTemplates = (aggs.top_templates?.templates?.buckets || []).map((b, idx) => ({
+    let topTemplates = (aggs.top_templates?.templates?.buckets || []).map((b, idx) => ({
       id: idx + 1,
       template: b.key,
       count: b.doc_count,
@@ -883,6 +883,32 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
       level: b.sample?.hits?.hits?.[0]?._source?.level || 'INFO',
       service: b.sample?.hits?.hits?.[0]?._source?.service_name || 'unknown'
     }));
+
+    // Nếu OpenSearch chưa lập trường drain_template.keyword -> tự bóc tách mẫu Drain từ log thô khớp bộ lọc
+    if (topTemplates.length === 0 && totalLogs > 0) {
+      try {
+        const rawTplResp = await opensearchClient.search({
+          index: INDEX_PATTERN,
+          track_total_hits: true,
+          body: {
+            query: mainBody.query,
+            sort: [{ timestamp: { order: 'desc', unmapped_type: 'date' } }],
+            size: 250,
+            _source: ['message', 'drain_template', 'drain_template_id', 'level', 'service_name', 'service']
+          }
+        });
+        const rawHits = (rawTplResp?.body?.hits?.hits || []).map(h => h._source).filter(Boolean);
+        if (rawHits.length > 0) {
+          topTemplates = buildTemplatesFromLogs(rawHits, 8).templates;
+        }
+      } catch {
+        // Bỏ qua nếu truy vấn raw hits gặp lỗi tạm thời
+      }
+      if (topTemplates.length === 0) {
+        const derived = await getDrainTemplates({ size: 8 });
+        topTemplates = derived.templates || [];
+      }
+    }
 
     return {
       kpi,
