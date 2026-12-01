@@ -112,13 +112,15 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, lang }) {
                 <span>LOGPULSE</span>
                 <span style={{ fontSize: '0.62rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(6, 182, 212, 0.25)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.4)', fontWeight: 700 }}>SRE</span>
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#94a3b8', letterSpacing: '0.5px', textTransform: 'uppercase' }}>OBSERVABILITY SENTINEL</div>
+              <div style={{ fontSize: '0.65rem', color: '#94a3b8', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+                {isVi ? 'GIÁM SÁT HỆ THỐNG' : 'OBSERVABILITY SENTINEL'}
+              </div>
             </div>
           </div>
 
           <div>
             <div style={{ display: 'inline-block', background: 'rgba(59, 130, 246, 0.3)', border: '1px solid rgba(96, 165, 250, 0.4)', borderRadius: '20px', padding: '2px 10px', fontSize: '0.72rem', fontWeight: 600, color: '#93c5fd', marginBottom: '8px' }}>
-              Enterprise Edition
+              {isVi ? 'Phiên bản Doanh nghiệp' : 'Enterprise Edition'}
             </div>
             <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: '0 0 6px 0', lineHeight: 1.3 }}>
               {isVi ? 'Hạ Tầng Giám Sát Phân Tán' : 'Distributed Monitoring Platform'}

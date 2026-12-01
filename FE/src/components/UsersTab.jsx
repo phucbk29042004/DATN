@@ -18,6 +18,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { API_BASE, safeParseJson } from '../config.js';
+import { mapRoleLabel } from '../i18n.js';
 import CustomSelect from './CustomSelect.jsx';
 import CustomDateTimePicker from './CustomDateTimePicker.jsx';
 
@@ -75,7 +76,7 @@ function formatDateTime(ts, isVi = true) {
 function compressImageToDataUrl(file, maxSize = 512, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Không thể đọc tệp hình ảnh'));
+    reader.onerror = () => reject(new Error('IMAGE_READ_ERROR'));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => resolve(reader.result);
@@ -342,7 +343,10 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
       setFormAvatarUrl(data.avatarUrl);
       addToast(isVi ? 'Đã tải ảnh đại diện thành công' : 'Avatar uploaded successfully', 'success');
     } catch (err) {
-      addToast(err.message, 'error');
+      const msg = err.message === 'IMAGE_READ_ERROR'
+        ? (isVi ? 'Không thể đọc tệp hình ảnh' : 'Unable to read image file')
+        : err.message;
+      addToast(msg, 'error');
     } finally {
       setUploadingAvatar(false);
     }
@@ -419,7 +423,10 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
       await fetchUsers(false);
       onUsersChanged?.();
     } catch (err) {
-      addToast(err.message, 'error');
+      const msg = err.message === 'IMAGE_READ_ERROR'
+        ? (isVi ? 'Không thể đọc tệp hình ảnh' : 'Unable to read image file')
+        : err.message;
+      addToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -443,7 +450,10 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
       await fetchUsers(false);
       onUsersChanged?.();
     } catch (err) {
-      addToast(err.message, 'error');
+      const msg = err.message === 'IMAGE_READ_ERROR'
+        ? (isVi ? 'Không thể đọc tệp hình ảnh' : 'Unable to read image file')
+        : err.message;
+      addToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -771,7 +781,7 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
                           color: isAdmin ? '#ef4444' : '#0284c7'
                         }}
                       >
-                        {u.role.toUpperCase()}
+                        {mapRoleLabel(u.role, lang)}
                       </span>
                     </td>
                     <td>
@@ -907,7 +917,7 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
                   <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{isVi ? 'Vai trò' : 'Role'}</div>
                   <div style={{ fontWeight: 700, color: detailUser.role === 'admin' ? '#ef4444' : '#0284c7', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     {detailUser.role === 'admin' ? <Shield size={13} /> : <User size={13} />}
-                    {detailUser.role.toUpperCase()}
+                    {mapRoleLabel(detailUser.role, lang)}
                   </div>
                 </div>
                 <div>
@@ -1053,12 +1063,13 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
                   {isVi ? 'Vai trò' : 'Role'}
                 </label>
                 <CustomSelect
+                  lang={lang}
                   style={{ width: '100%' }}
                   value={formRole}
                   onChange={e => setFormRole(e.target.value)}
                   options={[
-                    { value: 'viewer', label: isVi ? 'Giám sát viên · Viewer' : 'Viewer' },
-                    { value: 'admin', label: isVi ? 'Quản trị viên · Admin' : 'Admin' }
+                    { value: 'viewer', label: mapRoleLabel('viewer', lang) },
+                    { value: 'admin', label: mapRoleLabel('admin', lang) }
                   ]}
                 />
               </div>

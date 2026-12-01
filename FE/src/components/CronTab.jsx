@@ -19,6 +19,7 @@ import {
   Check
 } from 'lucide-react';
 import { API_BASE, safeParseJson } from '../config.js';
+import { getLocaleCode, formatNumberByLang, mapCronStatus, mapAuditAction } from '../i18n.js';
 import CustomSelect from './CustomSelect.jsx';
 import CustomDateTimePicker from './CustomDateTimePicker.jsx';
 
@@ -43,7 +44,7 @@ function getToken() {
   return sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
 }
 
-function formatDateTimeParts(ts) {
+function formatDateTimeParts(ts, lang = 'vi') {
   if (!ts) return { date: '—', time: '—', full: '—' };
   const raw = String(ts).trim();
   const normalized =
@@ -54,24 +55,24 @@ function formatDateTimeParts(ts) {
   if (isNaN(d.getTime())) return { date: raw, time: '', full: raw };
 
   const pad = (n) => String(n).padStart(2, '0');
-  const date = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  const date = d.toLocaleDateString(getLocaleCode(lang), { day: '2-digit', month: '2-digit', year: 'numeric' });
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   return { date, time, full: `${date} ${time}` };
 }
 
-function formatPlainValue(val) {
+function formatPlainValue(val, isVi = true) {
   if (val === null || val === undefined) return '—';
-  if (typeof val === 'boolean') return val ? 'Có / Bật' : 'Không / Tắt';
-  if (Array.isArray(val)) return val.map(item => formatPlainValue(item)).join(', ') || '—';
+  if (typeof val === 'boolean') return val ? (isVi ? 'Có / Bật' : 'Yes / Enabled') : (isVi ? 'Không / Tắt' : 'No / Disabled');
+  if (Array.isArray(val)) return val.map(item => formatPlainValue(item, isVi)).join(', ') || '—';
   if (typeof val === 'object') {
     return Object.entries(val)
-      .map(([k, v]) => `${k}: ${formatPlainValue(v)}`)
+      .map(([k, v]) => `${k}: ${formatPlainValue(v, isVi)}`)
       .join(' · ');
   }
   return String(val);
 }
 
-function formatAuditDetails(raw) {
+function formatAuditDetails(raw, isVi = true) {
   if (!raw) return '—';
   if (typeof raw === 'object') {
     try {
@@ -397,8 +398,8 @@ export default function CronTab({
                 </h3>
                 <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                   {isVi
-                    ? 'Tự động thống kê log bất thường 24h qua và gửi email báo cáo vào 08:00 mỗi ngày.'
-                    : 'Automatically summarizes 24h anomaly events and emails a digest every day at 08:00.'}
+                    ? 'Tự động thống kê sự kiện bất thường 24h qua và gửi email báo cáo tổng hợp hằng ngày vào 08:00 mỗi ngày.'
+                    : 'Automatically summarizes 24h anomaly events and emails a daily digest every day at 08:00.'}
                 </p>
               </div>
             </div>
@@ -590,7 +591,7 @@ export default function CronTab({
                 </tr>
               ) : (
                 visibleCronRows.map((item) => {
-                  const dt = formatDateTimeParts(item.thoi_gian_chay);
+                  const dt = formatDateTimeParts(item.thoi_gian_chay, lang);
                   const isOk = item.trang_thai === 'SUCCESS' || item.trang_thai === 'COMPLETED';
                   return (
                     <tr
@@ -621,11 +622,11 @@ export default function CronTab({
                           }}
                         >
                           {isOk ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
-                          {item.trang_thai}
+                          {mapCronStatus(item.trang_thai, lang)}
                         </span>
                       </td>
                       <td style={{ whiteSpace: 'nowrap', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-                        {item.thoi_luong_ms != null ? `${item.thoi_luong_ms} ms` : '—'}
+                        {item.thoi_luong_ms != null ? `${formatNumberByLang(item.thoi_luong_ms, lang)} ms` : '—'}
                       </td>
                       <td style={{ maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
                         {item.ket_qua || '—'}
@@ -745,12 +746,13 @@ export default function CronTab({
                   {isVi ? 'Hành động' : 'Action'}
                 </label>
                 <CustomSelect
+                  lang={lang}
                   style={{ width: '100%' }}
                   value={filterAction}
                   onChange={e => setFilterAction(e.target.value)}
                   options={distinctActions.map(act => ({
                     value: act,
-                    label: act === 'ALL' ? (isVi ? 'Tất cả hành động' : 'All actions') : act
+                    label: act === 'ALL' ? (isVi ? 'Tất cả hành động' : 'All actions') : mapAuditAction(act, lang)
                   }))}
                 />
               </div>
@@ -897,7 +899,7 @@ export default function CronTab({
                 </tr>
               ) : (
                 visibleAuditRows.map((entry) => {
-                  const dt = formatDateTimeParts(entry.thoi_gian);
+                  const dt = formatDateTimeParts(entry.thoi_gian, lang);
                   const badgeStyle = getActionBadgeStyle(entry.hanh_dong);
                   return (
                     <tr
@@ -914,7 +916,7 @@ export default function CronTab({
                         </div>
                       </td>
                       <td style={{ fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                        {entry.ten_nguoi_dung || 'system'}
+                        {entry.ten_nguoi_dung || (isVi ? 'Hệ thống' : 'System')}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <span
@@ -929,14 +931,14 @@ export default function CronTab({
                             border: `1px solid ${badgeStyle.border}`
                           }}
                         >
-                          {entry.hanh_dong}
+                          {mapAuditAction(entry.hanh_dong, lang)}
                         </span>
                       </td>
                       <td style={{ fontWeight: 500, color: 'var(--text-secondary)', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {entry.doi_tuong || '—'}
                       </td>
                       <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
-                        {formatAuditDetails(entry.chi_tiet)}
+                        {formatAuditDetails(entry.chi_tiet, isVi)}
                       </td>
                       <td style={{ whiteSpace: 'nowrap', fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                         {entry.dia_chi_ip || '127.0.0.1'}
@@ -1005,16 +1007,16 @@ export default function CronTab({
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Thời gian thực thi' : 'Executed at'}</div>
-                        <div className="modal-detail-value">{formatDateTimeParts(detailModalData.item.thoi_gian_chay).full}</div>
+                        <div className="modal-detail-value">{formatDateTimeParts(detailModalData.item.thoi_gian_chay, lang).full}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Trạng thái' : 'Status'}</div>
-                        <div className="modal-detail-value" style={{ color: 'var(--accent-primary)' }}>{detailModalData.item.trang_thai}</div>
+                        <div className="modal-detail-value" style={{ color: 'var(--accent-primary)' }}>{mapCronStatus(detailModalData.item.trang_thai, lang)}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Thời lượng xử lý' : 'Duration'}</div>
                         <div className="modal-detail-value" style={{ fontFamily: 'monospace' }}>
-                          {detailModalData.item.thoi_luong_ms != null ? `${detailModalData.item.thoi_luong_ms} ms` : '—'}
+                          {detailModalData.item.thoi_luong_ms != null ? `${formatNumberByLang(detailModalData.item.thoi_luong_ms, lang)} ms` : '—'}
                         </div>
                       </div>
                     </div>
@@ -1043,15 +1045,15 @@ export default function CronTab({
                     <div className="modal-detail-grid">
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Ngày & Giờ thực hiện' : 'Date & Time'}</div>
-                        <div className="modal-detail-value">{formatDateTimeParts(detailModalData.item.thoi_gian).full}</div>
+                        <div className="modal-detail-value">{formatDateTimeParts(detailModalData.item.thoi_gian, lang).full}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Người thực hiện' : 'Performed by'}</div>
-                        <div className="modal-detail-value">{detailModalData.item.ten_nguoi_dung || 'system'}</div>
+                        <div className="modal-detail-value">{detailModalData.item.ten_nguoi_dung || (isVi ? 'Hệ thống' : 'System')}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Hành động' : 'Action'}</div>
-                        <div className="modal-detail-value" style={{ color: 'var(--accent-primary)' }}>{detailModalData.item.hanh_dong}</div>
+                        <div className="modal-detail-value" style={{ color: 'var(--accent-primary)' }}>{mapAuditAction(detailModalData.item.hanh_dong, lang)}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Đối tượng & Địa chỉ IP' : 'Target & IP Address'}</div>

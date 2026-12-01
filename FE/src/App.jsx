@@ -16,7 +16,18 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
   BarChart, Bar, ComposedChart, Line, ReferenceLine
 } from 'recharts';
-import { translations, LEVEL_MAP } from './i18n.js';
+import {
+  translations,
+  LEVEL_MAP,
+  formatDateTimeByLang,
+  formatNumberByLang,
+  mapLevelLabel,
+  mapRoleLabel,
+  mapIncidentStatus,
+  getPriorityTooltip,
+  mapHealthStatus,
+  mapDetectionMethod
+} from './i18n.js';
 import AiAssistant, { AiExplainButton } from './components/AiAssistant.jsx';
 import LoginModal from './components/LoginModal.jsx';
 import AdminSettingsModal from './components/AdminSettingsModal.jsx';
@@ -67,7 +78,7 @@ function toLocalDatetimeInputString(date) {
 
 
 // ── Toast System ──────────────────────────────────────────────────────────────
-function ToastContainer({ toasts, onRemove }) {
+function ToastContainer({ toasts, onRemove, lang = 'vi' }) {
   return (
     <div className="toast-container" aria-live="polite">
       {toasts.map(t => (
@@ -82,7 +93,11 @@ function ToastContainer({ toasts, onRemove }) {
             )}
           </span>
           <span className="toast-message">{t.message}</span>
-          <button className="toast-close" onClick={() => onRemove(t.id)} aria-label="Đóng thông báo">
+          <button
+            className="toast-close"
+            onClick={() => onRemove(t.id)}
+            aria-label={lang === 'vi' ? 'Đóng thông báo' : 'Close notification'}
+          >
             <X size={14} />
           </button>
         </div>
@@ -138,6 +153,8 @@ export default function App() {
       return 'vi';
     }
   });
+  const t = translations[lang];
+  const isVi = lang === 'vi';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isReportMenuOpen, setIsReportMenuOpen] = useState(true);
@@ -248,19 +265,19 @@ export default function App() {
         const json = await res.json();
         setPipelineHealth(json);
         if (showToast) {
-          addToast(lang === 'vi' ? 'Đã cập nhật trạng thái pipeline thành công' : 'Pipeline status refreshed successfully', 'success');
+          addToast(isVi ? 'Đã cập nhật trạng thái pipeline thành công' : 'Pipeline status refreshed successfully', 'success');
         }
       } else {
-        throw new Error('Không thể tải trạng thái pipeline');
+        throw new Error(isVi ? 'Không thể tải trạng thái pipeline' : 'Unable to load pipeline status');
       }
     } catch (err) {
       if (showToast) {
-        addToast(err.message || 'Lỗi khi cập nhật trạng thái pipeline', 'error');
+        addToast(err.message || (isVi ? 'Lỗi khi cập nhật trạng thái pipeline' : 'Failed to refresh pipeline status'), 'error');
       }
     } finally {
       setPipelineHealthLoading(false);
     }
-  }, [addToast, lang]);
+  }, [addToast, isVi]);
 
   // ── Incident Lifecycle & Maintenance State ──
   const [anomalyStatusFilter, setAnomalyStatusFilter] = useState('ALL');
@@ -296,7 +313,7 @@ export default function App() {
 
   const handleToggleMaintenance = async (enabled, minutes = 30) => {
     if (currentUser?.role !== 'admin') {
-      addToast('Chỉ Admin mới có quyền bật/tắt chế độ bảo trì', 'error');
+      addToast(isVi ? 'Chỉ Quản trị viên mới có quyền bật/tắt tạm ngừng cảnh báo' : 'Only Admins can toggle maintenance mode', 'error');
       return;
     }
     const token = getAuthToken();
@@ -307,14 +324,19 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ enabled, minutes, reason: 'Bảo trì hệ thống' })
+        body: JSON.stringify({ enabled, minutes, reason: isVi ? 'Bảo trì hệ thống' : 'System maintenance' })
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể cập nhật tạm ngừng cảnh báo' : 'Failed to update maintenance mode');
       if (res.ok) {
         setMaintenanceState(data.maintenance);
-        addToast(enabled ? `Đã kích hoạt chế độ bảo trì (${minutes} phút)` : 'Đã tắt chế độ bảo trì', 'success');
+        addToast(
+          enabled
+            ? (isVi ? `Đã kích hoạt tạm ngừng cảnh báo (${minutes} phút)` : `Maintenance mode enabled (${minutes} min)`)
+            : (isVi ? 'Đã tắt chế độ tạm ngừng cảnh báo' : 'Maintenance mode disabled'),
+          'success'
+        );
       } else {
-        throw new Error(data.error || 'Lỗi thao tác bảo trì');
+        throw new Error(data.error || (isVi ? 'Lỗi thao tác bảo trì' : 'Maintenance toggle failed'));
       }
     } catch (err) {
       addToast(err.message, 'error');
@@ -338,7 +360,7 @@ export default function App() {
           action_taken: meta.action_taken
         })
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể cập nhật trạng thái sự cố' : 'Failed to update incident status');
       if (res.ok) {
         // Cập nhật state anomalies cục bộ để UI nhảy ngay lập tức
         setAnomalies(prev => {
@@ -374,9 +396,14 @@ export default function App() {
             incident_notes: data.incident?.notes || prev.incident_notes
           }));
         }
-        addToast(newStatus === 'RESOLVED' ? 'Đã nghiệm thu và đóng sự cố' : 'Đã tiếp nhận xử lý sự cố', 'success');
+        addToast(
+          newStatus === 'RESOLVED'
+            ? (isVi ? 'Đã nghiệm thu và đóng sự cố' : 'Incident resolved and closed')
+            : (isVi ? 'Đã tiếp nhận xử lý sự cố' : 'Incident acknowledged'),
+          'success'
+        );
       } else {
-        throw new Error(data.error || 'Không thể cập nhật trạng thái');
+        throw new Error(data.error || (isVi ? 'Không thể cập nhật trạng thái' : 'Failed to update status'));
       }
     } catch (err) {
       addToast(err.message, 'error');
@@ -394,9 +421,9 @@ export default function App() {
         },
         body: JSON.stringify({ assignee })
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể giao xử lý sự cố' : 'Failed to assign incident');
       if (!res.ok) {
-        throw new Error(data.error || 'Không thể giao xử lý sự cố');
+        throw new Error(data.error || (isVi ? 'Không thể giao xử lý sự cố' : 'Failed to assign incident'));
       }
       const nextAssigned = data.incident?.assignedTo || null;
       const nextNotes = data.incident?.notes;
@@ -418,7 +445,12 @@ export default function App() {
           incident_notes: nextNotes || prev.incident_notes
         }));
       }
-      addToast(nextAssigned ? `Đã giao sự cố cho @${nextAssigned}` : 'Đã gỡ phân công sự cố', 'success');
+      addToast(
+        nextAssigned
+          ? (isVi ? `Đã giao sự cố cho @${nextAssigned}` : `Assigned incident to @${nextAssigned}`)
+          : (isVi ? 'Đã gỡ phân công sự cố' : 'Incident unassigned'),
+        'success'
+      );
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -435,7 +467,7 @@ export default function App() {
         },
         body: JSON.stringify({ note: noteText, type: noteType })
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể lưu ghi chú' : 'Failed to save note');
       if (res.ok) {
         setAnomalies(prev => {
           if (!prev) return prev;
@@ -456,9 +488,9 @@ export default function App() {
             incident_notes: [...(prev.incident_notes || []), data.note]
           }));
         }
-        addToast('Đã thêm ghi chú điều tra sự cố', 'success');
+        addToast(isVi ? 'Đã thêm ghi chú điều tra sự cố' : 'Added incident investigation note', 'success');
       } else {
-        throw new Error(data.error || 'Không thể lưu ghi chú');
+        throw new Error(data.error || (isVi ? 'Không thể lưu ghi chú' : 'Failed to save note'));
       }
     } catch (err) {
       addToast(err.message, 'error');
@@ -475,7 +507,7 @@ export default function App() {
     setIsReportMenuOpen(true);
     setUnreadSreCount(0);
     setIsAdminDropdownOpen(false);
-    addToast('Đã đăng xuất tài khoản', 'info');
+    addToast(isVi ? 'Đã đăng xuất tài khoản' : 'Signed out successfully', 'info');
   };
 
   // ── System Configuration State (Multi-Channel Alerts, Digest & Retention) ──
@@ -507,11 +539,11 @@ export default function App() {
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         }
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể gửi báo cáo tổng hợp hằng ngày' : 'Failed to trigger Daily Digest');
       if (res.ok) {
-        addToast(data.message || 'Đã gửi báo cáo Daily Digest 24h thành công!', 'success');
+        addToast(data.message || (isVi ? 'Đã gửi báo cáo tổng hợp hằng ngày thành công!' : 'Daily Digest report sent successfully!'), 'success');
       } else {
-        throw new Error(data.error || 'Lỗi gửi báo cáo');
+        throw new Error(data.error || (isVi ? 'Lỗi gửi báo cáo' : 'Failed to send report'));
       }
     } catch (err) {
       addToast(err.message, 'error');
@@ -522,11 +554,14 @@ export default function App() {
 
   const handleRunRetentionCleanup = async () => {
     if (currentUser?.role !== 'admin') {
-      addToast('Chỉ Admin mới có quyền dọn dẹp log lưu trữ', 'error');
+      addToast(isVi ? 'Chỉ Quản trị viên mới có quyền dọn dẹp log lưu trữ' : 'Only Admins can run retention cleanup', 'error');
       return;
     }
     const days = configState.retentionDays || 30;
-    if (!window.confirm(`Bạn có chắc chắn muốn dọn dẹp tất cả các log cũ hơn ${days} ngày trên OpenSearch không?`)) {
+    const confirmMsg = isVi
+      ? `Bạn có chắc chắn muốn dọn dẹp tất cả log cũ hơn ${days} ngày trên OpenSearch không?`
+      : `Are you sure you want to delete all logs older than ${days} days from OpenSearch?`;
+    if (!window.confirm(confirmMsg)) {
       return;
     }
 
@@ -541,11 +576,16 @@ export default function App() {
         },
         body: JSON.stringify({ days })
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể dọn dẹp log lưu trữ' : 'Failed to run retention cleanup');
       if (res.ok) {
-        addToast(`Dọn dẹp thành công! Đã xóa ${data.deletedCount} log cũ hơn ${days} ngày.`, 'success');
+        addToast(
+          isVi
+            ? `Dọn dẹp thành công! Đã xóa ${formatNumberByLang(data.deletedCount, lang)} log cũ hơn ${days} ngày.`
+            : `Cleanup completed! Deleted ${formatNumberByLang(data.deletedCount, lang)} logs older than ${days} days.`,
+          'success'
+        );
       } else {
-        throw new Error(data.error || 'Lỗi khi dọn dẹp log');
+        throw new Error(data.error || (isVi ? 'Lỗi khi dọn dẹp log' : 'Retention cleanup failed'));
       }
     } catch (err) {
       addToast(err.message, 'error');
@@ -564,17 +604,17 @@ export default function App() {
         }
       });
       if (res.ok) {
-        const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+        const data = await safeParseJson(res, isVi ? 'Không thể tải cấu hình hệ thống' : 'Failed to fetch configuration');
         setConfigState(data);
       }
     } catch {
       // Backend offline
     }
-  }, []);
+  }, [isVi]);
 
   const saveConfig = async (overrideConfig = null) => {
     if (currentUser?.role === 'viewer') {
-      addToast(t.viewerNotice || 'Tài khoản Viewer chỉ có quyền xem, không thể lưu cấu hình.', 'error');
+      addToast(t.viewerNotice, 'error');
       return;
     }
     const payload =
@@ -595,13 +635,13 @@ export default function App() {
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        addToast('Lưu cấu hình hệ thống thành công!', 'success');
+        addToast(isVi ? 'Lưu cấu hình hệ thống thành công!' : 'Configuration saved successfully!', 'success');
       } else {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Lỗi server khi lưu cấu hình');
+        throw new Error(data.error || (isVi ? 'Lỗi máy chủ khi lưu cấu hình' : 'Server error while saving configuration'));
       }
     } catch (err) {
-      addToast(err.message || 'Không thể lưu cấu hình — Server không phản hồi', 'error');
+      addToast(err.message || (isVi ? 'Không thể lưu cấu hình — Máy chủ không phản hồi' : 'Unable to save configuration — Server unreachable'), 'error');
     }
   };
 
@@ -616,18 +656,18 @@ export default function App() {
           : realtimeLogs;
 
         if (!logsToExport || logsToExport.length === 0) {
-          addToast(lang === 'vi' ? 'Không có dữ liệu log để xuất Excel' : 'No logs to export to Excel', 'warn');
+          addToast(isVi ? 'Không có dữ liệu log để xuất Excel' : 'No logs to export to Excel', 'warn');
           return;
         }
 
         data = logsToExport.map(l => ({
-          'Thời Gian': formatVnDateTime(l.timestamp),
-          'Dịch Vụ': l.service_name || l.service || '—',
-          'Mức Độ': l.level || 'INFO',
-          'Nội Dung Log': l.message || '',
-          'Điểm Bất Thường': l.anomaly_score ? `${(l.anomaly_score * 100).toFixed(0)}%` : '0%'
+          [t.colTime]: formatDateTimeByLang(l.timestamp, lang),
+          [t.colService]: l.service_name || l.service || '—',
+          [t.colLevel]: mapLevelLabel(l.level || 'INFO', lang),
+          [t.colMessage]: l.message || '',
+          [t.colScore]: l.anomaly_score ? `${(l.anomaly_score * 100).toFixed(0)}%` : '0%'
         }));
-        fileName = `Bao_Cao_Logs_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        fileName = `${isVi ? 'Bao_Cao_Logs' : 'LogPulse_Logs'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
       } else {
         // Lọc theo trạng thái đang hiển thị (nếu không phải ALL thì chỉ xuất đúng filter)
         const allAnomalies = anomalies?.anomalies || [];
@@ -635,20 +675,20 @@ export default function App() {
           ? allAnomalies
           : allAnomalies.filter(a => (a.incident_status || 'NEW') === anomalyStatusFilter);
         if (anomaliesToExport.length === 0) {
-          addToast(lang === 'vi' ? 'Không có sự cố bất thường để xuất Excel' : 'No anomalies to export to Excel', 'warn');
+          addToast(isVi ? 'Không có sự cố bất thường để xuất Excel' : 'No anomalies to export to Excel', 'warn');
           return;
         }
 
         data = anomaliesToExport.map(a => ({
-          'Thời Gian': formatVnDateTime(a.timestamp),
-          'Dịch Vụ': a.service_name || a.service || '—',
-          'Mức Độ': a.level || 'ERROR',
-          'Thông Điệp': a.message || '',
-          'Cơ Chế Phát Hiện': a.method || 'Rule/Drain',
-          'Điểm Bất Thường': a.anomaly_score ? `${(a.anomaly_score * 100).toFixed(0)}%` : '100%',
-          'Trạng Thái': a.incident_status === 'RESOLVED' ? 'Đã xử lý' : a.incident_status === 'ACKNOWLEDGED' ? 'Đã tiếp nhận' : 'Mới'
+          [t.colTime]: formatDateTimeByLang(a.timestamp, lang),
+          [t.colService]: a.service_name || a.service || '—',
+          [t.colLevel]: mapLevelLabel(a.level || 'ERROR', lang),
+          [t.colMessage]: a.message || '',
+          [isVi ? 'Phương Pháp Phát Hiện' : 'Detection Method']: mapDetectionMethod(a.method || 'Rule-based', lang),
+          [t.colScore]: a.anomaly_score ? `${(a.anomaly_score * 100).toFixed(0)}%` : '100%',
+          [isVi ? 'Trạng Thái' : 'Status']: mapIncidentStatus(a.incident_status || 'NEW', lang)
         }));
-        fileName = `Bao_Cao_Anomalies_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        fileName = `${isVi ? 'Bao_Cao_Su_Kien_Bat_Thuong' : 'LogPulse_Anomalies'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
       }
 
       const ws = XLSX.utils.json_to_sheet(data);
@@ -670,13 +710,13 @@ export default function App() {
       }
 
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Báo Cáo Log');
+      XLSX.utils.book_append_sheet(wb, ws, isVi ? 'Báo Cáo Log' : 'Log Report');
       XLSX.writeFile(wb, fileName);
 
-      addToast(lang === 'vi' ? `Đã xuất thành công ${fileName}` : `Exported ${fileName} successfully`, 'success');
+      addToast(isVi ? `Đã xuất thành công ${fileName}` : `Exported ${fileName} successfully`, 'success');
     } catch (err) {
       console.error('[Export Excel Error]:', err);
-      addToast(lang === 'vi' ? 'Lỗi khi xuất file Excel' : 'Failed to export Excel', 'error');
+      addToast(isVi ? 'Lỗi khi xuất tệp Excel' : 'Failed to export Excel', 'error');
     }
   };
 
@@ -707,17 +747,17 @@ export default function App() {
 
   const handleGenerateSampleLogs = async () => {
     setIsGeneratingLogs(true);
-    addToast(lang === 'vi' ? 'Đang phát sinh 35 log mẫu vào pipeline...' : 'Pumping 35 sample logs to pipeline...', 'info');
+    addToast(isVi ? 'Đang phát sinh 35 log mẫu vào pipeline...' : 'Pumping 35 sample logs to pipeline...', 'info');
     try {
       const res = await fetch(`${API_BASE}/simulator/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ count: 35 })
       });
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
-      if (!res.ok) throw new Error(data.error || 'Lỗi phát log');
+      const data = await safeParseJson(res, isVi ? 'Không thể phát sinh log mẫu' : 'Failed to generate sample logs');
+      if (!res.ok) throw new Error(data.error || (isVi ? 'Lỗi phát sinh log' : 'Failed to generate logs'));
 
-      addToast(lang === 'vi' ? `Đã nạp thành công ${data.count} log mẫu vào hệ thống!` : `Pushed ${data.count} logs successfully!`, 'success');
+      addToast(isVi ? `Đã nạp thành công ${data.count} log mẫu vào hệ thống!` : `Pushed ${data.count} sample logs successfully!`, 'success');
 
       setTimeout(() => {
         fetchStats();
@@ -726,7 +766,7 @@ export default function App() {
       }, 1200);
     } catch (err) {
       console.error('[Generate Sample Logs Error]:', err);
-      addToast(err.message || 'Không thể phát sinh log', 'error');
+      addToast(err.message || (isVi ? 'Không thể phát sinh log' : 'Unable to generate sample logs'), 'error');
     } finally {
       setIsGeneratingLogs(false);
     }
@@ -734,22 +774,19 @@ export default function App() {
 
   const handleRefreshData = async (type) => {
     if (type === 'anomalies') {
-      addToast(lang === 'vi' ? 'Đang cập nhật danh sách bất thường...' : 'Refreshing anomalies...', 'info');
+      addToast(isVi ? 'Đang cập nhật danh sách sự kiện bất thường...' : 'Refreshing anomaly events...', 'info');
       await fetchAnomalies();
-      addToast(lang === 'vi' ? 'Đã làm mới danh sách bất thường' : 'Anomalies refreshed', 'success');
+      addToast(isVi ? 'Đã làm mới danh sách sự kiện bất thường' : 'Anomaly events refreshed', 'success');
     } else if (type === 'templates') {
-      addToast(lang === 'vi' ? 'Đang tải lại danh sách mẫu Drain...' : 'Refreshing Drain templates...', 'info');
+      addToast(isVi ? 'Đang tải lại danh sách mẫu log Drain...' : 'Refreshing Drain templates...', 'info');
       await fetchTemplates();
-      addToast(lang === 'vi' ? 'Đã cập nhật danh sách mẫu Drain' : 'Drain templates refreshed', 'success');
+      addToast(isVi ? 'Đã cập nhật danh sách mẫu log Drain' : 'Drain templates refreshed', 'success');
     } else if (type === 'stats') {
-      addToast(lang === 'vi' ? 'Đang cập nhật chỉ số hệ thống...' : 'Refreshing system stats...', 'info');
+      addToast(isVi ? 'Đang cập nhật chỉ số hệ thống...' : 'Refreshing system stats...', 'info');
       await Promise.all([fetchKpiStats(), fetchStats()]);
-      addToast(lang === 'vi' ? 'Đã cập nhật chỉ số mới nhất' : 'Stats refreshed', 'success');
+      addToast(isVi ? 'Đã cập nhật chỉ số mới nhất' : 'Stats refreshed', 'success');
     }
   };
-
-  const t = translations[lang];
-  const isVi = lang === 'vi';
 
   // ── Theme ──
   useEffect(() => {
@@ -774,12 +811,12 @@ export default function App() {
 
     socket.on('connect', () => {
       setIsSocketConnected(true);
-      addToast('Kết nối realtime thành công', 'success');
+      addToast(isVi ? 'Kết nối thời gian thực thành công' : 'Realtime connection established', 'success');
     });
 
     socket.on('disconnect', () => {
       setIsSocketConnected(false);
-      addToast('Mất kết nối realtime', 'error');
+      addToast(isVi ? 'Mất kết nối thời gian thực' : 'Realtime connection lost', 'error');
     });
 
     socket.on('connect_error', () => {
@@ -883,7 +920,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/stats/kpi`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể tải chỉ số KPI' : 'Failed to load KPI stats');
       setKpiStats(prev => {
         if (!prev) return data;
         return {
@@ -898,7 +935,7 @@ export default function App() {
     } finally {
       setKpiLoading(false);
     }
-  }, []);
+  }, [isVi]);
 
   // ── Fetch Stats (chart data) ─────────────────────────────────────────────
   const fetchStats = useCallback(async () => {
@@ -908,7 +945,7 @@ export default function App() {
       const to = new Date().toISOString();
       const res = await fetch(`${API_BASE}/logs/stats?from=${from}&to=${to}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể tải thống kê log' : 'Failed to load log stats');
 
       // Time series for AreaChart
       setTimeSeriesData(data.over_time || []);
@@ -925,7 +962,7 @@ export default function App() {
     } finally {
       setStatsLoading(false);
     }
-  }, []);
+  }, [isVi]);
 
   // ── Initial load + periodic refresh KPI ─────────────────────────────────
   useEffect(() => {
@@ -948,15 +985,15 @@ export default function App() {
       const to = new Date().toISOString();
       const res = await fetch(`${API_BASE}/anomalies?from=${from}&to=${to}&threshold=0.5&size=50`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Failed to load anomaly events');
       setAnomalies(data);
     } catch (err) {
-      addToast('Không thể tải dữ liệu anomaly', 'error');
+      addToast(isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Unable to load anomaly events', 'error');
       setAnomalies({ total: 0, anomalies: [] });
     } finally {
       setAnomalyLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, isVi]);
 
   // ── Fetch Analytics (cho sub-tab charts) ─────────────────────────────────
   const fetchAnalytics = useCallback(async (showToast = false) => {
@@ -971,21 +1008,21 @@ export default function App() {
       if (analyticsLevelFilter) url += `&level=${encodeURIComponent(analyticsLevelFilter)}`;
       const res = await fetch(url);
       if (res.ok) {
-        const data = await safeParseJson(res, 'Không thể tải dữ liệu phân tích');
+        const data = await safeParseJson(res, isVi ? 'Không thể tải dữ liệu phân tích' : 'Failed to load analytics data');
         setAnalyticsData(data);
         if (showToast) {
-          addToast(lang === 'vi' ? 'Đã làm mới dữ liệu phân tích sự cố' : 'Analytics refreshed', 'success');
+          addToast(isVi ? 'Đã làm mới dữ liệu phân tích sự cố' : 'Analytics refreshed', 'success');
         }
       } else if (showToast) {
-        addToast('Không thể làm mới dữ liệu phân tích', 'error');
+        addToast(isVi ? 'Không thể làm mới dữ liệu phân tích' : 'Unable to refresh analytics', 'error');
       }
     } catch (err) {
       console.warn('[Analytics fetch error]:', err.message);
-      if (showToast) addToast('Lỗi kết nối khi tải dữ liệu phân tích', 'error');
+      if (showToast) addToast(isVi ? 'Lỗi kết nối khi tải dữ liệu phân tích' : 'Connection error loading analytics', 'error');
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [analyticsTimeRange, analyticsServiceFilter, analyticsLevelFilter, addToast, lang]);
+  }, [analyticsTimeRange, analyticsServiceFilter, analyticsLevelFilter, addToast, isVi]);
 
   useEffect(() => {
     if (activeTab === 'anomalies' && anomalySubTab === 'charts') {
@@ -999,15 +1036,15 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/templates?size=100`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể tải mẫu log Drain' : 'Failed to load Drain templates');
       setTemplates(data);
     } catch (err) {
-      addToast('Không thể tải Drain templates', 'error');
+      addToast(isVi ? 'Không thể tải mẫu log Drain' : 'Unable to load Drain templates', 'error');
       setTemplates({ total: 0, templates: [] });
     } finally {
       setTemplatesLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, isVi]);
 
   // ── Search Tab: Execute Search (Support Infinite Scroll / Load More) ──────
   const [searchPage, setSearchPage] = useState(1);
@@ -1032,7 +1069,7 @@ export default function App() {
 
       const res = await fetch(`${API_BASE}/logs/search?${params}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await safeParseJson(res, 'Không thể giao xử lý sự cố');
+      const data = await safeParseJson(res, isVi ? 'Không thể tìm kiếm log' : 'Failed to search logs');
 
       if (isLoadMore) {
         setSearchResults(prev => ({
@@ -1044,15 +1081,20 @@ export default function App() {
       }
       setHasMoreSearch(data.logs.length === 10 && (nextPage * 10) < data.total);
       if (!isLoadMore && !isDebounce) {
-        addToast(`Tìm thấy ${data.total.toLocaleString()} kết quả`, 'success');
+        addToast(
+          isVi
+            ? `Tìm thấy ${formatNumberByLang(data.total, lang)} kết quả`
+            : `Found ${formatNumberByLang(data.total, lang)} results`,
+          'success'
+        );
       }
     } catch (err) {
-      if (!isDebounce) addToast('Tìm kiếm thất bại — Backend chưa sẵn sàng', 'error');
+      if (!isDebounce) addToast(isVi ? 'Tìm kiếm thất bại — Máy chủ chưa sẵn sàng' : 'Search failed — Backend not ready', 'error');
       if (!isLoadMore) setSearchResults({ total: 0, logs: [] });
     } finally {
       setSearchLoading(false);
     }
-  }, [searchQuery, searchLevel, searchFrom, searchTo, addToast]);
+  }, [searchQuery, searchLevel, searchFrom, searchTo, addToast, isVi, lang]);
 
   const handleSearchRef = useRef();
   handleSearchRef.current = handleSearch;
@@ -1098,7 +1140,7 @@ export default function App() {
     { id: 'pipeline', icon: Cpu, label: isVi ? 'Sức khỏe Pipeline' : 'Pipeline Health' },
     { id: 'sre-chat', icon: MessageSquare, label: isVi ? 'Kênh trao đổi SRE' : 'SRE Messenger', badge: unreadSreCount },
     ...(currentUser?.role === 'admin'
-      ? [{ id: 'cron', icon: CalendarClock, label: isVi ? 'Quản lý Cron Job' : 'Cron Jobs' }]
+      ? [{ id: 'cron', icon: CalendarClock, label: isVi ? 'Quản lý Tác vụ định kỳ' : 'Cron Jobs' }]
       : []),
   ];
 
@@ -1137,7 +1179,7 @@ export default function App() {
   if (!currentUser) {
     return (
       <div className="app-layout" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <ToastContainer toasts={toasts} onRemove={removeToast} />
+        <ToastContainer toasts={toasts} onRemove={removeToast} lang={lang} />
         <LoginModal
           isOpen={true}
           onClose={() => {}}
@@ -1146,7 +1188,12 @@ export default function App() {
             setActiveTab('overview');
             setIsReportMenuOpen(true);
             setUnreadSreCount(0);
-            addToast(`Đăng nhập thành công! Xin chào ${user.displayName}`, 'success');
+            addToast(
+              isVi
+                ? `Đăng nhập thành công! Xin chào ${user.displayName}`
+                : `Signed in! Welcome ${user.displayName}`,
+              'success'
+            );
           }}
           lang={lang}
         />
@@ -1157,7 +1204,7 @@ export default function App() {
   // ── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="app-layout">
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ToastContainer toasts={toasts} onRemove={removeToast} lang={lang} />
 
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
@@ -1171,8 +1218,8 @@ export default function App() {
             type="button"
             className="sidebar-collapse-btn"
             onClick={() => setIsSidebarCollapsed(prev => !prev)}
-            title={isSidebarCollapsed ? 'Mở rộng thanh menu' : 'Thu gọn thanh menu'}
-            aria-label="Thu gọn thanh menu"
+            title={isSidebarCollapsed ? (isVi ? 'Mở rộng thanh menu' : 'Expand menu') : (isVi ? 'Thu gọn thanh menu' : 'Collapse menu')}
+            aria-label={isSidebarCollapsed ? (isVi ? 'Mở rộng thanh menu' : 'Expand menu') : (isSidebarCollapsed ? '' : (isVi ? 'Thu gọn thanh menu' : 'Collapse menu'))}
           >
             <Menu size={18} />
           </button>
@@ -1186,13 +1233,13 @@ export default function App() {
           <button
             className="sidebar-close-btn"
             onClick={() => setSidebarOpen(false)}
-            aria-label="Đóng menu"
+            aria-label={isVi ? 'Đóng menu' : 'Close menu'}
           >
             <X size={18} />
           </button>
         </div>
 
-        <ul className="nav-menu" role="navigation" aria-label="Menu chính">
+        <ul className="nav-menu" role="navigation" aria-label={isVi ? 'Menu chính' : 'Main menu'}>
           {/* 1. Tab Tổng Quan nằm bên ngoài */}
           <li
             key={overviewNavItem.id}
@@ -1324,12 +1371,12 @@ export default function App() {
             <button
               className="hamburger-btn"
               onClick={() => setSidebarOpen(prev => !prev)}
-              aria-label="Mở menu"
+              aria-label={isVi ? 'Mở menu' : 'Open menu'}
               aria-expanded={sidebarOpen}
             >
               <Menu size={22} />
             </button>
-            <nav className="header-breadcrumb" aria-label="Breadcrumb">
+            <nav className="header-breadcrumb" aria-label={isVi ? 'Đường dẫn điều hướng' : 'Breadcrumb'}>
               <button
                 type="button"
                 className="crumb-link"
@@ -1351,8 +1398,8 @@ export default function App() {
               type="button"
               className="tab-help-icon-btn"
               onClick={() => setIsHelpModalOpen(true)}
-              title={lang === 'vi' ? 'Xem hướng dẫn & nghiệp vụ mục này' : 'View documentation for this section'}
-              aria-label="Hướng dẫn mục này"
+              title={isVi ? 'Xem hướng dẫn & nghiệp vụ mục này' : 'View documentation for this section'}
+              aria-label={isVi ? 'Hướng dẫn mục này' : 'Section guide'}
             >
               <HelpCircle size={15} />
             </button>
@@ -1365,7 +1412,7 @@ export default function App() {
               color: isSocketConnected ? '#10b981' : '#f59e0b'
             }}>
               <span className="pulse-dot" style={{ backgroundColor: isSocketConnected ? '#10b981' : '#f59e0b' }} />
-              {isSocketConnected ? (lang === 'vi' ? 'Trực tuyến' : 'Online') : (lang === 'vi' ? 'Ngoại tuyến' : 'Offline')}
+              {isSocketConnected ? (isVi ? 'Trực tuyến' : 'Online') : (isVi ? 'Ngoại tuyến' : 'Offline')}
             </div>
 
             <div className="controls-group">
@@ -1379,13 +1426,13 @@ export default function App() {
                   try { localStorage.setItem('logpulse_theme', next); } catch {}
                   addToast(
                     next === 'light'
-                      ? (isVi ? 'Đã chuyển sang chế độ Sáng (Light Mode)' : 'Switched to Light Mode')
-                      : (isVi ? 'Đã chuyển sang chế độ Tối (Dark Mode)' : 'Switched to Dark Mode'),
+                      ? (isVi ? 'Đã chuyển sang chế độ Sáng' : 'Switched to Light Mode')
+                      : (isVi ? 'Đã chuyển sang chế độ Tối' : 'Switched to Dark Mode'),
                     'info'
                   );
                 }}
                 title={isVi ? 'Chuyển chế độ giao diện' : 'Toggle theme'}
-                aria-label="Chuyển theme"
+                aria-label={isVi ? 'Chuyển giao diện' : 'Toggle theme'}
               >
                 {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 <span className="btn-text">{theme === 'dark' ? t.themeLight : t.themeDark}</span>
@@ -1401,10 +1448,10 @@ export default function App() {
                   addToast(next === 'vi' ? 'Đã chuyển ngôn ngữ: Tiếng Việt' : 'Language switched: English', 'info');
                 }}
                 title={isVi ? 'Chuyển ngôn ngữ' : 'Switch language'}
-                aria-label="Chuyển ngôn ngữ"
+                aria-label={isVi ? 'Chuyển ngôn ngữ' : 'Switch language'}
               >
                 <Globe size={16} />
-                <span className="btn-text">{lang === 'vi' ? 'EN' : 'VN'}</span>
+                <span className="btn-text">{lang === 'vi' ? 'EN' : 'VI'}</span>
               </button>
 
               {/* User Profile & Admin Dropdown */}
@@ -1423,7 +1470,7 @@ export default function App() {
                       fontSize: '0.82rem',
                       fontWeight: 600
                     }}
-                    title={`Đang đăng nhập: ${currentUser.displayName} (${currentUser.role})`}
+                    title={isVi ? `Đang đăng nhập: ${currentUser.displayName} (${mapRoleLabel(currentUser.role, lang)})` : `Signed in: ${currentUser.displayName} (${mapRoleLabel(currentUser.role, lang)})`}
                   >
                     {currentUser.avatarUrl ? (
                       <img
@@ -1434,7 +1481,7 @@ export default function App() {
                     ) : (
                       <Shield size={14} color={currentUser.role === 'admin' ? 'var(--accent-primary)' : '#38bdf8'} />
                     )}
-                    <span>{currentUser.role === 'admin' ? (t.roleAdmin || 'Admin') : (t.roleViewer || 'Viewer')}</span>
+                    <span>{mapRoleLabel(currentUser.role, lang)}</span>
                     <ChevronRight size={12} style={{ transform: isAdminDropdownOpen ? 'rotate(90deg)' : 'rotate(0)', transition: 'transform 0.2s', color: 'var(--text-muted)' }} />
                   </button>
 
@@ -1469,7 +1516,7 @@ export default function App() {
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentUser.displayName}</div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            @{currentUser.username} · <span style={{ textTransform: 'uppercase', color: 'var(--accent-primary)', fontWeight: 600 }}>{currentUser.role}</span>
+                            @{currentUser.username} · <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>{mapRoleLabel(currentUser.role, lang)}</span>
                           </div>
                         </div>
                       </div>
@@ -1618,7 +1665,7 @@ export default function App() {
               <span>{t.maintenanceBanner}</span>
               {maintenanceState.until && (
                 <span style={{ fontSize: '0.78rem', color: '#fef08a' }}>
-                  (Đến: {formatVnDateTime(maintenanceState.until)})
+                  ({isVi ? 'Đến' : 'Until'}: {formatDateTimeByLang(maintenanceState.until, lang)})
                 </span>
               )}
             </div>
@@ -1628,7 +1675,7 @@ export default function App() {
                 style={{ padding: '0.2rem 0.65rem', fontSize: '0.75rem', borderColor: '#f59e0b', color: '#fbbf24' }}
                 onClick={() => handleToggleMaintenance(false)}
               >
-                Tắt bảo trì ngay
+                {isVi ? 'Tắt tạm ngừng ngay' : 'Disable maintenance'}
               </button>
             )}
           </div>
@@ -1646,7 +1693,7 @@ export default function App() {
                   <div
                     className="card kpi-card kpi-card-clickable"
                     onClick={() => setActiveTab('search')}
-                    title="Bấm để chuyển tới mục Tìm kiếm & Lọc log"
+                    title={isVi ? 'Bấm để chuyển tới mục Tìm kiếm & Lọc log' : 'Go to Log Search'}
                     role="button"
                     tabIndex={0}
                   >
@@ -1655,7 +1702,7 @@ export default function App() {
                       <Database size={18} color="var(--accent-primary)" />
                     </div>
                     <div className="kpi-value">
-                      {kpiStats ? kpiStats.total_logs_24h.toLocaleString() : '—'}
+                      {kpiStats ? formatNumberByLang(kpiStats.total_logs_24h, lang) : '—'}
                     </div>
                     <div className="kpi-trend positive">
                       <TrendingUp size={14} /> {t.kpiLogsTrend}
@@ -1665,7 +1712,7 @@ export default function App() {
                   <div
                     className="card kpi-card kpi-card-clickable"
                     onClick={() => setActiveTab('anomalies')}
-                    title="Bấm để chuyển tới mục Phát hiện Bất thường"
+                    title={isVi ? 'Bấm để chuyển tới mục Phát hiện Bất thường' : 'Go to Anomaly Detection'}
                     role="button"
                     tabIndex={0}
                   >
@@ -1674,18 +1721,18 @@ export default function App() {
                       <AlertTriangle size={18} color="var(--severity-error)" />
                     </div>
                     <div className="kpi-value" style={{ color: 'var(--severity-error)' }}>
-                      {kpiStats ? kpiStats.anomaly_count_1h.toLocaleString() : '—'}
+                      {kpiStats ? formatNumberByLang(kpiStats.anomaly_count_1h, lang) : '—'}
                     </div>
                     <div className="kpi-trend negative">
                       <Clock size={14} />
-                      {kpiStats ? `${kpiStats.fatal_count_1h} ${t.kpiFatalAlerts}` : t.kpiFatalAlerts}
+                      {kpiStats ? `${formatNumberByLang(kpiStats.fatal_count_1h, lang)} ${t.kpiFatalAlerts}` : t.kpiFatalAlerts}
                     </div>
                   </div>
 
                   <div
                     className="card kpi-card kpi-card-clickable"
                     onClick={() => setActiveTab('templates')}
-                    title="Bấm để chuyển tới mục Khai phá Mẫu Log Drain"
+                    title={isVi ? 'Bấm để chuyển tới mục Khai phá Mẫu log Drain' : 'Go to Drain Templates'}
                     role="button"
                     tabIndex={0}
                   >
@@ -1694,7 +1741,7 @@ export default function App() {
                       <Layers size={18} color="var(--accent-secondary)" />
                     </div>
                     <div className="kpi-value">
-                      {kpiStats ? kpiStats.template_count.toLocaleString() : '—'}
+                      {kpiStats ? formatNumberByLang(kpiStats.template_count, lang) : '—'}
                     </div>
                     <div className="kpi-trend positive">
                       <CheckCircle size={14} /> {t.kpiDrainActive}
@@ -1707,16 +1754,16 @@ export default function App() {
                       const el = document.getElementById('realtime-logs-card');
                       if (el) el.scrollIntoView({ behavior: 'smooth' });
                     }}
-                    title="Bấm để cuộn xuống bảng Log Streams Realtime"
+                    title={isVi ? 'Bấm để cuộn xuống bảng Luồng Log Thời Gian Thực' : 'Scroll to Realtime Log Streams'}
                     role="button"
                     tabIndex={0}
                   >
                     <div className="kpi-header">
-                      <span>{isVi ? 'Logs/phút (Realtime)' : 'Logs/min (Realtime)'}</span>
+                      <span>{t.kpiLogsPerMin}</span>
                       <Activity size={18} color="#10b981" />
                     </div>
                     <div className="kpi-value" style={{ color: '#10b981' }}>
-                      {realtimeLogs.length > 0 ? realtimeLogs.length : '—'}
+                      {realtimeLogs.length > 0 ? formatNumberByLang(realtimeLogs.length, lang) : '—'}
                     </div>
                     <div className="kpi-trend positive">
                       <Zap size={14} /> {t.kpiRealtimeStream}
@@ -1738,7 +1785,7 @@ export default function App() {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, fontSize: '0.95rem' }}>
                       <Activity size={18} color="#10b981" />
-                      {isVi ? 'Sức Khỏe Pipeline Xử Lý' : 'Pipeline Health'}
+                      {t.btnPipelineHealth}
                     </span>
                     <button
                       type="button"
@@ -1754,9 +1801,9 @@ export default function App() {
                   </div>
                   <div className="pipeline-health-summary-grid">
                     {[
-                      { label: isVi ? 'Collector' : 'Collector', status: 'OK', color: '#10b981', desc: isVi ? 'Cổng 4000' : 'Port 4000' },
-                      { label: isVi ? 'Parser Worker' : 'Parser', status: 'OK', color: '#10b981', desc: isVi ? 'Hàng đợi BullMQ' : 'BullMQ Queue' },
-                      { label: isVi ? 'OpenSearch' : 'OpenSearch', status: kpiStats.total_logs_24h > 0 ? 'OK' : 'WARN', color: kpiStats.total_logs_24h > 0 ? '#10b981' : '#f59e0b', desc: isVi ? `${kpiStats.total_logs_24h.toLocaleString()} log` : `${kpiStats.total_logs_24h.toLocaleString()} logs` },
+                      { label: 'Collector', status: 'OK', color: '#10b981', desc: isVi ? 'Cổng 4000' : 'Port 4000' },
+                      { label: 'Parser Worker', status: 'OK', color: '#10b981', desc: isVi ? 'Hàng đợi BullMQ' : 'BullMQ Queue' },
+                      { label: 'OpenSearch', status: kpiStats.total_logs_24h > 0 ? 'OK' : 'WARN', color: kpiStats.total_logs_24h > 0 ? '#10b981' : '#f59e0b', desc: `${formatNumberByLang(kpiStats.total_logs_24h, lang)} ${isVi ? 'log' : 'logs'}` },
                     ].map(({ label, status, color, desc }) => (
                       <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.65rem 0.85rem', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
                         <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
@@ -1799,8 +1846,12 @@ export default function App() {
                   ) : (
                     <div className="empty-state" style={{ padding: '2rem 1rem' }}>
                       <Activity size={32} color="var(--text-muted)" style={{ opacity: 0.7 }} />
-                      <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '0.92rem' }}>Chưa có log trong 1 giờ qua</p>
-                      <span style={{ fontSize: '0.78rem' }}>Hệ thống đang tự động tiếp nhận luồng dữ liệu log...</span>
+                      <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '0.92rem' }}>
+                        {isVi ? 'Chưa có log trong 1 giờ qua' : 'No logs in the last 1h'}
+                      </p>
+                      <span style={{ fontSize: '0.78rem' }}>
+                        {isVi ? 'Hệ thống đang tự động tiếp nhận luồng dữ liệu log...' : 'System is listening for incoming log streams...'}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -1839,8 +1890,12 @@ export default function App() {
                   ) : (
                     <div className="empty-state" style={{ padding: '2rem 1rem' }}>
                       <Filter size={32} color="var(--text-muted)" style={{ opacity: 0.7 }} />
-                      <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '0.92rem' }}>Chưa có phân bố mức độ log</p>
-                      <span style={{ fontSize: '0.78rem' }}>Đang lắng nghe phân loại mức độ từ pipeline...</span>
+                      <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '0.92rem' }}>
+                        {isVi ? 'Chưa có phân bố mức độ log' : 'No severity distribution data'}
+                      </p>
+                      <span style={{ fontSize: '0.78rem' }}>
+                        {isVi ? 'Đang lắng nghe phân loại mức độ từ pipeline...' : 'Waiting for severity classification from pipeline...'}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -1873,12 +1928,12 @@ export default function App() {
                         }
                         addToast(
                           nextPaused
-                            ? (isVi ? 'Đã tạm dừng cuộn log realtime' : 'Realtime log stream paused')
-                            : (isVi ? 'Đã tiếp tục nhận log realtime' : 'Realtime log stream resumed'),
+                            ? (isVi ? 'Đã tạm dừng cuộn log thời gian thực' : 'Realtime log stream paused')
+                            : (isVi ? 'Đã tiếp tục nhận log thời gian thực' : 'Realtime log stream resumed'),
                           'info'
                         );
                       }}
-                      title={isStreamPaused ? (isVi ? 'Tiếp tục nhận log realtime' : 'Resume live stream') : (isVi ? 'Tạm dừng bảng log để thao tác dễ hơn' : 'Pause stream')}
+                      title={isStreamPaused ? (isVi ? 'Tiếp tục nhận log thời gian thực' : 'Resume live stream') : (isVi ? 'Tạm dừng bảng log để thao tác dễ hơn' : 'Pause stream')}
                     >
                       {isStreamPaused ? <Play size={14} /> : <Pause size={14} />}
                       <span>
@@ -1891,7 +1946,7 @@ export default function App() {
                       className="users-action-pill btn-tone-cyan"
                       onClick={() => handleRefreshData('stats')}
                       title={isVi ? 'Làm mới dữ liệu' : 'Refresh data'}
-                      aria-label="Làm mới"
+                      aria-label={isVi ? 'Làm mới' : 'Refresh'}
                     >
                       <RefreshCw size={14} />
                       <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
@@ -1909,13 +1964,13 @@ export default function App() {
                       placeholder={t.searchPlaceholder}
                       value={tableSearchQuery}
                       onChange={e => setTableSearchQuery(e.target.value)}
-                      aria-label="Tìm kiếm log"
+                      aria-label={isVi ? 'Tìm kiếm log' : 'Search logs'}
                     />
                     {tableSearchQuery && (
                       <button
                         className="search-clear"
                         onClick={() => setTableSearchQuery('')}
-                        aria-label="Xóa tìm kiếm"
+                        aria-label={isVi ? 'Xóa tìm kiếm' : 'Clear search'}
                       >
                         <X size={14} />
                       </button>
@@ -1924,9 +1979,10 @@ export default function App() {
 
                   <CustomSelect
                     id="level-filter"
+                    lang={lang}
                     value={levelFilter}
                     onChange={e => setLevelFilter(e.target.value)}
-                    aria-label="Lọc theo mức độ"
+                    aria-label={isVi ? 'Lọc theo mức độ' : 'Filter by severity'}
                     style={{ minWidth: '140px' }}
                     options={[
                       { value: 'ALL', label: t.filterAllLevels },
@@ -1951,12 +2007,12 @@ export default function App() {
                   {filteredLogs.length === 0 ? (
                     <div className="empty-state">
                       <Activity size={32} color="var(--text-muted)" />
-                      <p>{isSocketConnected ? 'Đang chờ log mới...' : 'Backend chưa kết nối'}</p>
-                      <span>Chạy <code>npm start</code> trong thư mục BE/ để bắt đầu nhận log</span>
+                      <p>{isSocketConnected ? (isVi ? 'Đang chờ log mới...' : 'Waiting for new logs...') : (isVi ? 'Máy chủ chưa kết nối' : 'Backend disconnected')}</p>
+                      <span>{isVi ? 'Khởi động dịch vụ Backend trong thư mục BE/ để bắt đầu nhận log' : 'Start the Backend server in BE/ to receive logs'}</span>
                     </div>
                   ) : (
                     <>
-                      <table className="log-table" aria-label="Bảng log realtime">
+                      <table className="log-table" aria-label={isVi ? 'Bảng log thời gian thực' : 'Realtime log table'}>
                         <thead>
                           <tr>
                             <th>{t.colTime}</th>
@@ -1978,7 +2034,7 @@ export default function App() {
                           return (
                             <tr key={`rt-${log.id || log.hash_id || 'log'}-${idx}`} className="clickable-row" onClick={() => setSelectedLog(log)}>
                               <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                {formatVnDateTime(ts)}
+                                {formatDateTimeByLang(ts, lang)}
                               </td>
                               <td>
                                 <span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{svc}</span>
@@ -2057,9 +2113,9 @@ export default function App() {
                 <div className="chart-card-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <AlertTriangle size={18} color="var(--severity-error)" />
-                    {isVi ? 'Danh Sách Anomaly Events (1h gần nhất)' : 'Anomaly Events (Last 1h)'}
+                    {isVi ? 'Danh Sách Sự Kiện Bất Thường (1h gần nhất)' : 'Anomaly Events (Last 1h)'}
                     {anomalies && (
-                      <span className="badge badge-error" style={{ fontSize: '0.7rem' }}>{anomalies.total}</span>
+                      <span className="badge badge-error" style={{ fontSize: '0.7rem' }}>{formatNumberByLang(anomalies.total, lang)}</span>
                     )}
                   </span>
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -2089,8 +2145,8 @@ export default function App() {
                         }
                         addToast(
                           nextPaused
-                            ? (isVi ? 'Đã tạm dừng danh sách sự cố realtime' : 'Incident stream paused')
-                            : (isVi ? 'Đã tiếp tục cập nhật sự cố realtime' : 'Incident stream resumed'),
+                            ? (isVi ? 'Đã tạm dừng danh sách sự cố thời gian thực' : 'Incident stream paused')
+                            : (isVi ? 'Đã tiếp tục cập nhật sự cố thời gian thực' : 'Incident stream resumed'),
                           'info'
                         );
                       }}
@@ -2110,8 +2166,8 @@ export default function App() {
                       className="users-action-pill btn-tone-cyan"
                       onClick={() => handleRefreshData('anomalies')}
                       disabled={anomalyLoading}
-                      aria-label="Làm mới anomaly"
-                      title={isVi ? 'Tải lại danh sách sự cố bất thường' : 'Refresh anomalies'}
+                      aria-label={isVi ? 'Làm mới sự kiện bất thường' : 'Refresh anomaly events'}
+                      title={isVi ? 'Tải lại danh sách sự kiện bất thường' : 'Refresh anomaly events'}
                     >
                       <RefreshCw size={14} className={anomalyLoading ? 'spin' : ''} />
                       <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
@@ -2207,7 +2263,7 @@ export default function App() {
                               <th>{t.colLevel}</th>
                               <th>{t.colMessage}</th>
                               <th>{t.colScore}</th>
-                              <th style={{ minWidth: '320px', whiteSpace: 'nowrap' }}>{t.colLifecycle || 'Trạng Thái & Thao Tác'}</th>
+                              <th style={{ minWidth: '320px', whiteSpace: 'nowrap' }}>{t.colLifecycle}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2218,7 +2274,7 @@ export default function App() {
                               return (
                                 <tr key={`anomaly-${a.id || a.hash_id || 'item'}-${idx}`} className="clickable-row" onClick={() => setSelectedLog(a)}>
                                   <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                    {formatVnDateTime(a.timestamp)}
+                                    {formatDateTimeByLang(a.timestamp, lang)}
                                   </td>
                                   <td><span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{a.service || a.service_name || '—'}</span></td>
                                   <td><span className={`badge badge-${(a.level || 'info').toLowerCase()}`}>{LEVEL_MAP[lang]?.[(a.level || 'INFO').toUpperCase()] || a.level || 'INFO'}</span></td>
@@ -2247,14 +2303,18 @@ export default function App() {
 
                                       {/* Priority Badge */}
                                       {a.incident_priority && (
-                                        <span className="badge" style={{
-                                          fontSize: '0.66rem',
-                                          padding: '0.1rem 0.35rem',
-                                          fontWeight: 700,
-                                          background: a.incident_priority === 'P1' ? 'rgba(239,68,68,0.15)' : a.incident_priority === 'P2' ? 'rgba(245,158,11,0.15)' : 'rgba(59,130,246,0.15)',
-                                          color: a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6',
-                                          border: `1px solid ${a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6'}40`
-                                        }}>
+                                        <span
+                                          className="badge"
+                                          title={getPriorityTooltip(a.incident_priority, lang)}
+                                          style={{
+                                            fontSize: '0.66rem',
+                                            padding: '0.1rem 0.35rem',
+                                            fontWeight: 700,
+                                            background: a.incident_priority === 'P1' ? 'rgba(239,68,68,0.15)' : a.incident_priority === 'P2' ? 'rgba(245,158,11,0.15)' : 'rgba(59,130,246,0.15)',
+                                            color: a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6',
+                                            border: `1px solid ${a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6'}40`
+                                          }}
+                                        >
                                           {a.incident_priority}
                                         </span>
                                       )}
@@ -2266,7 +2326,7 @@ export default function App() {
                                             className="lifecycle-action-btn"
                                             style={{ color: '#10b981', borderColor: 'rgba(16,185,129,0.4)' }}
                                             onClick={() => setNoteModalAnomaly(a)}
-                                            title="Hoàn tất biên bản giải quyết sự cố"
+                                            title={isVi ? 'Hoàn tất biên bản giải quyết sự cố' : 'Complete incident resolution'}
                                           >
                                             <Check size={11} /> {t.btnResolve}
                                           </button>
@@ -2275,7 +2335,7 @@ export default function App() {
                                             className="lifecycle-action-btn"
                                             style={{ color: '#f59e0b', borderColor: 'rgba(245,158,11,0.4)' }}
                                             onClick={() => setNoteModalAnomaly(a)}
-                                            title="Tiếp nhận xử lý sự cố"
+                                            title={isVi ? 'Tiếp nhận xử lý sự cố' : 'Acknowledge incident'}
                                           >
                                             <Eye size={11} /> {t.btnAck}
                                           </button>
@@ -2286,9 +2346,9 @@ export default function App() {
                                       <button
                                         className="lifecycle-note-btn"
                                         onClick={() => setNoteModalAnomaly(a)}
-                                        title="Xem biên bản & ghi chú xử lý"
+                                        title={isVi ? 'Xem biên bản & ghi chú xử lý' : 'View incident report & notes'}
                                       >
-                                        <FileText size={11} /> {currentUser?.role === 'admin' ? t.btnAddNote : 'Biên bản & Ghi chú'} {a.incident_notes?.length > 0 && `(${a.incident_notes.length})`}
+                                        <FileText size={11} /> {currentUser?.role === 'admin' ? t.btnAddNote : (isVi ? 'Biên bản & Ghi chú' : 'Report & Notes')} {a.incident_notes?.length > 0 && `(${a.incident_notes.length})`}
                                       </button>
 
                                       {/* Assignee Badge */}
@@ -2324,8 +2384,8 @@ export default function App() {
                 ) : (
                   <div className="empty-state">
                     <CheckCircle size={32} color="#10b981" />
-                    <p style={{ color: '#10b981' }}>Không phát hiện anomaly</p>
-                    <span>Hệ thống đang hoạt động bình thường trong 1h qua</span>
+                    <p style={{ color: '#10b981' }}>{isVi ? 'Không phát hiện sự kiện bất thường' : 'No anomalies detected'}</p>
+                    <span>{isVi ? 'Hệ thống đang hoạt động bình thường trong 1h qua' : 'System operated normally in the last 1h'}</span>
                   </div>
                 )}
               </div>
@@ -2350,24 +2410,26 @@ export default function App() {
                       ))}
                     </div>
                     <CustomSelect
+                      lang={lang}
                       value={analyticsServiceFilter}
                       onChange={e => setAnalyticsServiceFilter(e.target.value)}
                       style={{ minWidth: '150px' }}
                       options={[
-                        { value: '', label: 'Tất cả dịch vụ' },
+                        { value: '', label: isVi ? 'Tất cả dịch vụ' : 'All services' },
                         ...(analyticsData?.top_services?.map(s => ({ value: s.service, label: s.service })) || [])
                       ]}
                     />
                     <CustomSelect
+                      lang={lang}
                       value={analyticsLevelFilter}
                       onChange={e => setAnalyticsLevelFilter(e.target.value)}
                       style={{ minWidth: '130px' }}
                       options={[
-                        { value: '', label: 'Tất cả level' },
-                        { value: 'INFO', label: 'INFO' },
-                        { value: 'WARN', label: 'WARN' },
-                        { value: 'ERROR', label: 'ERROR' },
-                        { value: 'FATAL', label: 'FATAL' }
+                        { value: '', label: t.filterAllLevels },
+                        { value: 'INFO', label: mapLevelLabel('INFO', lang) },
+                        { value: 'WARN', label: mapLevelLabel('WARN', lang) },
+                        { value: 'ERROR', label: mapLevelLabel('ERROR', lang) },
+                        { value: 'FATAL', label: mapLevelLabel('FATAL', lang) }
                       ]}
                     />
                     {analyticsServiceFilter && (
@@ -2379,7 +2441,7 @@ export default function App() {
                       className="toggle-btn"
                       onClick={() => fetchAnalytics(true)}
                       disabled={analyticsLoading}
-                      title="Làm mới dữ liệu phân tích"
+                      title={isVi ? 'Làm mới dữ liệu phân tích' : 'Refresh analytics'}
                       style={{ marginLeft: 'auto' }}
                     >
                       <RefreshCw size={15} className={analyticsLoading ? 'spin' : ''} />
@@ -2403,53 +2465,56 @@ export default function App() {
                       <>
                         <div className="card kpi-card">
                           <div className="kpi-header">
-                            <span>Tổng Số Log</span>
+                            <span>{isVi ? 'Tổng Số Log' : 'Total Logs'}</span>
                             <Database size={18} color="var(--accent-primary)" />
                           </div>
                           <div className="kpi-value" style={{ color: 'var(--accent-primary)' }}>
-                            {analyticsLoading ? '...' : totalLogs.toLocaleString()}
+                            {analyticsLoading ? '...' : formatNumberByLang(totalLogs, lang)}
                           </div>
                           <div className="kpi-trend positive">
-                            <Clock size={13} /> Khung {analyticsTimeRange} gần nhất
+                            <Clock size={13} /> {isVi ? `Khung ${analyticsTimeRange} gần nhất` : `Last ${analyticsTimeRange}`}
                           </div>
                         </div>
 
                         <div className="card kpi-card">
                           <div className="kpi-header">
-                            <span>ERROR / FATAL</span>
+                            <span>{isVi ? 'Lỗi / Nghiêm trọng' : 'Error / Fatal'}</span>
                             <AlertTriangle size={18} color="var(--severity-error)" />
                           </div>
                           <div className="kpi-value" style={{ color: 'var(--severity-error)' }}>
-                            {analyticsLoading ? '...' : errorCount.toLocaleString()}
+                            {analyticsLoading ? '...' : formatNumberByLang(errorCount, lang)}
                           </div>
                           <div className="kpi-trend" style={{ color: errorCount > 0 ? 'var(--severity-error)' : 'var(--text-muted)' }}>
-                            <TrendingDown size={13} /> {errorRate}% tổng số log
+                            <TrendingDown size={13} /> {isVi ? `${errorRate}% tổng số log` : `${errorRate}% of total logs`}
                           </div>
                         </div>
 
                         <div className="card kpi-card">
                           <div className="kpi-header">
-                            <span>Phát Hiện Bất Thường</span>
+                            <span>{t.kpiAnomalies}</span>
                             <ShieldAlert size={18} color="var(--severity-warn)" />
                           </div>
                           <div className="kpi-value" style={{ color: 'var(--severity-warn)' }}>
-                            {analyticsLoading ? '...' : anomalyCount.toLocaleString()}
+                            {analyticsLoading ? '...' : formatNumberByLang(anomalyCount, lang)}
                           </div>
                           <div className="kpi-trend" style={{ color: anomalyCount > 0 ? 'var(--severity-warn)' : '#10b981' }}>
-                            <AlertCircle size={13} /> {anomalyCount > 0 ? `Chiếm ${anomalyRate}% dòng log` : 'Không có bất thường'}
+                            <AlertCircle size={13} />{' '}
+                            {anomalyCount > 0
+                              ? (isVi ? `Chiếm ${anomalyRate}% dòng log` : `${anomalyRate}% of logs`)
+                              : (isVi ? 'Không có bất thường' : 'No anomalies')}
                           </div>
                         </div>
 
                         <div className="card kpi-card">
                           <div className="kpi-header">
-                            <span>Thông Lượng Pipeline</span>
+                            <span>{isVi ? 'Thông Lượng Pipeline' : 'Pipeline Throughput'}</span>
                             <Zap size={18} color="#10b981" />
                           </div>
                           <div className="kpi-value" style={{ color: '#10b981' }}>
                             {analyticsLoading ? '...' : throughput} <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>log/s</span>
                           </div>
                           <div className="kpi-trend positive">
-                            <Activity size={13} /> Tốc độ xử lý trung bình
+                            <Activity size={13} /> {isVi ? 'Tốc độ xử lý trung bình' : 'Average processing rate'}
                           </div>
                         </div>
                       </>
@@ -2462,7 +2527,7 @@ export default function App() {
                   <div className="chart-card-title">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Activity size={18} color="var(--accent-primary)" />
-                      Lượng Log Theo Thời Gian & Điểm Phát Hiện Bất Thường
+                      {isVi ? 'Lượng Log Theo Thời Gian & Điểm Phát Hiện Bất Thường' : 'Log Volume Over Time & Anomaly Markers'}
                     </span>
                   </div>
                   {analyticsLoading ? (
@@ -2479,7 +2544,7 @@ export default function App() {
                           labelStyle={{ color: 'var(--text-primary)' }}
                           labelFormatter={(label, items) => {
                             const rawTs = items?.[0]?.payload?.timestamp;
-                            return rawTs ? formatVnDateTime(rawTs) : `Thời gian: ${label}`;
+                            return rawTs ? formatDateTimeByLang(rawTs, lang) : `${isVi ? 'Thời gian' : 'Time'}: ${label}`;
                           }}
                           formatter={(value, name) => [
                             value,
@@ -2500,7 +2565,7 @@ export default function App() {
                   ) : (
                     <div className="empty-state" style={{ padding: '2rem' }}>
                       <BarChart3 size={28} color="var(--text-muted)" />
-                      <p style={{ color: 'var(--text-muted)' }}>Chưa có dữ liệu timeline</p>
+                      <p style={{ color: 'var(--text-muted)' }}>{isVi ? 'Chưa có dữ liệu dòng thời gian' : 'No timeline data available'}</p>
                     </div>
                   )}
                 </div>
@@ -2513,7 +2578,7 @@ export default function App() {
                     <div className="chart-card-title">
                       <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <ShieldAlert size={16} color="var(--severity-error)" />
-                        Phân Bố Theo Mức Độ
+                        {isVi ? 'Phân Bố Theo Mức Độ' : 'Severity Distribution'}
                       </span>
                     </div>
                     {analyticsLoading ? (
@@ -2552,7 +2617,7 @@ export default function App() {
                     ) : (
                       <div className="empty-state" style={{ padding: '2rem' }}>
                         <ShieldAlert size={24} color="var(--text-muted)" />
-                        <p style={{ color: 'var(--text-muted)' }}>Chưa có dữ liệu phân bố</p>
+                        <p style={{ color: 'var(--text-muted)' }}>{isVi ? 'Chưa có dữ liệu phân bố' : 'No distribution data'}</p>
                       </div>
                     )}
                   </div>
@@ -2562,7 +2627,7 @@ export default function App() {
                     <div className="chart-card-title">
                       <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <Database size={16} color="var(--accent-secondary)" />
-                        Dịch Vụ Nào Lỗi Nhiều Nhất?
+                        {isVi ? 'Dịch Vụ Lỗi Nhiều Nhất' : 'Top Error Services'}
                       </span>
                     </div>
                     {analyticsLoading ? (
@@ -2577,6 +2642,7 @@ export default function App() {
                             contentStyle={{ background: 'var(--bg-secondary)', borderColor: 'var(--border-color)', color: 'var(--text-primary)', borderRadius: '10px' }}
                             itemStyle={{ color: 'var(--text-primary)' }}
                             labelStyle={{ color: 'var(--text-primary)' }}
+                            formatter={v => [formatNumberByLang(v, lang), isVi ? 'Số lượng' : 'Count']}
                           />
                           <Bar dataKey="count" fill="#ef4444" radius={[0, 4, 4, 0]} cursor="pointer" onClick={(data) => setAnalyticsServiceFilter(data.service)} />
                         </BarChart>
@@ -2584,7 +2650,7 @@ export default function App() {
                     ) : (
                       <div className="empty-state" style={{ padding: '2rem' }}>
                         <Database size={24} color="var(--text-muted)" />
-                        <p style={{ color: 'var(--text-muted)' }}>Chưa có dữ liệu dịch vụ</p>
+                        <p style={{ color: 'var(--text-muted)' }}>{isVi ? 'Chưa có dữ liệu dịch vụ' : 'No service data'}</p>
                       </div>
                     )}
                   </div>
@@ -2594,7 +2660,7 @@ export default function App() {
                     <div className="chart-card-title">
                       <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <TrendingUp size={16} color="#f59e0b" />
-                        Diễn Biến Điểm Bất Thường
+                        {isVi ? 'Diễn Biến Điểm Bất Thường' : 'Anomaly Score Trend'}
                       </span>
                     </div>
                     {analyticsLoading ? (
@@ -2611,7 +2677,7 @@ export default function App() {
                             labelStyle={{ color: 'var(--text-primary)' }}
                             labelFormatter={(label, items) => {
                               const rawTs = items?.[0]?.payload?.timestamp;
-                              return rawTs ? formatVnDateTime(rawTs) : `Thời gian: ${label}`;
+                              return rawTs ? formatDateTimeByLang(rawTs, lang) : `${isVi ? 'Thời gian' : 'Time'}: ${label}`;
                             }}
                             formatter={v => [(v * 100).toFixed(1) + '%', isVi ? 'Điểm số' : 'Score']}
                           />
@@ -2622,7 +2688,7 @@ export default function App() {
                     ) : (
                       <div className="empty-state" style={{ padding: '2rem' }}>
                         <TrendingUp size={24} color="var(--text-muted)" />
-                        <p style={{ color: 'var(--text-muted)' }}>Chưa có dữ liệu anomaly score</p>
+                        <p style={{ color: 'var(--text-muted)' }}>{isVi ? 'Chưa có dữ liệu điểm bất thường' : 'No anomaly score data'}</p>
                       </div>
                     )}
                   </div>
@@ -2636,7 +2702,7 @@ export default function App() {
                     <div className="chart-card-title">
                       <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <Calendar size={16} color="var(--accent-primary)" />
-                        Mật Độ Lỗi Theo Khung Giờ
+                        {isVi ? 'Bản Đồ Nhiệt Mật Độ Lỗi' : 'Hourly Error Heatmap'}
                       </span>
                     </div>
                     {analyticsLoading ? (
@@ -2715,7 +2781,7 @@ export default function App() {
                                           border: count > 0 ? '1px solid rgba(0,0,0,0.1)' : '1px solid var(--border-color-subtle)',
                                           cursor: count > 0 ? 'pointer' : 'default'
                                         }}
-                                        title={`${date} ${String(h).padStart(2,'0')}:00 — ${count} lỗi (Bấm để xem danh sách)`}
+                                        title={isVi ? `${date} ${String(h).padStart(2,'0')}:00 — ${count} lỗi (Bấm để xem danh sách)` : `${date} ${String(h).padStart(2,'0')}:00 — ${count} errors (Click to view)`}
                                       >
                                         {count > 0 ? count : ''}
                                       </div>
@@ -2744,25 +2810,27 @@ export default function App() {
                                   <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border-color)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
                                     <div style={{ padding: '0.65rem 0.85rem', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
                                       <div style={{ fontSize: '0.72rem', color: '#ef4444', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                                        <AlertCircle size={13} /> Khung Giờ Cao Điểm Lỗi
+                                        <AlertCircle size={13} /> {isVi ? 'Khung Giờ Cao Điểm Lỗi' : 'Peak Error Hour'}
                                       </div>
                                       <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-                                        {dates[0] || 'Gần nhất'} · {shiftStart}:00h
+                                        {dates[0] || (isVi ? 'Gần nhất' : 'Latest')} · {shiftStart}:00h
                                       </div>
                                       <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
-                                        Đỉnh điểm {maxCount} lỗi / giờ phát sinh
+                                        {isVi ? `Đỉnh điểm ${maxCount} lỗi / giờ phát sinh` : `Peak ${maxCount} errors/hour`}
                                       </div>
                                     </div>
 
                                     <div style={{ padding: '0.65rem 0.85rem', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)' }}>
                                       <div style={{ fontSize: '0.72rem', color: '#f59e0b', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                                        <TrendingUp size={13} /> Khuyến Nghị SRE
+                                        <TrendingUp size={13} /> {isVi ? 'Khuyến Nghị SRE' : 'SRE Recommendation'}
                                       </div>
                                       <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-                                        {maxCount > 0 ? `Tập trung ca trực khung ${shiftStart}:00 - ${shiftEnd}:00` : 'Hệ thống ổn định chưa có khung cao điểm'}
+                                        {maxCount > 0
+                                          ? (isVi ? `Tập trung ca trực khung ${shiftStart}:00 - ${shiftEnd}:00` : `Focus SRE rotation during ${shiftStart}:00 - ${shiftEnd}:00`)
+                                          : (isVi ? 'Hệ thống ổn định chưa có khung cao điểm' : 'System stable, no peak spike detected')}
                                       </div>
                                       <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
-                                        Hạn chế release tính năng vào giờ cao điểm
+                                        {isVi ? 'Hạn chế phát hành tính năng vào giờ cao điểm' : 'Avoid deploying releases during peak hours'}
                                       </div>
                                     </div>
                                   </div>
@@ -2775,7 +2843,7 @@ export default function App() {
                     ) : (
                       <div className="empty-state" style={{ padding: '2rem' }}>
                         <Calendar size={24} color="var(--text-muted)" />
-                        <p style={{ color: 'var(--text-muted)' }}>Chưa có dữ liệu heatmap</p>
+                        <p style={{ color: 'var(--text-muted)' }}>{isVi ? 'Chưa có dữ liệu bản đồ nhiệt' : 'No heatmap data'}</p>
                       </div>
                     )}
                   </div>
@@ -2785,7 +2853,7 @@ export default function App() {
                     <div className="chart-card-title">
                       <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <Layers size={16} color="#10b981" />
-                        Top Mẫu Log (Drain Mining)
+                        {isVi ? 'Top Mẫu Log (Khai Phá Drain)' : 'Top Log Templates (Drain Mining)'}
                       </span>
                     </div>
                     {analyticsLoading ? (
@@ -2795,18 +2863,22 @@ export default function App() {
                         <table className="log-table" style={{ fontSize: '0.78rem' }}>
                           <thead>
                             <tr>
-                              <th style={{ width: '50%' }}>Mẫu Template</th>
-                              <th style={{ textAlign: 'center' }}>Số lượng</th>
-                              <th style={{ textAlign: 'center' }}>Level</th>
+                              <th style={{ width: '50%' }}>{isVi ? 'Mẫu Log' : 'Log Template'}</th>
+                              <th style={{ textAlign: 'center' }}>{isVi ? 'Số Lượng' : 'Count'}</th>
+                              <th style={{ textAlign: 'center' }}>{t.colLevel}</th>
                             </tr>
                           </thead>
                           <tbody>
                             {analyticsData.top_templates.slice(0, 10).map((tpl, i) => (
                               <tr key={i}>
                                 <td className="log-message" style={{ maxWidth: '300px' }} title={tpl.template}>{tpl.template}</td>
-                                <td style={{ textAlign: 'center', fontWeight: 600 }}>{tpl.count?.toLocaleString()}</td>
+                                <td style={{ textAlign: 'center', fontWeight: 600 }}>{formatNumberByLang(tpl.count, lang)}</td>
                                 <td style={{ textAlign: 'center' }}>
-                                  {tpl.level && <span className={`badge badge-${(tpl.level || 'info').toLowerCase()}`}>{tpl.level}</span>}
+                                  {tpl.level && (
+                                    <span className={`badge badge-${(tpl.level || 'info').toLowerCase()}`}>
+                                      {LEVEL_MAP[lang]?.[(tpl.level || 'INFO').toUpperCase()] || tpl.level}
+                                    </span>
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -2816,7 +2888,7 @@ export default function App() {
                     ) : (
                       <div className="empty-state" style={{ padding: '2rem' }}>
                         <Layers size={24} color="var(--text-muted)" />
-                        <p style={{ color: 'var(--text-muted)' }}>Chưa có dữ liệu template</p>
+                        <p style={{ color: 'var(--text-muted)' }}>{isVi ? 'Chưa có dữ liệu mẫu log' : 'No template data'}</p>
                       </div>
                     )}
                   </div>
@@ -2856,9 +2928,10 @@ export default function App() {
                     />
                   </div>
                   <div className="form-group">
-                    <label htmlFor="search-level" className="form-label" style={{ fontSize: '0.8rem', marginBottom: '0.2rem' }}>Mức độ</label>
+                    <label htmlFor="search-level" className="form-label" style={{ fontSize: '0.8rem', marginBottom: '0.2rem' }}>{t.colLevel}</label>
                     <CustomSelect
                       id="search-level"
+                      lang={lang}
                       style={{ width: '100%' }}
                       value={searchLevel}
                       onChange={e => setSearchLevel(e.target.value)}
@@ -2906,7 +2979,7 @@ export default function App() {
                       const from = new Date(Date.now() - 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
-                      addToast(isVi ? 'Đã chọn mốc thời gian 1 giờ qua' : 'Selected last 1 hour', 'info');
+                      addToast(isVi ? 'Đã chọn mốc thời gian 1h qua' : 'Selected last 1h', 'info');
                     }}
                   >
                     {t.quick1h}
@@ -2919,7 +2992,7 @@ export default function App() {
                       const from = new Date(Date.now() - 24 * 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
-                      addToast(isVi ? 'Đã chọn mốc thời gian 24 giờ qua' : 'Selected last 24 hours', 'info');
+                      addToast(isVi ? 'Đã chọn mốc thời gian 24h qua' : 'Selected last 24h', 'info');
                     }}
                   >
                     {t.quick24h}
@@ -2932,7 +3005,7 @@ export default function App() {
                       const from = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
-                      addToast(isVi ? 'Đã chọn mốc thời gian 7 ngày qua' : 'Selected last 7 days', 'info');
+                      addToast(isVi ? 'Đã chọn mốc thời gian 7d qua' : 'Selected last 7d', 'info');
                     }}
                   >
                     {t.quick7d}
@@ -2945,10 +3018,10 @@ export default function App() {
                       const from = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
                       setSearchFrom(toLocalDatetimeInputString(from));
                       setSearchTo(toLocalDatetimeInputString(to));
-                      addToast(isVi ? 'Đã chọn mốc thời gian 30 ngày qua' : 'Selected last 30 days', 'info');
+                      addToast(isVi ? 'Đã chọn mốc thời gian 30d qua' : 'Selected last 30d', 'info');
                     }}
                   >
-                    {isVi ? '30 Ngày Qua' : 'Last 30d'}
+                    {isVi ? '30d qua' : 'Last 30d'}
                   </button>
                   {(searchFrom || searchTo) && (
                     <button
@@ -2961,7 +3034,7 @@ export default function App() {
                       }}
                     >
                       <RotateCcw size={12} />
-                      {t.clearTimeBtn || (isVi ? 'Xóa ngày' : 'Clear')}
+                      {t.clearTimeBtn}
                     </button>
                   )}
                   {/* Search + Reset buttons ở bên phải */}
@@ -3002,7 +3075,9 @@ export default function App() {
                   <div className="chart-card-title" style={{ justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.95rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Search size={16} color="var(--accent-primary)" />
-                      {isVi ? `Kết quả: ${searchResults.total.toLocaleString()} log` : `Results: ${searchResults.total.toLocaleString()} logs`}
+                      {isVi
+                        ? `Kết quả: ${formatNumberByLang(searchResults.total, lang)} log`
+                        : `Results: ${formatNumberByLang(searchResults.total, lang)} logs`}
                     </span>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                       <button className="users-action-pill btn-tone-cyan" onClick={() => handleExportCsv('logs')}>
@@ -3042,7 +3117,7 @@ export default function App() {
                               return (
                                 <tr key={`search-${log.id || log.hash_id || 'log'}-${idx}`} className="clickable-row" onClick={() => setSelectedLog(log)}>
                                   <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                    {formatVnDateTime(log.timestamp)}
+                                    {formatDateTimeByLang(log.timestamp, lang)}
                                   </td>
                                   <td><span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{log.service || log.service_name || '—'}</span></td>
                                   <td><span className={`badge badge-${(log.level || 'info').toLowerCase()}`}>{LEVEL_MAP[lang]?.[(log.level || 'INFO').toUpperCase()] || log.level || 'INFO'}</span></td>
@@ -3059,12 +3134,12 @@ export default function App() {
                         </table>
                         {searchLoading && (
                           <div style={{ textAlign: 'center', padding: '0.65rem', color: 'var(--text-muted)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', borderTop: '1px solid var(--border-color-subtle)' }}>
-                            <RefreshCw size={13} className="spin" /> Đang tải thêm dữ liệu...
+                            <RefreshCw size={13} className="spin" /> {isVi ? 'Đang tải thêm dữ liệu...' : 'Loading more results...'}
                           </div>
                         )}
                         {hasMoreSearch && !searchLoading && (
                           <div style={{ textAlign: 'center', padding: '0.5rem', color: 'var(--text-muted)', fontSize: '0.78rem', borderTop: '1px solid var(--border-color-subtle)' }}>
-                            Cuộn xuống để tải thêm kết quả...
+                            {isVi ? 'Cuộn xuống để tải thêm kết quả...' : 'Scroll down to load more...'}
                           </div>
                         )}
                       </div>
@@ -3072,8 +3147,8 @@ export default function App() {
                   ) : (
                     <div className="empty-state">
                       <Search size={32} color="var(--text-muted)" />
-                      <p>Không tìm thấy kết quả</p>
-                      <span>Thử điều chỉnh từ khóa hoặc mở rộng khoảng thời gian</span>
+                      <p>{isVi ? 'Không tìm thấy kết quả' : 'No results found'}</p>
+                      <span>{isVi ? 'Thử điều chỉnh từ khóa hoặc mở rộng khoảng thời gian' : 'Try adjusting keywords or expanding the time range'}</span>
                     </div>
                   )}
                 </div>
@@ -3102,12 +3177,12 @@ export default function App() {
                         {isVi ? 'Hạ Tầng Pipeline Xử Lý Dữ Liệu Lớn' : 'Big Data Pipeline Infrastructure'}
                       </h3>
                       <span className={`badge ${pipelineHealth?.status === 'HEALTHY' ? 'badge-info' : 'badge-warn'}`} style={{ fontSize: '0.75rem', fontWeight: 700 }}>
-                        {pipelineHealth?.status || 'HEALTHY'}
+                        {mapHealthStatus(pipelineHealth?.status || 'HEALTHY', lang)}
                       </span>
                     </div>
                     <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                       {isVi 
-                        ? 'Giám sát chuỗi tiếp nhận log, hàng đợi đệm Redis, bộ bóc tách Drain và cụm lưu trữ OpenSearch'
+                        ? 'Giám sát chuỗi tiếp nhận log, hàng đợi bộ đệm Redis, bộ bóc tách Drain và cụm lưu trữ OpenSearch'
                         : 'Real-time telemetry for log ingestion, Redis buffer queue, Drain parser, and OpenSearch'}
                     </p>
                   </div>
@@ -3140,7 +3215,7 @@ export default function App() {
                 <div className="chart-card-title" style={{ marginBottom: '1.25rem' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Activity size={18} color="var(--accent-primary)" />
-                    {isVi ? 'Sơ Đồ Luồng Xử Lý Dữ Liệu (Pipeline Architecture Topology)' : 'Pipeline Ingestion Topology'}
+                    {isVi ? 'Sơ Đồ Luồng Xử Lý Dữ Liệu Pipeline' : 'Pipeline Ingestion Topology'}
                   </span>
                 </div>
 
@@ -3150,10 +3225,10 @@ export default function App() {
                     <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.15)', color: '#6366f1', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.5rem' }}>
                       <Server size={18} />
                     </div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>1. Log Sources</div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isVi ? '1. Nguồn Log' : '1. Log Sources'}</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>Microservices / Syslog</div>
                     <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> Active
+                      <CheckCircle2 size={12} /> {isVi ? 'Hoạt động' : 'Active'}
                     </div>
                   </div>
 
@@ -3163,7 +3238,7 @@ export default function App() {
                       <Zap size={18} />
                     </div>
                     <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>2. Collector</div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>Fluent Bit Ingest</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Thu nạp Fluent Bit' : 'Fluent Bit Ingest'}</div>
                     <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
                       <CheckCircle2 size={12} /> {pipelineHealth?.throughput?.currentLogsPerSec || 0} log/s
                     </div>
@@ -3174,10 +3249,10 @@ export default function App() {
                     <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.5rem' }}>
                       <Layers size={18} />
                     </div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>3. Redis Queue</div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>BullMQ Buffer</div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isVi ? '3. Hàng Đợi Redis' : '3. Redis Queue'}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Bộ đệm BullMQ' : 'BullMQ Buffer'}</div>
                     <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> {pipelineHealth?.queue?.active || 0} active
+                      <CheckCircle2 size={12} /> {pipelineHealth?.queue?.active || 0} {isVi ? 'đang xử lý' : 'active'}
                     </div>
                   </div>
 
@@ -3186,8 +3261,8 @@ export default function App() {
                     <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.5rem' }}>
                       <Cpu size={18} />
                     </div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>4. Drain Parser</div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>Template & Anomaly</div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>4. {isVi ? 'Bộ Bóc Tách Drain' : 'Drain Parser'}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Mẫu log & Bất thường' : 'Template & Anomaly'}</div>
                     <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
                       <CheckCircle2 size={12} /> ~{pipelineHealth?.latency?.avgLatencyMs || 0}ms
                     </div>
@@ -3198,10 +3273,10 @@ export default function App() {
                     <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.5rem' }}>
                       <Database size={18} />
                     </div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>5. Storage</div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>OpenSearch Cluster</div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isVi ? '5. Kho Lưu Trữ' : '5. Storage'}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Cụm OpenSearch' : 'OpenSearch Cluster'}</div>
                     <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> Ready
+                      <CheckCircle2 size={12} /> {isVi ? 'Sẵn sàng' : 'Ready'}
                     </div>
                   </div>
                 </div>
@@ -3214,33 +3289,33 @@ export default function App() {
                   <div className="chart-card-title" style={{ marginBottom: '1rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Layers size={17} color="#818cf8" />
-                      {isVi ? 'Trạng Thái Hàng Đợi Buffer (BullMQ & Redis)' : 'BullMQ Queue & Buffer Metrics'}
+                      {isVi ? 'Trạng Thái Hàng Đợi Bộ Đệm (BullMQ & Redis)' : 'BullMQ Queue & Buffer Metrics'}
                     </span>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Log đang chờ xử lý (Waiting):</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Log đang chờ xử lý:' : 'Waiting Logs:'}</span>
                       <span style={{ fontWeight: 700, color: (pipelineHealth?.queue?.waiting || 0) > 0 ? '#f59e0b' : 'var(--text-primary)' }}>
-                        {pipelineHealth?.queue?.waiting ?? 0}
+                        {formatNumberByLang(pipelineHealth?.queue?.waiting ?? 0, lang)}
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Log đang bóc tách (Active):</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Log đang bóc tách:' : 'Active Logs:'}</span>
                       <span style={{ fontWeight: 700, color: '#0284c7' }}>
-                        {pipelineHealth?.queue?.active ?? 0}
+                        {formatNumberByLang(pipelineHealth?.queue?.active ?? 0, lang)}
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Tổng log đã hoàn tất (Completed):</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Tổng log đã hoàn tất:' : 'Completed Logs:'}</span>
                       <span style={{ fontWeight: 700, color: '#10b981' }}>
-                        {pipelineHealth?.queue?.completed?.toLocaleString() ?? 0}
+                        {formatNumberByLang(pipelineHealth?.queue?.completed ?? 0, lang)}
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Số lượng log lỗi (Failed):</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Số lượng log lỗi:' : 'Failed Logs:'}</span>
                       <span style={{ fontWeight: 700, color: (pipelineHealth?.queue?.failed || 0) > 0 ? '#ef4444' : 'var(--text-muted)' }}>
-                        {pipelineHealth?.queue?.failed ?? 0}
+                        {formatNumberByLang(pipelineHealth?.queue?.failed ?? 0, lang)}
                       </span>
                     </div>
                   </div>
@@ -3251,33 +3326,33 @@ export default function App() {
                   <div className="chart-card-title" style={{ marginBottom: '1rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Zap size={17} color="#06b6d4" />
-                      {isVi ? 'Thông Lượng & Độ Trễ Tiếp Nhận (Ingestion Telemetry)' : 'Throughput & Pipeline Latency'}
+                      {isVi ? 'Thông Lượng & Độ Trễ Tiếp Nhận' : 'Throughput & Pipeline Latency'}
                     </span>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Thông lượng tức thời:</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Thông lượng tức thời:' : 'Current Throughput:'}</span>
                       <span style={{ fontWeight: 700, color: '#06b6d4' }}>
                         {pipelineHealth?.throughput?.currentLogsPerSec ?? 0} log/s
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Đỉnh thông lượng đã ghi nhận:</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Đỉnh thông lượng đã ghi nhận:' : 'Peak Throughput:'}</span>
                       <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                         {pipelineHealth?.throughput?.peakLogsPerSec ?? 0} log/s
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Độ trễ trung bình bóc tách Drain:</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Độ trễ trung bình bóc tách Drain:' : 'Avg Drain Latency:'}</span>
                       <span style={{ fontWeight: 700, color: '#a855f7' }}>
                         ~{pipelineHealth?.latency?.avgLatencyMs ?? 0} ms
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Cụm Redis In-Memory:</span>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Cụm bộ nhớ Redis:' : 'Redis In-Memory:'}</span>
                       <span style={{ fontWeight: 600, color: '#10b981' }}>
-                        {pipelineHealth?.redis?.host || '127.0.0.1'}:{pipelineHealth?.redis?.port || 6379} (Connected)
+                        {pipelineHealth?.redis?.host || '127.0.0.1'}:{pipelineHealth?.redis?.port || 6379} ({isVi ? 'Đã kết nối' : 'Connected'})
                       </span>
                     </div>
                   </div>
@@ -3292,7 +3367,9 @@ export default function App() {
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Layers size={18} color="var(--accent-secondary)" /> {t.templateTreeTitle}
                     {templates && (
-                      <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>{templates.total} templates</span>
+                      <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
+                        {formatNumberByLang(templates.total, lang)} {isVi ? 'mẫu log' : 'templates'}
+                      </span>
                     )}
                   </span>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -3300,7 +3377,7 @@ export default function App() {
                       className="users-action-pill btn-tone-cyan"
                       onClick={() => handleRefreshData('templates')}
                       disabled={templatesLoading}
-                      aria-label={isVi ? 'Làm mới templates' : 'Refresh templates'}
+                      aria-label={isVi ? 'Làm mới mẫu log' : 'Refresh templates'}
                     >
                       <RefreshCw size={14} className={templatesLoading ? 'spin' : ''} />
                       <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
@@ -3350,7 +3427,7 @@ export default function App() {
                                   {LEVEL_MAP[lang]?.[(tmpl.level || 'INFO').toUpperCase()] || tmpl.level}
                                 </span>
                                 <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{tmpl.service}</span>
-                                <span style={{ color: 'var(--accent-primary)', fontSize: '0.78rem' }}>×{tmpl.count?.toLocaleString()}</span>
+                                <span style={{ color: 'var(--accent-primary)', fontSize: '0.78rem' }}>×{formatNumberByLang(tmpl.count, lang)}</span>
                               </div>
                             </div>
                           </div>
@@ -3362,7 +3439,7 @@ export default function App() {
                               className="users-action-pill btn-tone-cyan"
                               onClick={() => {
                                 setDisplayedTemplatesCount(prev => prev + 10);
-                                addToast(isVi ? 'Đã tải thêm 10 mẫu Drain' : 'Loaded 10 more templates', 'info');
+                                addToast(isVi ? 'Đã tải thêm 10 mẫu log Drain' : 'Loaded 10 more templates', 'info');
                               }}
                             >
                               {isVi
@@ -3378,7 +3455,7 @@ export default function App() {
                   <div className="empty-state" style={{ margin: 'auto' }}>
                     <Layers size={36} color="var(--accent-secondary)" style={{ opacity: 0.8 }} />
                     <p style={{ margin: '0.4rem 0 0.2rem', fontSize: '1rem', fontWeight: 600 }}>
-                      {isVi ? 'Chưa có Drain templates nào trong OpenSearch' : 'No Drain templates found in OpenSearch'}
+                      {isVi ? 'Chưa có mẫu log Drain nào trong OpenSearch' : 'No Drain templates found in OpenSearch'}
                     </p>
                     <span style={{ maxWidth: '440px', lineHeight: 1.5, marginBottom: '0.9rem' }}>
                       {isVi
@@ -3483,7 +3560,7 @@ export default function App() {
                 <button
                   className="toast-close"
                   onClick={() => { setSelectedLog(null); setShowRawLogJson(false); }}
-                  aria-label="Đóng chi tiết log"
+                  aria-label={isVi ? 'Đóng chi tiết log' : 'Close log detail'}
                   style={{ position: 'static', background: 'transparent', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', padding: '0.25rem', borderRadius: '6px' }}
                 >
                   <X size={18} />
@@ -3519,7 +3596,7 @@ export default function App() {
                     <div className="modal-detail-grid">
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{t.colTime}</div>
-                        <div className="modal-detail-value">{formatVnDateTime(selectedLog.timestamp)}</div>
+                        <div className="modal-detail-value">{formatDateTimeByLang(selectedLog.timestamp, lang)}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{t.colService}</div>
@@ -3582,10 +3659,10 @@ export default function App() {
                         setUnreadSreCount(0);
                         setSelectedLog(null);
                         setShowRawLogJson(false);
-                        addToast(lang === 'vi' ? 'Đã đính kèm thẻ log vào Kênh Chat SRE' : 'Log attached to SRE Chat', 'success');
+                        addToast(isVi ? 'Đã đính kèm thẻ log vào Kênh Chat SRE' : 'Log attached to SRE Chat', 'success');
                       }}
                     >
-                      <MessageSquare size={14} /> {lang === 'vi' ? 'Trao đổi trong SRE Chat' : 'Discuss in SRE Chat'}
+                      <MessageSquare size={14} /> {isVi ? 'Trao đổi trong Chat SRE' : 'Discuss in SRE Chat'}
                     </button>
                   }
                 />
@@ -3602,13 +3679,15 @@ export default function App() {
             <div className="modal-header">
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
                 <Calendar size={18} color="var(--accent-primary)" />
-                Chi Tiết Sự Cố: {selectedHeatmapCell.date} ({String(selectedHeatmapCell.hour).padStart(2, '0')}:00 - {String(selectedHeatmapCell.hour).padStart(2, '0')}:59)
-                <span className="badge badge-error" style={{ fontSize: '0.72rem' }}>{selectedHeatmapCell.count} lỗi</span>
+                {isVi ? 'Chi Tiết Sự Cố:' : 'Incident Details:'} {selectedHeatmapCell.date} ({String(selectedHeatmapCell.hour).padStart(2, '0')}:00 - {String(selectedHeatmapCell.hour).padStart(2, '0')}:59)
+                <span className="badge badge-error" style={{ fontSize: '0.72rem' }}>
+                  {formatNumberByLang(selectedHeatmapCell.count, lang)} {isVi ? 'lỗi' : 'errors'}
+                </span>
               </span>
               <button
                 className="toast-close"
                 onClick={() => setSelectedHeatmapCell(null)}
-                aria-label="Đóng"
+                aria-label={isVi ? 'Đóng' : 'Close'}
                 style={{ position: 'static', background: 'transparent', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', padding: '0.25rem', borderRadius: '6px' }}
               >
                 <X size={18} />
@@ -3616,7 +3695,7 @@ export default function App() {
             </div>
             <div className="modal-body" style={{ maxHeight: '420px', overflowY: 'auto' }}>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-                Danh sách các sự cố lỗi ghi nhận trong khung giờ đã chọn từ hệ thống:
+                {isVi ? 'Danh sách các sự cố lỗi ghi nhận trong khung giờ đã chọn từ hệ thống:' : 'Error incidents recorded in the selected hour:'}
               </p>
               {(() => {
                 const cellLogs = (anomalies?.anomalies || []).filter(a => {
@@ -3634,7 +3713,9 @@ export default function App() {
                 if (cellLogs.length === 0) {
                   return (
                     <div style={{ padding: '1rem', background: 'var(--bg-input)', borderRadius: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      Không tìm thấy bản ghi chi tiết trong bộ đệm gần nhất (đã được lưu trữ dài hạn tại OpenSearch).
+                      {isVi
+                        ? 'Không tìm thấy bản ghi chi tiết trong bộ đệm gần nhất (đã được lưu trữ dài hạn tại OpenSearch).'
+                        : 'No detailed records found in the recent buffer (archived in OpenSearch).'}
                     </div>
                   );
                 }
@@ -3656,7 +3737,9 @@ export default function App() {
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
                           <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>{log.service}</span>
-                          <span className="badge badge-error" style={{ fontSize: '0.65rem' }}>{log.level}</span>
+                          <span className="badge badge-error" style={{ fontSize: '0.65rem' }}>
+                            {LEVEL_MAP[lang]?.[(log.level || 'INFO').toUpperCase()] || log.level}
+                          </span>
                         </div>
                         <div style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--text-primary)' }}>
                           {log.message}
@@ -3690,7 +3773,12 @@ export default function App() {
           setActiveTab('overview');
           setIsReportMenuOpen(true);
           setUnreadSreCount(0);
-          addToast(lang === 'vi' ? `Chào mừng ${u.displayName} (${u.role.toUpperCase()})` : `Welcome ${u.displayName}`, 'success');
+          addToast(
+            isVi
+              ? `Chào mừng ${u.displayName} (${mapRoleLabel(u.role, lang)})`
+              : `Welcome ${u.displayName} (${mapRoleLabel(u.role, lang)})`,
+            'success'
+          );
         }}
         lang={lang}
       />
@@ -3732,7 +3820,7 @@ export default function App() {
         handleRunRetentionCleanup={handleRunRetentionCleanup}
         isCleaningRetention={isCleaningRetention}
         currentUser={currentUser}
-        formatVnDateTime={formatVnDateTime}
+        formatVnDateTime={(ts) => formatDateTimeByLang(ts, lang)}
         handleExportCsv={handleExportCsv}
         handleExportExcel={handleExportExcel}
       />
@@ -3755,7 +3843,7 @@ export default function App() {
       />
 
       {/* ── MOBILE BOTTOM NAVIGATION BAR (5 TAB CỐT LÕI GIỐNG MOBILE APP) ── */}
-      <nav className="mobile-bottom-nav" aria-label="Thanh điều hướng di động">
+      <nav className="mobile-bottom-nav" aria-label={isVi ? 'Thanh điều hướng di động' : 'Mobile navigation bar'}>
         {mobileBottomNavItems.map(({ id, icon: Icon, label, badge }) => {
           const isActive = id === 'account' ? (isAdminDropdownOpen || activeTab === 'users' || activeTab === 'cron' || isAdminSettingsOpen || isPasswordChangeOpen) : activeTab === id;
           return (

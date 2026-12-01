@@ -10,13 +10,16 @@ export default function CustomSelect({
   onChange,
   options = [],
   children,
-  placeholder = 'Chọn một tùy chọn...',
+  placeholder,
+  lang = 'vi',
   className = '',
   style = {},
   id,
   disabled = false,
   'aria-label': ariaLabel
 }) {
+  const isVi = lang === 'vi';
+  const effectivePlaceholder = placeholder || (isVi ? 'Chọn một tùy chọn...' : 'Select an option...');
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -99,7 +102,7 @@ export default function CustomSelect({
       <button
         type="button"
         disabled={disabled}
-        aria-label={ariaLabel || placeholder}
+        aria-label={ariaLabel || effectivePlaceholder}
         aria-expanded={isOpen}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         className="custom-select-trigger"
@@ -126,7 +129,7 @@ export default function CustomSelect({
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption ? selectedOption.label : effectivePlaceholder}
         </span>
         <ChevronDown
           size={14}
@@ -163,7 +166,7 @@ export default function CustomSelect({
         >
           {parsedOptions.length === 0 ? (
             <div style={{ padding: '0.5rem', fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-              Không có tùy chọn
+              {isVi ? 'Không có tùy chọn' : 'No options'}
             </div>
           ) : (
             parsedOptions.map(opt => {

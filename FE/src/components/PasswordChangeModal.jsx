@@ -59,7 +59,7 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
             <KeyRound size={20} color="var(--accent-primary)" />
             {isVi ? 'Đổi Mật Khẩu' : 'Change Password'}
           </span>
-          <button className="toast-close" onClick={onClose} aria-label="Close" style={{ position: 'static' }}>
+          <button className="toast-close" onClick={onClose} aria-label={isVi ? 'Đóng' : 'Close'} style={{ position: 'static' }}>
             <X size={18} />
           </button>
         </div>

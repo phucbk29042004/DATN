@@ -1,55 +1,196 @@
 export const LEVEL_MAP = {
   vi: {
     INFO: 'Thông tin',
-    WARN: 'Cảnh báo',
+    WARN: 'Chú ý',
     ERROR: 'Lỗi',
     FATAL: 'Nghiêm trọng'
   },
   en: {
-    INFO: 'INFO',
-    WARN: 'WARN',
-    ERROR: 'ERROR',
-    FATAL: 'FATAL'
+    INFO: 'Info',
+    WARN: 'Warning',
+    ERROR: 'Error',
+    FATAL: 'Fatal'
   }
 };
 
+export function getLocaleCode(lang = 'vi') {
+  return lang === 'en' ? 'en-US' : 'vi-VN';
+}
+
+export function formatNumberByLang(val, lang = 'vi') {
+  const num = Number(val ?? 0);
+  return Number.isNaN(num) ? '0' : num.toLocaleString(getLocaleCode(lang));
+}
+
+export function formatDateTimeByLang(timestamp, lang = 'vi', includeSeconds = true) {
+  if (!timestamp || timestamp === '—') return '—';
+  let normalized = timestamp;
+  if (typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(timestamp) && !timestamp.includes('T')) {
+    normalized = timestamp.replace(' ', 'T') + 'Z';
+  }
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return String(timestamp);
+  const locale = getLocaleCode(lang);
+  const datePart = d.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const timePart = d.toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(includeSeconds ? { second: '2-digit' } : {})
+  });
+  return `${datePart} ${timePart}`;
+}
+
+export function formatDateByLang(timestamp, lang = 'vi') {
+  if (!timestamp) return '—';
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return String(timestamp);
+  return d.toLocaleDateString(getLocaleCode(lang), { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+export function mapLevelLabel(level, lang = 'vi') {
+  const key = String(level || 'INFO').toUpperCase();
+  return LEVEL_MAP[lang]?.[key] || LEVEL_MAP.vi[key] || key;
+}
+
+export function mapRoleLabel(role, lang = 'vi') {
+  const isAdmin = String(role || '').toLowerCase() === 'admin';
+  if (lang === 'en') return isAdmin ? 'Admin' : 'Viewer';
+  return isAdmin ? 'Quản trị viên' : 'Người xem';
+}
+
+export function mapIncidentStatus(status, lang = 'vi') {
+  const s = String(status || 'NEW').toUpperCase();
+  if (lang === 'en') {
+    if (s === 'RESOLVED') return 'RESOLVED';
+    if (s === 'ACKNOWLEDGED' || s === 'ACK') return 'ACKNOWLEDGED';
+    return 'NEW';
+  }
+  if (s === 'RESOLVED') return 'ĐÃ XỬ LÝ';
+  if (s === 'ACKNOWLEDGED' || s === 'ACK') return 'ĐÃ TIẾP NHẬN';
+  return 'MỚI';
+}
+
+export function getPriorityTooltip(priority, lang = 'vi') {
+  const p = String(priority || '').toUpperCase();
+  if (lang === 'en') {
+    if (p === 'P1') return 'P1 - Critical Priority';
+    if (p === 'P2') return 'P2 - High Priority';
+    if (p === 'P3') return 'P3 - Medium Priority';
+    return p;
+  }
+  if (p === 'P1') return 'P1 - Mức ưu tiên Khẩn cấp';
+  if (p === 'P2') return 'P2 - Mức ưu tiên Nghiêm trọng';
+  if (p === 'P3') return 'P3 - Mức ưu tiên Trung bình';
+  return p;
+}
+
+export function mapHealthStatus(status, lang = 'vi') {
+  const s = String(status || 'CHECKING').toUpperCase();
+  const map = {
+    vi: { HEALTHY: 'Ổn định', WARNING: 'Chú ý', DEGRADED: 'Suy giảm', UNHEALTHY: 'Mất kết nối', CHECKING: 'Đang kiểm tra...' },
+    en: { HEALTHY: 'Healthy', WARNING: 'Warning', DEGRADED: 'Degraded', UNHEALTHY: 'Unhealthy', CHECKING: 'Checking...' }
+  };
+  return map[lang]?.[s] || s;
+}
+
+export function mapCronStatus(status, lang = 'vi') {
+  const s = String(status || '').toUpperCase();
+  const map = {
+    vi: { SUCCESS: 'Thành công', COMPLETED: 'Hoàn tất', FAILED: 'Thất bại', ERROR: 'Lỗi', RUNNING: 'Đang chạy', SKIPPED: 'Bỏ qua' },
+    en: { SUCCESS: 'Success', COMPLETED: 'Completed', FAILED: 'Failed', ERROR: 'Error', RUNNING: 'Running', SKIPPED: 'Skipped' }
+  };
+  return map[lang]?.[s] || status || '—';
+}
+
+export function mapAuditAction(action, lang = 'vi') {
+  const a = String(action || '').toUpperCase();
+  const map = {
+    vi: {
+      UPDATE_CONFIG: 'Cập nhật cấu hình',
+      ENABLE_MAINTENANCE: 'Bật tạm ngừng cảnh báo',
+      DISABLE_MAINTENANCE: 'Tắt tạm ngừng cảnh báo',
+      USER_CREATE: 'Tạo tài khoản',
+      USER_UPDATE: 'Cập nhật tài khoản',
+      USER_DELETE: 'Xóa tài khoản',
+      UPDATE_AVATAR: 'Cập nhật ảnh đại diện',
+      UPDATE_INCIDENT_STATUS: 'Cập nhật trạng thái sự cố',
+      ASSIGN_INCIDENT: 'Phân công xử lý sự cố',
+      ADD_INCIDENT_NOTE: 'Thêm ghi chú sự cố',
+      RUN_RETENTION_CLEANUP: 'Chạy dọn dẹp log cũ',
+      TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày',
+      LOGIN: 'Đăng nhập'
+    },
+    en: {
+      UPDATE_CONFIG: 'Update Configuration',
+      ENABLE_MAINTENANCE: 'Enable Maintenance Mode',
+      DISABLE_MAINTENANCE: 'Disable Maintenance Mode',
+      USER_CREATE: 'Create Account',
+      USER_UPDATE: 'Update Account',
+      USER_DELETE: 'Delete Account',
+      UPDATE_AVATAR: 'Update Avatar',
+      UPDATE_INCIDENT_STATUS: 'Update Incident Status',
+      ASSIGN_INCIDENT: 'Assign Incident',
+      ADD_INCIDENT_NOTE: 'Add Incident Note',
+      RUN_RETENTION_CLEANUP: 'Run Retention Cleanup',
+      TRIGGER_DAILY_DIGEST: 'Trigger Daily Digest',
+      LOGIN: 'Sign In'
+    }
+  };
+  return map[lang]?.[a] || action || '—';
+}
+
+export function mapDetectionMethod(method, lang = 'vi') {
+  if (!method) return '—';
+  const m = String(method);
+  if (lang === 'en') return m;
+  const map = {
+    'Rule-based': 'Theo quy tắc',
+    'Statistical (Z-Score)': 'Thống kê (Z-Score)',
+    'Z-Score': 'Thống kê (Z-Score)',
+    'ML (Isolation Forest)': 'Học máy (Isolation Forest)',
+    'ML (Logistic Regression)': 'Học máy (Logistic Regression)'
+  };
+  return map[m] || m;
+}
+
 export const translations = {
   vi: {
-    brand: "Hệ Thống Phân Tích Log",
+    brand: "Bảng Điều Khiển Phân Tích Log",
     navOverview: "Tổng Quan Hệ Thống",
     navAnomalies: "Phát Hiện Bất Thường",
     navSearch: "Tìm Kiếm Log",
-    navTemplates: "Khai Phá Template",
+    navTemplates: "Khai Phá Mẫu Log",
 
-    headerTitleOverview: "Hệ Thống Giám Sát Log & Bất Thường Realtime",
-    headerTitleAnomalies: "Phân Tích Bất Thường",
+    headerTitleOverview: "Hệ Thống Giám Sát Log & Bất Thường Thời Gian Thực",
+    headerTitleAnomalies: "Phân Tích Sự Kiện Bất Thường",
     headerTitleSearch: "Truy Vấn & Phân Tích Log Chi Tiết",
-    headerTitleTemplates: "Trích Xuất Mẫu Template Log",
-    liveIngestion: "Đang Nhận Log Realtime",
+    headerTitleTemplates: "Trích Xuất Mẫu Log",
+    liveIngestion: "Đang Nhận Log Thời Gian Thực",
 
     kpiTotalLogs: "Tổng Số Log (24h)",
-    kpiAnomalies: "Phát Hiện Bất Thường",
-    kpiTemplates: "Số Template Miner",
+    kpiAnomalies: "Sự Kiện Bất Thường",
+    kpiTemplates: "Số Mẫu Log",
     kpiLatency: "Độ Trễ Phân Tích",
     kpiLogsTrend: "so với giờ trước",
-    kpiFatalAlerts: "cảnh báo mức FATAL mới",
+    kpiFatalAlerts: "cảnh báo mức Nghiêm trọng mới",
     kpiDrainActive: "Thuật toán Drain đang chạy",
-    kpiRealtimeStream: "Xử lý dòng thời gian thực",
+    kpiRealtimeStream: "Xử lý luồng thời gian thực",
+    kpiLogsPerMin: "Log/phút (Thời gian thực)",
 
     chartIngestionTitle: "Tốc Độ Thu Thập & Bất Thường Theo Thời Gian",
     chartSeverityTitle: "Phân Phối Mức Độ Nghiêm Trọng",
-    chartLogsIngested: "Tổng Log Ingest",
-    chartAnomaliesDetected: "Bất Thường Phát Hiện",
+    chartLogsIngested: "Tổng Log Thu Thập",
+    chartAnomaliesDetected: "Sự Kiện Bất Thường",
 
-    tableTitle: "Danh Sách Log Streams & Anomalies Realtime",
-    searchPlaceholder: "Nhập từ khóa tìm kiếm (VD: block, ERROR, connection...)",
-    filterAllLevels: "Tất cả Mức Độ",
+    tableTitle: "Danh Sách Luồng Log & Sự Kiện Bất Thường Thời Gian Thực",
+    searchPlaceholder: "Nhập từ khóa tìm kiếm (VD: lỗi kết nối, hết thời gian chờ...)",
+    filterAllLevels: "Tất cả mức độ",
 
     colTime: "Thời Gian",
     colService: "Dịch Vụ",
-    colLevel: "Mức Độ",
+    colLevel: "Mức Độ Nghiêm Trọng",
     colMessage: "Thông Điệp Log",
-    colScore: "Độ Bất Thường",
+    colScore: "Điểm Bất Thường",
     colRule: "Quy Tắc Kích Hoạt",
     colLifecycle: "Trạng Thái & Thao Tác",
 
@@ -59,12 +200,12 @@ export const translations = {
     langEN: "English",
 
     // Anomaly Tab UI
-    anomalyTier1Title: "Tầng 1: Rule-Based Anomaly Detector",
-    anomalyTier1Desc: "Phát hiện từ khóa lỗi nghiêm trọng (Fatal Keywords) & vượt ngưỡng tần suất ERROR/FATAL trong khung thời gian (Time Window).",
-    anomalyTier2Title: "Tầng 2: Statistical Detector (Z-Score & Moving Average)",
-    anomalyTier2Desc: "Phân tích biến động tần suất đột biến của log bằng phương pháp thống kê Z-score và trung bình động.",
-    anomalyTier3Title: "Tầng 3: Template Mining (Drain) + ML Classifier",
-    anomalyTier3Desc: "Trích xuất Event Count Vector từ cây Drain parse tree và phân loại chuỗi bất thường bằng Isolation Forest / Logistic Regression.",
+    anomalyTier1Title: "Tầng 1: Bộ Phát Hiện Bất Thường Theo Quy Tắc",
+    anomalyTier1Desc: "Phát hiện từ khóa lỗi nghiêm trọng & vượt ngưỡng tần suất Lỗi/Nghiêm trọng trong khung thời gian.",
+    anomalyTier2Title: "Tầng 2: Bộ Phát Hiện Thống Kê (Z-Score & Trung Bình Động)",
+    anomalyTier2Desc: "Phân tích biến động tần suất đột biến của log bằng phương pháp thống kê Z-Score và trung bình động.",
+    anomalyTier3Title: "Tầng 3: Khai Phá Mẫu Log (Drain) + Bộ Phân Loại Học Máy",
+    anomalyTier3Desc: "Trích xuất vector đếm sự kiện từ cây phân tích Drain và phân loại chuỗi bất thường bằng Isolation Forest / Logistic Regression.",
 
     // Search Tab UI
     searchFilterTitle: "Bộ Lọc Truy Vấn Nâng Cao",
@@ -73,30 +214,30 @@ export const translations = {
     searchToLabel: "Thời gian kết thúc",
     btnSearch: "Truy Vấn Ngay",
     quickTimeTitle: "Chọn nhanh khoảng thời gian:",
-    quick1h: "1 Giờ Qua",
-    quick24h: "24 Giờ Qua",
-    quick7d: "7 Ngày Qua",
+    quick1h: "1h qua",
+    quick24h: "24h qua",
+    quick7d: "7d qua",
 
     // Templates Tab UI
-    templateTreeTitle: "Mẫu Log Tự Động (Drain Mining)",
-    templateTreeDesc: "Thuật toán Drain tự động gom nhóm các dòng log tương tự thành Mẫu (Template) cố định và thay thế biến động bằng ký tự đại diện (*).",
+    templateTreeTitle: "Mẫu Log Tự Động (Khai Phá Drain)",
+    templateTreeDesc: "Thuật toán Drain tự động gom nhóm các dòng log tương tự thành Mẫu log cố định và thay thế biến động bằng ký tự đại diện (*).",
 
     navSettings: "Cấu Hình & Cảnh Báo",
     headerTitleSettings: "Quản Lý Cấu Hình Quy Tắc & Cảnh Báo Đa Kênh",
     btnExportCsv: "Xuất Báo Cáo CSV",
     modalLogDetailTitle: "Chi Tiết Dòng Log",
     configTitle: "Cấu Hình Hệ Thống & Cảnh Báo",
-    configThresholdLabel: "Ngưỡng Anomaly Score Kích Hoạt Cảnh Báo (0.0 - 1.0)",
-    configDiscordSection: "Kênh Cảnh Báo Discord Webhook (Tức thời)",
-    configDiscordEnable: "Bật cảnh báo qua Discord Webhook",
-    configDiscordUrlLabel: "Discord Webhook URL",
-    configEmailSection: "Kênh Cảnh Báo Email SMTP (Báo cáo sự cố)",
-    configEmailEnable: "Bật cảnh báo qua Email (SMTP)",
-    configReceiverEmailLabel: "Email nhận thông báo (Receiver Email)",
-    configSmtpHostLabel: "SMTP Host (VD: smtp.gmail.com)",
-    configSmtpPortLabel: "SMTP Port (587 hoặc 465)",
+    configThresholdLabel: "Ngưỡng Điểm Bất Thường Kích Hoạt Cảnh Báo (0.0 - 1.0)",
+    configDiscordSection: "Kênh Cảnh Báo Discord (Thời gian thực)",
+    configDiscordEnable: "Bật cảnh báo qua Discord",
+    configDiscordUrlLabel: "Đường dẫn Webhook Discord",
+    configEmailSection: "Kênh Cảnh Báo Email (Báo cáo sự cố)",
+    configEmailEnable: "Bật cảnh báo qua Email",
+    configReceiverEmailLabel: "Email nhận thông báo",
+    configSmtpHostLabel: "Máy chủ SMTP (VD: smtp.gmail.com)",
+    configSmtpPortLabel: "Cổng SMTP (587 hoặc 465)",
     configSmtpUserLabel: "Tài khoản Gmail gửi đi",
-    configSmtpPassLabel: "Mật khẩu ứng dụng Gmail (App Password)",
+    configSmtpPassLabel: "Mật khẩu ứng dụng Gmail",
     configSaveBtn: "Lưu Cấu Hình",
 
     // Log messages translated
@@ -104,14 +245,14 @@ export const translations = {
     msgDbTimeout: "Kết nối Cơ sở dữ liệu thất bại: Hết thời gian chờ kết nối tới PostgreSQL Master tại 10.0.4.12:5432",
     msgOrderOk: "Đơn hàng #ORD-98421 đã xử lý thành công cho khách hàng customer_id=8831",
     msgCpuHigh: "Phát hiện mức sử dụng CPU quá cao trên node-worker-03 (88.4%)",
-    msgOom: "Ngoại lệ tràn bộ nhớ (Out of Memory) trong quá trình thực thi truy vấn ElasticSearch",
+    msgOom: "Ngoại lệ tràn bộ nhớ trong quá trình thực thi truy vấn OpenSearch",
     msgSessionCreated: "Tạo phiên làm việc thành công mã session token_id=tk_9812497",
 
     // AI Assistant UI
     aiAssistantTitle: "Trợ lý cá nhân",
     aiWelcome: "Xin chào! Tôi là Trợ lý cá nhân LogPulse.",
-    aiWelcomeDesc: "Hãy hỏi tôi bất cứ điều gì về log, anomaly hoặc cách khắc phục sự cố hệ thống.",
-    aiInputPlaceholder: "Nhập câu hỏi về log, anomaly...",
+    aiWelcomeDesc: "Hãy hỏi tôi bất cứ điều gì về log, sự kiện bất thường hoặc cách khắc phục sự cố hệ thống.",
+    aiInputPlaceholder: "Nhập câu hỏi về log, sự kiện bất thường...",
     aiAnalyzing: "Đang phân tích...",
     aiExplainBtn: "Phân tích cùng AI",
     aiExplainResult: "Kết quả phân tích AI",
@@ -122,9 +263,9 @@ export const translations = {
     btnPipelineHealth: "Sức Khỏe Pipeline",
     btnLogin: "Đăng Nhập",
     btnLogout: "Đăng Xuất",
-    roleAdmin: "Quản Trị (Admin)",
-    roleViewer: "Giám Sát (Viewer)",
-    viewerNotice: "Tài khoản Viewer chỉ có quyền xem dữ liệu, không thể lưu cấu hình hệ thống.",
+    roleAdmin: "Quản trị viên",
+    roleViewer: "Người xem",
+    viewerNotice: "Tài khoản Người xem chỉ có quyền xem dữ liệu, không thể lưu cấu hình hệ thống.",
 
     // Incident Lifecycle & Maintenance UI
     incidentStatusNew: "MỚI",
@@ -134,18 +275,18 @@ export const translations = {
     btnResolve: "Xử lý xong",
     btnAddNote: "Ghi chú",
     filterStatusAll: "Tất cả trạng thái",
-    maintenanceBanner: "HỆ THỐNG ĐANG TRONG CHẾ ĐỘ BẢO TRÌ (Tạm ngừng gửi cảnh báo Discord & Email)",
-    maintenanceTitle: "Chế Độ Bảo Trì & Tắt Cảnh Báo (Silence Alerts)",
-    maintenanceEnable: "Kích hoạt chế độ bảo trì",
-    maintenanceDurationLabel: "Thời hạn bảo trì (Phút)",
-    alertKeywordsTitle: "Từ Khóa Kích Hoạt Cảnh Báo (Alert Keywords)",
+    maintenanceBanner: "HỆ THỐNG ĐANG TẠM NGỪNG CẢNH BÁO (Chế độ bảo trì: tạm tắt gửi cảnh báo Discord & Email)",
+    maintenanceTitle: "Tạm Ngừng Cảnh Báo (Chế độ bảo trì)",
+    maintenanceEnable: "Kích hoạt tạm ngừng cảnh báo",
+    maintenanceDurationLabel: "Thời hạn tạm ngừng (Phút)",
+    alertKeywordsTitle: "Từ Khóa Kích Hoạt Cảnh Báo",
 
     // Scheduled Reports & Retention UI
-    digestTitle: "Báo Cáo Tự Động Định Kỳ (Daily Digest)",
-    digestDesc: "Tự động tổng hợp và gửi bản báo cáo ca trực 24h qua Discord & Email mỗi ngày lúc 08:00 sáng.",
-    digestEnable: "Bật tự động gửi báo cáo Daily Digest",
+    digestTitle: "Báo Cáo Tổng Hợp Hằng Ngày",
+    digestDesc: "Tự động tổng hợp và gửi báo cáo tổng hợp hằng ngày (24h) qua Discord & Email mỗi ngày lúc 08:00 sáng.",
+    digestEnable: "Bật tự động gửi báo cáo tổng hợp hằng ngày",
     btnTriggerDigest: "Gửi Báo Cáo 24h Ngay",
-    retentionTitle: "Chính Sách Lưu Giữ Log (Log Retention Policy)",
+    retentionTitle: "Chính Sách Lưu Giữ Log",
     retentionDesc: "Tự động dọn dẹp các log cũ trong OpenSearch để tối ưu dung lượng lưu trữ.",
     retentionDaysLabel: "Thời gian lưu trữ tối đa (Số ngày)",
     retentionAutoCleanup: "Tự động dọn dẹp log quá hạn lúc 00:00 hàng ngày",
@@ -158,25 +299,26 @@ export const translations = {
     navSearch: "Log Search (OpenSearch)",
     navTemplates: "Template Mining (Drain)",
 
-    headerTitleOverview: "Realtime Log Monitoring & Anomaly Detection System",
-    headerTitleAnomalies: "Anomaly Analytics (Rule, Statistical & Drain ML)",
+    headerTitleOverview: "Realtime Log Monitoring & Anomaly Detection Dashboard",
+    headerTitleAnomalies: "Anomaly Event Analytics",
     headerTitleSearch: "Log Search & Deep Analytics",
-    headerTitleTemplates: "Template Pattern Extraction (Drain Mining)",
+    headerTitleTemplates: "Log Template Extraction (Drain)",
     liveIngestion: "Live Ingestion Active",
 
     kpiTotalLogs: "Total Logs (24h)",
-    kpiAnomalies: "Anomalies Detected",
-    kpiTemplates: "Template Patterns",
+    kpiAnomalies: "Anomaly Events",
+    kpiTemplates: "Log Templates",
     kpiLatency: "Pipeline Latency",
     kpiLogsTrend: "vs previous hour",
-    kpiFatalAlerts: "new FATAL alerts",
+    kpiFatalAlerts: "new Fatal alerts",
     kpiDrainActive: "Drain Mining Active",
     kpiRealtimeStream: "Realtime Streaming",
+    kpiLogsPerMin: "Logs/min (Realtime)",
 
-    chartIngestionTitle: "Ingestion Throughput & Anomalies Over Time",
-    chartSeverityTitle: "Log Severity Distribution",
+    chartIngestionTitle: "Ingestion Throughput & Anomaly Events Over Time",
+    chartSeverityTitle: "Severity Distribution",
     chartLogsIngested: "Total Ingested Logs",
-    chartAnomaliesDetected: "Anomalies Detected",
+    chartAnomaliesDetected: "Anomaly Events",
 
     tableTitle: "Realtime Log Streams & Anomaly Events",
     searchPlaceholder: "Search logs by keyword (e.g. block, ERROR, connection...)",
@@ -184,7 +326,7 @@ export const translations = {
 
     colTime: "Timestamp",
     colService: "Service",
-    colLevel: "Level",
+    colLevel: "Severity",
     colMessage: "Log Message",
     colScore: "Anomaly Score",
     colRule: "Triggered Rule",
@@ -192,16 +334,16 @@ export const translations = {
 
     themeLight: "Light Mode",
     themeDark: "Dark Mode",
-    langVN: "Tiếng Việt",
+    langVN: "Vietnamese",
     langEN: "English",
 
     // Anomaly Tab UI
     anomalyTier1Title: "Tier 1: Rule-Based Anomaly Detector",
-    anomalyTier1Desc: "Detects fatal keywords and frequency thresholds within time windows.",
+    anomalyTier1Desc: "Detects fatal keywords and Error/Fatal frequency thresholds within time windows.",
     anomalyTier2Title: "Tier 2: Statistical Detector (Z-Score & Moving Average)",
-    anomalyTier2Desc: "Analyzes log frequency surges using statistical Z-score standard deviation.",
+    anomalyTier2Desc: "Analyzes log frequency surges using statistical Z-Score and moving average.",
     anomalyTier3Title: "Tier 3: Template Mining (Drain) + ML Classifier",
-    anomalyTier3Desc: "Extracts Event Count Vectors from Drain trees for Isolation Forest classification.",
+    anomalyTier3Desc: "Extracts Event Count Vectors from Drain trees for Isolation Forest / Logistic Regression classification.",
 
     // Search Tab UI
     searchFilterTitle: "Advanced Query Filters",
@@ -210,9 +352,9 @@ export const translations = {
     searchToLabel: "End Time",
     btnSearch: "Execute Search",
     quickTimeTitle: "Quick Time Ranges:",
-    quick1h: "Past 1 Hour",
-    quick24h: "Past 24 Hours",
-    quick7d: "Past 7 Days",
+    quick1h: "Last 1h",
+    quick24h: "Last 24h",
+    quick7d: "Last 7d",
 
     // Templates Tab UI
     templateTreeTitle: "Drain Log Template Mining",
@@ -223,8 +365,8 @@ export const translations = {
     btnExportCsv: "Export CSV Report",
     modalLogDetailTitle: "Log Inspection Detail",
     configTitle: "System Settings & Alerts",
-    configThresholdLabel: "Anomaly Score Trigger Threshold (0.0 - 1.0)",
-    configDiscordSection: "Discord Webhook Alert Channel (Realtime)",
+    configThresholdLabel: "Anomaly Score Alert Trigger Threshold (0.0 - 1.0)",
+    configDiscordSection: "Discord Alert Channel (Realtime)",
     configDiscordEnable: "Enable Discord Webhook Alerts",
     configDiscordUrlLabel: "Discord Webhook URL",
     configEmailSection: "Email Alert Channel (Incident Reports)",
@@ -241,14 +383,14 @@ export const translations = {
     msgDbTimeout: "Database connection failed: Timeout connecting to PostgreSQL master at 10.0.4.12:5432",
     msgOrderOk: "Order #ORD-98421 successfully processed for customer_id=8831",
     msgCpuHigh: "High CPU utilization detected on node-worker-03 (88.4%)",
-    msgOom: "Out of memory exception during ElasticSearch query execution window",
+    msgOom: "Out of memory exception during OpenSearch query execution window",
     msgSessionCreated: "User session created token_id=tk_9812497",
 
     // AI Assistant UI
     aiAssistantTitle: "Personal Assistant",
     aiWelcome: "Hello! I am your LogPulse Assistant.",
-    aiWelcomeDesc: "Ask me anything about logs, anomalies, or system troubleshooting.",
-    aiInputPlaceholder: "Ask about logs, anomalies...",
+    aiWelcomeDesc: "Ask me anything about logs, anomaly events, or system troubleshooting.",
+    aiInputPlaceholder: "Ask about logs, anomaly events...",
     aiAnalyzing: "Analyzing...",
     aiExplainBtn: "Analyze with AI",
     aiExplainResult: "AI Analysis Result",

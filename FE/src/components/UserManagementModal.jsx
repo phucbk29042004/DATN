@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Users, UserPlus, Edit3, Trash2, X, Shield, User, RefreshCw, Check, AlertCircle } from 'lucide-react';
 import { API_BASE } from '../config.js';
+import { formatDateTimeByLang, mapRoleLabel } from '../i18n.js';
 import CustomSelect from './CustomSelect.jsx';
 
 function getToken() {
   return sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
 }
 
-export default function UserManagementModal({ isOpen, onClose, currentUser, addToast, onUsersChanged }) {
+export default function UserManagementModal({ isOpen, onClose, currentUser, addToast, onUsersChanged, lang = 'vi' }) {
+  const isVi = lang === 'vi';
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -40,14 +42,14 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
         }
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Không thể tải danh sách tài khoản');
+      if (!res.ok) throw new Error(data.error || (isVi ? 'Không thể tải danh sách tài khoản' : 'Failed to load user list'));
       setUsers(data.users || []);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isVi]);
 
   useEffect(() => {
     if (isOpen) {
@@ -64,7 +66,7 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
     e.preventDefault();
     setError(null);
     if (!newUsername.trim() || !newPassword) {
-      setError('Vui lòng nhập tên đăng nhập và mật khẩu.');
+      setError(isVi ? 'Vui lòng nhập tên đăng nhập và mật khẩu.' : 'Please enter username and password.');
       return;
     }
     setSubmitting(true);
@@ -84,9 +86,14 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
         })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Không thể tạo tài khoản');
+      if (!res.ok) throw new Error(data.error || (isVi ? 'Không thể tạo tài khoản' : 'Failed to create user'));
 
-      addToast(`Đã tạo tài khoản @${data.user.username} (${data.user.role.toUpperCase()})`, 'success');
+      addToast(
+        isVi
+          ? `Đã tạo tài khoản @${data.user.username} (${mapRoleLabel(data.user.role, lang)})`
+          : `Created account @${data.user.username} (${mapRoleLabel(data.user.role, lang)})`,
+        'success'
+      );
       setNewUsername('');
       setNewDisplayName('');
       setNewPassword('');
@@ -130,9 +137,12 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
         })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Không thể cập nhật tài khoản');
+      if (!res.ok) throw new Error(data.error || (isVi ? 'Không thể cập nhật tài khoản' : 'Failed to update user'));
 
-      addToast(`Đã cập nhật tài khoản @${data.user.username}`, 'success');
+      addToast(
+        isVi ? `Đã cập nhật tài khoản @${data.user.username}` : `Updated account @${data.user.username}`,
+        'success'
+      );
       setEditingUser(null);
       setEditPassword('');
       await fetchUsers();
@@ -156,9 +166,12 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
         }
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Không thể xóa tài khoản');
+      if (!res.ok) throw new Error(data.error || (isVi ? 'Không thể xóa tài khoản' : 'Failed to delete user'));
 
-      addToast(`Đã xóa tài khoản @${user.username}`, 'success');
+      addToast(
+        isVi ? `Đã xóa tài khoản @${user.username}` : `Deleted account @${user.username}`,
+        'success'
+      );
       setConfirmDeleteId(null);
       await fetchUsers();
       onUsersChanged?.();
@@ -175,9 +188,9 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 700, fontSize: '1.02rem' }}>
             <Users size={19} color="var(--accent-primary)" />
-            Quản Lý Tài Khoản & Phân Quyền ({users.length})
+            {isVi ? `Quản Lý Tài Khoản & Phân Quyền (${users.length})` : `User & Role Management (${users.length})`}
           </span>
-          <button className="toast-close" onClick={onClose} aria-label="Đóng" style={{ position: 'static' }}>
+          <button className="toast-close" onClick={onClose} aria-label={isVi ? 'Đóng' : 'Close'} style={{ position: 'static' }}>
             <X size={18} />
           </button>
         </div>
@@ -186,7 +199,9 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
           {/* Toolbar */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Tạo tài khoản Viewer/Admin để sử dụng Chat SRE 1-1 và phân công xử lý sự cố.
+              {isVi
+                ? 'Tạo tài khoản Người xem hoặc Quản trị viên để sử dụng Chat SRE 1-1 và phân công xử lý sự cố.'
+                : 'Create Viewer or Admin accounts for 1-to-1 SRE Chat and incident assignment.'}
             </span>
             <div style={{ display: 'flex', gap: '0.45rem' }}>
               <button
@@ -196,7 +211,7 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                 disabled={loading}
                 style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
               >
-                <RefreshCw size={14} className={loading ? 'spin' : ''} /> Làm mới
+                <RefreshCw size={14} className={loading ? 'spin' : ''} /> {isVi ? 'Làm mới' : 'Refresh'}
               </button>
               <button
                 type="button"
@@ -208,7 +223,7 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                 }}
                 style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
               >
-                <UserPlus size={14} /> {showCreateForm ? 'Đóng Form' : 'Tạo Tài Khoản'}
+                <UserPlus size={14} /> {showCreateForm ? (isVi ? 'Đóng Biểu Mẫu' : 'Close Form') : (isVi ? 'Tạo Tài Khoản' : 'Create User')}
               </button>
             </div>
           </div>
@@ -246,13 +261,13 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
             >
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Tên đăng nhập *
+                  {isVi ? 'Tên đăng nhập *' : 'Username *'}
                 </label>
                 <input
                   type="text"
                   className="search-input"
                   style={{ width: '100%', padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
-                  placeholder="vd: viewer2"
+                  placeholder={isVi ? 'vd: nguoixem2' : 'e.g. viewer2'}
                   value={newUsername}
                   onChange={e => setNewUsername(e.target.value)}
                   required
@@ -260,20 +275,20 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Tên hiển thị
+                  {isVi ? 'Tên hiển thị' : 'Display Name'}
                 </label>
                 <input
                   type="text"
                   className="search-input"
                   style={{ width: '100%', padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
-                  placeholder="vd: Giám Sát Viên 2"
+                  placeholder={isVi ? 'vd: Người Xem 2' : 'e.g. SRE Viewer 2'}
                   value={newDisplayName}
                   onChange={e => setNewDisplayName(e.target.value)}
                 />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Mật khẩu (tối thiểu 6 ký tự) *
+                  {isVi ? 'Mật khẩu (tối thiểu 6 ký tự) *' : 'Password (min 6 chars) *'}
                 </label>
                 <input
                   type="password"
@@ -287,25 +302,26 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Vai trò
+                  {isVi ? 'Vai trò' : 'Role'}
                 </label>
                 <CustomSelect
+                  lang={lang}
                   className="select-filter"
                   style={{ width: '100%' }}
                   value={newRole}
                   onChange={e => setNewRole(e.target.value)}
                   options={[
-                    { value: 'viewer', label: 'VIEWER (Giám sát viên)' },
-                    { value: 'admin', label: 'ADMIN (Quản trị viên)' }
+                    { value: 'viewer', label: mapRoleLabel('viewer', lang) },
+                    { value: 'admin', label: mapRoleLabel('admin', lang) }
                   ]}
                 />
               </div>
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.2rem' }}>
                 <button type="button" className="toggle-btn" onClick={() => setShowCreateForm(false)} style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem' }}>
-                  Hủy
+                  {isVi ? 'Hủy' : 'Cancel'}
                 </button>
                 <button type="submit" className="btn-primary" disabled={submitting} style={{ padding: '0.4rem 0.95rem', fontSize: '0.8rem' }}>
-                  <Check size={14} /> Lưu Tài Khoản
+                  <Check size={14} /> {isVi ? 'Lưu Tài Khoản' : 'Save User'}
                 </button>
               </div>
             </form>
@@ -326,11 +342,11 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
               }}
             >
               <div style={{ gridColumn: '1 / -1', fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
-                Chỉnh sửa tài khoản: @{editingUser.username}
+                {isVi ? `Chỉnh sửa tài khoản: @${editingUser.username}` : `Edit account: @${editingUser.username}`}
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Tên hiển thị
+                  {isVi ? 'Tên hiển thị' : 'Display Name'}
                 </label>
                 <input
                   type="text"
@@ -342,38 +358,39 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Vai trò
+                  {isVi ? 'Vai trò' : 'Role'}
                 </label>
                 <CustomSelect
+                  lang={lang}
                   className="select-filter"
                   style={{ width: '100%' }}
                   value={editRole}
                   onChange={e => setEditRole(e.target.value)}
                   options={[
-                    { value: 'viewer', label: 'VIEWER' },
-                    { value: 'admin', label: 'ADMIN' }
+                    { value: 'viewer', label: mapRoleLabel('viewer', lang) },
+                    { value: 'admin', label: mapRoleLabel('admin', lang) }
                   ]}
                 />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                  Đặt lại mật khẩu (để trống nếu giữ nguyên)
+                  {isVi ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Reset password (leave blank to keep)'}
                 </label>
                 <input
                   type="password"
                   className="search-input"
                   style={{ width: '100%', padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
-                  placeholder="Nhập mật khẩu mới..."
+                  placeholder={isVi ? 'Nhập mật khẩu mới...' : 'Enter new password...'}
                   value={editPassword}
                   onChange={e => setEditPassword(e.target.value)}
                 />
               </div>
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                 <button type="button" className="toggle-btn" onClick={() => setEditingUser(null)} style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem' }}>
-                  Hủy
+                  {isVi ? 'Hủy' : 'Cancel'}
                 </button>
                 <button type="submit" className="btn-primary" disabled={submitting} style={{ padding: '0.4rem 0.95rem', fontSize: '0.8rem' }}>
-                  <Check size={14} /> Cập Nhật
+                  <Check size={14} /> {isVi ? 'Cập Nhật' : 'Update'}
                 </button>
               </div>
             </form>
@@ -384,18 +401,18 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
               <thead>
                 <tr style={{ background: 'var(--bg-input)', borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-secondary)' }}>
-                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>Tài khoản</th>
-                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>Tên hiển thị</th>
-                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>Vai trò</th>
-                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>Đăng nhập cuối</th>
-                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600, textAlign: 'right' }}>Thao tác</th>
+                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>{isVi ? 'Tài khoản' : 'Username'}</th>
+                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>{isVi ? 'Tên hiển thị' : 'Display Name'}</th>
+                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>{isVi ? 'Vai trò' : 'Role'}</th>
+                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600 }}>{isVi ? 'Đăng nhập cuối' : 'Last Login'}</th>
+                  <th style={{ padding: '0.65rem 0.8rem', fontWeight: 600, textAlign: 'right' }}>{isVi ? 'Thao tác' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody>
                 {users.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: '1.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {loading ? 'Đang tải danh sách...' : 'Chưa có tài khoản nào.'}
+                      {loading ? (isVi ? 'Đang tải danh sách...' : 'Loading users...') : (isVi ? 'Chưa có tài khoản nào.' : 'No accounts found.')}
                     </td>
                   </tr>
                 ) : users.map(u => {
@@ -408,7 +425,7 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                         @{u.username}
                         {isMe && (
                           <span style={{ marginLeft: '0.4rem', fontSize: '0.66rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(59,130,246,0.15)', color: '#3b82f6' }}>
-                            Bạn
+                            {isVi ? 'Bạn' : 'You'}
                           </span>
                         )}
                       </td>
@@ -426,11 +443,11 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                           color: isAdmin ? '#ef4444' : '#06b6d4'
                         }}>
                           {isAdmin ? <Shield size={11} /> : <User size={11} />}
-                          {u.role.toUpperCase()}
+                          {mapRoleLabel(u.role, lang)}
                         </span>
                       </td>
                       <td style={{ padding: '0.65rem 0.8rem', color: 'var(--text-muted)', fontSize: '0.76rem' }}>
-                        {u.lastLogin ? new Date(u.lastLogin).toLocaleString('vi-VN') : 'Chưa đăng nhập'}
+                        {u.lastLogin ? formatDateTimeByLang(u.lastLogin, lang) : (isVi ? 'Chưa đăng nhập' : 'Never')}
                       </td>
                       <td style={{ padding: '0.65rem 0.8rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button
@@ -438,9 +455,9 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                           onClick={() => startEdit(u)}
                           className="toggle-btn"
                           style={{ padding: '0.28rem 0.55rem', fontSize: '0.75rem', marginRight: '0.35rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
-                          title="Chỉnh sửa"
+                          title={isVi ? 'Chỉnh sửa' : 'Edit'}
                         >
-                          <Edit3 size={12} /> Sửa
+                          <Edit3 size={12} /> {isVi ? 'Sửa' : 'Edit'}
                         </button>
                         {!isMe && (
                           confirmDeleteId === u.id ? (
@@ -451,7 +468,7 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                                 disabled={submitting}
                                 style={{ padding: '0.28rem 0.55rem', fontSize: '0.74rem', borderRadius: '6px', border: 'none', background: '#ef4444', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
                               >
-                                Xóa?
+                                {isVi ? 'Xóa?' : 'Delete?'}
                               </button>
                               <button
                                 type="button"
@@ -459,7 +476,7 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                                 className="toggle-btn"
                                 style={{ padding: '0.28rem 0.45rem', fontSize: '0.74rem' }}
                               >
-                                Hủy
+                                {isVi ? 'Hủy' : 'Cancel'}
                               </button>
                             </span>
                           ) : (
@@ -468,9 +485,9 @@ export default function UserManagementModal({ isOpen, onClose, currentUser, addT
                               onClick={() => setConfirmDeleteId(u.id)}
                               className="toggle-btn"
                               style={{ padding: '0.28rem 0.55rem', fontSize: '0.75rem', color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
-                              title="Xóa tài khoản"
+                              title={isVi ? 'Xóa tài khoản' : 'Delete user'}
                             >
-                              <Trash2 size={12} /> Xóa
+                              <Trash2 size={12} /> {isVi ? 'Xóa' : 'Delete'}
                             </button>
                           )
                         )}

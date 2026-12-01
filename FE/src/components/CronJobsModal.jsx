@@ -4,6 +4,7 @@ import {
   Clock, Mail, MessageSquare, Database, Sparkles, Send, History
 } from 'lucide-react';
 import { API_BASE } from '../config.js';
+import { mapAuditAction, mapCronStatus } from '../i18n.js';
 
 export default function CronJobsModal({
   isOpen,
@@ -155,9 +156,9 @@ export default function CronJobsModal({
             </div>
 
             <p style={{ margin: '0 0 0.85rem', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              {isVi 
-                ? 'Tổng hợp số lượng log, số sự cố Anomaly, lỗi FATAL/ERROR và Top dịch vụ trong 24 giờ qua để gửi qua Discord Webhook & Email.'
-                : 'Aggregates log count, anomaly count, and error distribution for the last 24 hours sent via Discord & Email.'}
+              {isVi
+                ? 'Tổng hợp số lượng log, số sự kiện bất thường, lỗi Nghiêm trọng/Lỗi và các dịch vụ nổi bật trong 24h qua để gửi qua Discord & Email.'
+                : 'Aggregates log count, anomaly events, Fatal/Error alerts, and top services over the past 24h sent via Discord & Email.'}
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color-subtle)' }}>
@@ -301,7 +302,7 @@ export default function CronJobsModal({
                       {cronHistory.map((item) => (
                         <div key={item.id} style={{ fontSize: '0.73rem', display: 'flex', justifyContent: 'space-between', gap: '0.4rem', borderBottom: '1px dashed var(--border-color-subtle)', paddingBottom: '0.2rem' }}>
                           <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{item.ten_tac_vu}</span>
-                          <span style={{ color: item.trang_thai === 'SUCCESS' ? '#10b981' : '#ef4444', fontWeight: 700 }}>{item.trang_thai}</span>
+                          <span style={{ color: item.trang_thai === 'SUCCESS' ? '#10b981' : '#ef4444', fontWeight: 700 }}>{mapCronStatus(item.trang_thai, lang)}</span>
                         </div>
                       ))}
                     </div>
@@ -318,7 +319,7 @@ export default function CronJobsModal({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', maxHeight: '130px', overflowY: 'auto' }}>
                       {auditLogs.map((log) => (
                         <div key={log.id} style={{ fontSize: '0.73rem', display: 'flex', justifyContent: 'space-between', gap: '0.4rem', borderBottom: '1px dashed var(--border-color-subtle)', paddingBottom: '0.2rem' }}>
-                          <span style={{ color: 'var(--text-primary)' }}><b>{log.ten_nguoi_dung}</b>: {log.hanh_dong}</span>
+                          <span style={{ color: 'var(--text-primary)' }}><b>{log.ten_nguoi_dung}</b>: {mapAuditAction(log.hanh_dong, lang)}</span>
                           <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{log.doi_tuong}</span>
                         </div>
                       ))}

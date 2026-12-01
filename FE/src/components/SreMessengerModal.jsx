@@ -13,6 +13,7 @@ import {
   Users
 } from 'lucide-react';
 import { API_BASE, safeParseJson } from '../config.js';
+import { getLocaleCode, mapLevelLabel, mapRoleLabel } from '../i18n.js';
 
 function getToken() {
   return sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
@@ -251,7 +252,7 @@ export default function SreMessengerModal({
     if (!text && !taggedLog) return;
 
     if (!currentUser) {
-      setSendError('Vui lòng đăng nhập để gửi tin nhắn.');
+      setSendError(isVi ? 'Vui lòng đăng nhập để gửi tin nhắn.' : 'Please sign in to send messages.');
       return;
     }
 
@@ -282,9 +283,9 @@ export default function SreMessengerModal({
         },
         body: JSON.stringify(payload)
       });
-      const data = await safeParseJson(res, 'Không thể gửi tin nhắn');
+      const data = await safeParseJson(res, isVi ? 'Không thể gửi tin nhắn' : 'Failed to send message');
       if (!res.ok) {
-        setSendError(data.error || 'Không thể gửi tin nhắn');
+        setSendError(data.error || (isVi ? 'Không thể gửi tin nhắn' : 'Failed to send message'));
         return;
       }
       if (data?.id) {
@@ -296,7 +297,7 @@ export default function SreMessengerModal({
         });
       }
     } catch (err) {
-      setSendError(err.message || 'Lỗi kết nối khi gửi tin nhắn');
+      setSendError(err.message || (isVi ? 'Lỗi kết nối khi gửi tin nhắn' : 'Network error sending message'));
     }
   };
 
@@ -442,12 +443,14 @@ export default function SreMessengerModal({
             </button>
 
             <div style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--text-muted)', padding: '0.45rem 0.4rem 0.15rem', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Nhắn tin trực tiếp ({filteredUsers.length})
+              {isVi ? `Nhắn tin trực tiếp (${filteredUsers.length})` : `Direct messages (${filteredUsers.length})`}
             </div>
 
             {filteredUsers.length === 0 ? (
               <div style={{ padding: '0.6rem', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                {myUsername ? 'Chưa có thành viên khác' : 'Đăng nhập để xem thành viên'}
+                {myUsername
+                  ? (isVi ? 'Chưa có thành viên khác' : 'No other members')
+                  : (isVi ? 'Đăng nhập để xem thành viên' : 'Sign in to view members')}
               </div>
             ) : filteredUsers.map(u => {
               const isSelected = activePeer.toLowerCase() === u.username.toLowerCase();
@@ -493,7 +496,7 @@ export default function SreMessengerModal({
                         {u.displayName || u.username}
                       </div>
                       <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        @{u.username} · {isUserAdmin ? 'ADMIN' : 'VIEWER'}
+                        @{u.username} · {mapRoleLabel(u.role, lang)}
                       </div>
                     </div>
                   </div>
@@ -529,7 +532,7 @@ export default function SreMessengerModal({
                   type="button"
                   onClick={() => setMobileShowThread(false)}
                   style={{ background: 'transparent', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
-                  title="Danh sách hội thoại"
+                  title={isVi ? 'Danh sách hội thoại' : 'Conversations'}
                 >
                   <ChevronLeft size={18} />
                 </button>
@@ -572,7 +575,7 @@ export default function SreMessengerModal({
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activePeer === 'ALL'
-                    ? (isVi ? 'Trao đổi sự cố chung giữa Admin & Viewer' : 'Shared channel for Admin & Viewer')
+                    ? (isVi ? 'Trao đổi sự cố chung giữa Quản trị viên & Người xem' : 'Shared channel for Admin & Viewer')
                     : (isVi
                         ? `Tin nhắn riêng tư giữa @${myUsername || 'bạn'} và @${activePeer}`
                         : `Direct messages between @${myUsername || 'you'} and @${activePeer}`)}
@@ -665,10 +668,10 @@ export default function SreMessengerModal({
                           border: `1px solid ${isAdmin ? 'rgba(239, 68, 68, 0.3)' : 'rgba(6, 182, 212, 0.3)'}`
                         }}
                       >
-                        {isAdmin ? 'ADMIN' : 'VIEWER'}
+                        {mapRoleLabel(msg.vai_tro, lang)}
                       </span>
                       <span style={{ opacity: 0.7, fontSize: '0.62rem' }}>
-                        {msg.thoi_gian ? new Date(msg.thoi_gian).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                        {msg.thoi_gian ? new Date(msg.thoi_gian).toLocaleTimeString(getLocaleCode(lang), { hour: '2-digit', minute: '2-digit' }) : ''}
                       </span>
                     </div>
 
@@ -702,11 +705,11 @@ export default function SreMessengerModal({
                               <Terminal size={12} /> {isVi ? 'Log Đính Kèm' : 'Attached Log'}
                             </span>
                             <span className="sre-tagged-log-level">
-                              {msg.dinh_kem_log.level || 'ERROR'}
+                              {mapLevelLabel(msg.dinh_kem_log.level || 'ERROR', lang)}
                             </span>
                           </div>
                           <div className="sre-tagged-log-msg">
-                            [{msg.dinh_kem_log.service || msg.dinh_kem_log.service_name || 'unknown'}] {msg.dinh_kem_log.message}
+                            [{msg.dinh_kem_log.service || msg.dinh_kem_log.service_name || (isVi ? 'không rõ' : 'unknown')}] {msg.dinh_kem_log.message}
                           </div>
                         </div>
                       )}
@@ -742,7 +745,7 @@ export default function SreMessengerModal({
                 <Paperclip size={13} />
                 <span style={{ fontWeight: 600 }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px', color: 'var(--text-primary)' }}>
-                  [{taggedLog.service || taggedLog.service_name || 'unknown'}] {taggedLog.message}
+                  [{taggedLog.service || taggedLog.service_name || (isVi ? 'không rõ' : 'unknown')}] {taggedLog.message}
                 </span>
               </div>
               <button
@@ -809,7 +812,7 @@ export default function SreMessengerModal({
                 cursor: input.trim() || taggedLog ? 'pointer' : 'not-allowed',
                 flexShrink: 0
               }}
-              title="Gửi tin nhắn"
+              title={isVi ? 'Gửi tin nhắn' : 'Send message'}
             >
               <Send size={15} />
             </button>

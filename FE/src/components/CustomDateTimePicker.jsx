@@ -13,11 +13,12 @@ import { Calendar, Clock, ChevronLeft, ChevronRight, ChevronDown, X, Check, Rota
 export default function CustomDateTimePicker({
   value,
   onChange,
-  placeholder = 'Chọn ngày & giờ...',
+  placeholder,
   lang = 'vi',
   align = 'left'
 }) {
   const isVi = lang === 'vi';
+  const effectivePlaceholder = placeholder || (isVi ? 'Chọn ngày & giờ...' : 'Select date & time...');
   const containerRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
 
@@ -176,7 +177,8 @@ export default function CustomDateTimePicker({
     const d = parseValue(value);
     if (!d) return null;
     const pad = (n) => String(n).padStart(2, '0');
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const dateStr = d.toLocaleDateString(isVi ? 'vi-VN' : 'en-US', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return `${dateStr} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
   const isToday = (y, m, d) => {
@@ -218,7 +220,7 @@ export default function CustomDateTimePicker({
               textOverflow: 'ellipsis'
             }}
           >
-            {displayText || placeholder}
+            {displayText || effectivePlaceholder}
           </span>
         </div>
 
@@ -229,7 +231,7 @@ export default function CustomDateTimePicker({
               className="modern-datepicker-clear-btn"
               onClick={handleClear}
               title={isVi ? 'Xóa thời gian' : 'Clear date'}
-              aria-label="Clear date"
+              aria-label={isVi ? 'Xóa thời gian' : 'Clear date'}
             >
               <X size={12} />
             </button>

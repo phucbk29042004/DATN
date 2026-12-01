@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { MessageSquare, Send, X, Trash2, Terminal, User, Loader, Zap, AlertTriangle, Image as ImageIcon, Paperclip } from 'lucide-react';
 import { API_BASE } from '../config.js';
+import { formatNumberByLang } from '../i18n.js';
 
 /**
  * AiAssistant — Floating chatbot + Nút "Phân tích cùng AI" trong Modal log
@@ -301,7 +302,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
     setLoading(true);
 
     try {
-      const totalCount = kpiStats?.total_logs_24h ? kpiStats.total_logs_24h.toLocaleString() : '10,000';
+      const totalCount = kpiStats?.total_logs_24h ? formatNumberByLang(kpiStats.total_logs_24h, lang) : formatNumberByLang(10000, lang);
       const systemContext = `[THÔNG TIN HỆ THỐNG VÀ THỐNG KÊ THỜI GIAN THỰC]:
 - Vai trò người dùng hiện tại: ${currentUser?.role === 'admin' ? 'QUẢN TRỊ VIÊN (ADMIN)' : 'NGƯỜI DÙNG XEM (VIEWER)'} (${currentUser?.displayName || 'Ẩn danh'}).
 - Tổng số log ghi nhận trên hệ thống Dashboard: ${totalCount} logs.
@@ -421,7 +422,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
             setIsOpen(true);
           }}
           title={isVi ? 'Trợ lý vận hành LogPulse (Kéo để di chuyển)' : 'LogPulse Operations Assistant (Drag to move)'}
-          aria-label="Open Operations Assistant"
+          aria-label={isVi ? 'Mở Trợ lý vận hành' : 'Open Operations Assistant'}
         >
           <Terminal size={20} />
         </button>
@@ -441,7 +442,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
                 className="ai-header-btn"
                 onClick={clearChat}
                 title={isVi ? 'Xóa lịch sử' : 'Clear history'}
-                aria-label="Clear chat"
+                aria-label={isVi ? 'Xóa hội thoại' : 'Clear chat'}
               >
                 <Trash2 size={15} />
               </button>
@@ -449,7 +450,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
                 className="ai-header-btn"
                 onClick={handleCloseChat}
                 title={isVi ? 'Đóng' : 'Close'}
-                aria-label="Close AI"
+                aria-label={isVi ? 'Đóng Trợ lý AI' : 'Close AI'}
               >
                 <X size={15} />
               </button>
@@ -466,18 +467,18 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
                 </p>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {isVi
-                    ? 'Hãy hỏi tôi bất cứ điều gì về log, anomaly hoặc cách khắc phục sự cố hệ thống.'
-                    : 'Ask me anything about logs, anomalies, or system troubleshooting.'}
+                    ? 'Hãy hỏi tôi bất cứ điều gì về log, sự kiện bất thường hoặc cách khắc phục sự cố hệ thống.'
+                    : 'Ask me anything about logs, anomaly events, or system troubleshooting.'}
                 </p>
                 <div className="ai-suggestions">
                   {(isVi ? [
-                    'Hệ thống có anomaly nào đáng lo không?',
-                    'Giải thích cách Drain Mining hoạt động',
-                    'Log FATAL nghĩa là gì?'
+                    'Hệ thống có sự kiện bất thường nào đáng lo không?',
+                    'Giải thích cách Khai phá mẫu log Drain hoạt động',
+                    'Log mức Nghiêm trọng nghĩa là gì?'
                   ] : [
-                    'Are there any concerning anomalies?',
-                    'How does Drain Mining work?',
-                    'What does a FATAL log mean?'
+                    'Are there any concerning anomaly events?',
+                    'How does Drain Template Mining work?',
+                    'What does a Fatal log mean?'
                   ]).map((suggestion, idx) => (
                     <button
                       key={idx}
@@ -502,7 +503,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
                 <div className={`ai-msg-bubble ${msg.isError ? 'ai-msg-error' : ''}`}>
                   {msg.image && (
                     <div style={{ marginBottom: '0.45rem', borderRadius: '8px', overflow: 'hidden', maxWidth: '240px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                      <img src={msg.image} alt="Log screenshot" style={{ width: '100%', height: 'auto', display: 'block' }} />
+                      <img src={msg.image} alt={isVi ? 'Ảnh chụp log' : 'Log screenshot'} style={{ width: '100%', height: 'auto', display: 'block' }} />
                     </div>
                   )}
                   <div className="ai-msg-text" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>
@@ -510,7 +511,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
                     {msg.isTyping && <span className="typewriter-cursor">▋</span>}
                   </div>
                   {msg.provider && (
-                    <span className="ai-msg-provider">via {msg.provider}</span>
+                    <span className="ai-msg-provider">{isVi ? `qua ${msg.provider}` : `via ${msg.provider}`}</span>
                   )}
                 </div>
               </div>
@@ -546,7 +547,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <img
                   src={selectedImage.previewUrl}
-                  alt="Thumb"
+                  alt={isVi ? 'Ảnh thu nhỏ' : 'Thumbnail'}
                   style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--accent-primary)' }}
                 />
                 <span style={{ fontSize: '0.72rem', color: 'var(--text-primary)' }}>
@@ -557,7 +558,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
                 type="button"
                 onClick={() => setSelectedImage(null)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 2 }}
-                title="Xóa ảnh"
+                title={isVi ? 'Xóa ảnh' : 'Remove image'}
               >
                 <X size={14} />
               </button>
@@ -614,7 +615,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
               className="ai-send-btn"
               onClick={sendMessage}
               disabled={(!input.trim() && !selectedImage) || loading}
-              aria-label="Send"
+              aria-label={isVi ? 'Gửi' : 'Send'}
             >
               <Send size={16} />
             </button>

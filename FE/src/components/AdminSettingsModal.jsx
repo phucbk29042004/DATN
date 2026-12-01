@@ -3,7 +3,7 @@ import {
   Settings, X, Bell, Send, BellOff, ShieldAlert,
   Calendar, Database, Plus, Trash2, RefreshCw, Eye, FileSpreadsheet, Download
 } from 'lucide-react';
-import { translations } from '../i18n.js';
+import { translations, formatDateTimeByLang } from '../i18n.js';
 
 function ToggleSwitch({ id, checked, onChange, disabled, label, fontSize = '0.88rem' }) {
   return (
@@ -194,7 +194,7 @@ export default function AdminSettingsModal({
                       type="password"
                       className="form-input"
                       style={{ width: '100%' }}
-                      placeholder="16 ký tự App Password"
+                      placeholder={isVi ? '16 ký tự mật khẩu ứng dụng Gmail' : '16-character Gmail App Password'}
                       value={configState.smtpPass}
                       onChange={e => setConfigState(p => ({ ...p, smtpPass: e.target.value }))}
                       disabled={currentUser?.role === 'viewer'}
@@ -215,14 +215,17 @@ export default function AdminSettingsModal({
             </div>
 
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.6rem' }}>
-              Khi kích hoạt, hệ thống tạm dừng gửi tin nhắn Discord và Email trong thời gian bảo trì (vẫn nạp log vào OpenSearch bình thường).
+              {isVi
+                ? 'Khi kích hoạt, hệ thống tạm dừng gửi cảnh báo Discord và Email trong thời gian bảo trì (vẫn nạp log vào OpenSearch bình thường).'
+                : 'When enabled, Discord and Email alerts are paused during maintenance (logs still ingest into OpenSearch).'}
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               {maintenanceState?.enabled ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#fbbf24' }}>
-                    Đang bảo trì đến: {formatVnDateTime ? formatVnDateTime(maintenanceState.until) : String(maintenanceState.until)}
+                    {isVi ? 'Đang bảo trì đến: ' : 'Maintenance until: '}
+                    {formatDateTimeByLang(maintenanceState.until, lang)}
                   </span>
                   {currentUser?.role === 'admin' && (
                     <button
@@ -231,7 +234,7 @@ export default function AdminSettingsModal({
                       style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', borderColor: '#f59e0b', color: '#fbbf24' }}
                       onClick={() => handleToggleMaintenance(false)}
                     >
-                      Tắt bảo trì ngay
+                      {isVi ? 'Tắt bảo trì ngay' : 'Disable now'}
                     </button>
                   )}
                 </div>
@@ -246,7 +249,7 @@ export default function AdminSettingsModal({
                       onClick={() => handleToggleMaintenance(true, mins)}
                       disabled={currentUser?.role === 'viewer'}
                     >
-                      Bật bảo trì {mins} phút
+                      {isVi ? `Bật bảo trì ${mins} phút` : `Enable for ${mins} min`}
                     </button>
                   ))}
                 </div>
@@ -288,7 +291,7 @@ export default function AdminSettingsModal({
                         setConfigState(p => ({ ...p, alertKeywords: next }));
                       }}
                       style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
-                      title="Xóa từ khóa này"
+                      title={isVi ? 'Xóa từ khóa này' : 'Remove keyword'}
                     >
                       <X size={12} />
                     </button>
@@ -303,7 +306,7 @@ export default function AdminSettingsModal({
                   type="text"
                   className="form-input"
                   style={{ flex: 1, padding: '0.45rem 0.75rem', fontSize: '0.82rem' }}
-                  placeholder="Thêm từ khóa mới (VD: OutOfMemory, Deadlock)..."
+                  placeholder={isVi ? 'Thêm từ khóa mới (VD: OutOfMemory, Deadlock)...' : 'Add new keyword (e.g. OutOfMemory, Deadlock)...'}
                   value={newKeywordInput}
                   onChange={e => setNewKeywordInput(e.target.value)}
                   onKeyDown={e => {
@@ -333,7 +336,7 @@ export default function AdminSettingsModal({
                     }
                   }}
                 >
-                  <Plus size={14} /> Thêm
+                  <Plus size={14} /> {isVi ? 'Thêm' : 'Add'}
                 </button>
               </div>
             )}
@@ -438,7 +441,7 @@ export default function AdminSettingsModal({
             </div>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
               {isVi
-                ? 'Tải xuống tập tin báo cáo định dạng CSV (UTF-8) hoặc Excel (.xlsx) chứa danh sách log / sự kiện Anomaly.'
+                ? 'Tải xuống tập tin báo cáo định dạng CSV (UTF-8) hoặc Excel (.xlsx) chứa danh sách log / sự kiện bất thường.'
                 : 'Download UTF-8 CSV or Excel (.xlsx) reports containing log records and anomaly events.'}
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -447,28 +450,28 @@ export default function AdminSettingsModal({
                 className="users-action-pill btn-tone-cyan"
                 onClick={() => handleExportCsv && handleExportCsv('anomalies')}
               >
-                <Download size={14} /> {isVi ? 'Xuất Anomaly (.csv)' : 'Export Anomaly (.csv)'}
+                <Download size={14} /> {isVi ? 'Xuất sự kiện bất thường (.csv)' : 'Export Anomaly Events (.csv)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-cyan"
                 onClick={() => handleExportCsv && handleExportCsv('logs')}
               >
-                <Download size={14} /> {isVi ? 'Xuất Log (.csv)' : 'Export Log (.csv)'}
+                <Download size={14} /> {isVi ? 'Xuất Log (.csv)' : 'Export Logs (.csv)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-teal"
                 onClick={() => (handleExportExcel || handleExportCsv)?.('anomalies')}
               >
-                <FileSpreadsheet size={14} /> {isVi ? 'Xuất Anomaly (.xlsx)' : 'Export Anomaly (.xlsx)'}
+                <FileSpreadsheet size={14} /> {isVi ? 'Xuất sự kiện bất thường (.xlsx)' : 'Export Anomaly Events (.xlsx)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-teal"
                 onClick={() => (handleExportExcel || handleExportCsv)?.('logs')}
               >
-                <FileSpreadsheet size={14} /> {isVi ? 'Xuất Log (.xlsx)' : 'Export Log (.xlsx)'}
+                <FileSpreadsheet size={14} /> {isVi ? 'Xuất Log (.xlsx)' : 'Export Logs (.xlsx)'}
               </button>
             </div>
           </div>
