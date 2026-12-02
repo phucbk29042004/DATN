@@ -2,6 +2,12 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [02/12/2026 19:09] — Gửi Cảnh Báo Discord & Email Cho Cả Log Mức `ERROR` Và `FATAL`
+- **Loại**: Cập nhật điều kiện phát cảnh báo đa kênh (`BE/search-api/alertService.js`)
+- **File**: `BE/search-api/alertService.js`, `tiendo.md`
+- **Mô tả**: Mở rộng `dispatchAlerts()` kích hoạt gửi cảnh báo qua Discord và Email khi `level` là `ERROR`, `FATAL` hoặc `anomaly_score >= anomalyThreshold`.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**.
+
 ### [02/12/2026 17:35] — Sửa Crash `ScrollView`/`Platform`, Bật Realtime Dashboard/Sự Cố, Fix Layout 5 Nút & 4 KPI Biểu Đồ, Auto-Search & Mở Rộng RCA (Mobile + BE)
 - **Loại**: Khắc phục lỗi runtime, đồng bộ dữ liệu thời gian thực & tối ưu UX Mobile (`desgin.md`)
 - **File**: `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/quickAction/QuickActionScreen.js`, `BE/search-api/aiService.js`, `tiendo.md`
@@ -173,13 +179,3 @@
   2. Web UI/UX: Chuyển danh sách tài khoản thành Tab riêng `UsersTab.jsx` hỗ trợ **Cuộn vô hạn (Infinite Scroll)** `+12` dòng; sửa co dấu `>` 2 tab đầu (`flexShrink: 0`); đồng bộ chiều cao `38px` 2 nút RCA/SRE Chat; tối ưu tương phản thẻ Log Đính Kèm trong SRE Chat ở Light Mode.
   3. Mobile Push (Expo Go + FCM): Cài `expo-notifications`, cấu hình `com.logpulse.mobile` + `google-services.json`, tích hợp `GlobalNotificationBridge` + `/push/register` & `/push/unregister` theo đúng tài khoản đăng nhập để chống chồng thông báo.
 - **Kết quả**: `BE npm test` đạt **13/13 pass**, `FE vite build` đạt **2341 modules**, `esbuild` kiểm tra JSX Mobile (3/3) 0 lỗi.
-
-### [29/11/2026 19:25] — Quản Lý Tài Khoản (Web & Mobile), Giao Việc Sự Cố, SRE Chat 1-1 Messenger, Fix Gemini Vision 404 & Redesign Gmail
-- **Loại**: Nâng cấp tính năng RBAC/SRE, Đồng bộ Web/Mobile & Sửa lỗi AI/Email (`iam_dm_gemini_email_plan.md`)
-- **File**: `BE/database/sqlite.js`, `BE/search-api/authService.js`, `BE/search-api/incidentService.js`, `BE/search-api/index.js`, `BE/search-api/aiService.js`, `BE/search-api/alertService.js`, `BE/search-api/cronService.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/components/UserManagementModal.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/App.jsx`, `Mobile/src/screens/profile/UserManagementScreen.js`, `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/navigation/AppStackNavigator.js`, `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `tiendo.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. Quản lý tài khoản (Admin CRUD): Bổ sung `GET/POST/PATCH/DELETE /api/v1/users` (chặn tự xóa/hạ quyền Admin cuối, ghi kiểm toán SQLite), màn Web `UserManagementModal.jsx` và màn Mobile Stack `UserManagementScreen.js`.
-  2. Giao việc sự cố (`nguoi_phu_trach`): Thêm migration cột `nguoi_phu_trach` trên `su_co`, endpoint `PATCH /api/v1/anomalies/:id/assignee` và UI chọn/hiển thị người phụ trách trên Web & Mobile.
-  3. SRE Messenger 1-1: Thêm cột `nguoi_nhan` trên `tin_nhan_noi_bo`, `GET /api/v1/chat/users`, route room Socket.IO `user:<username>` cho tin nhắn riêng tư và nâng cấp giao diện 2 cột Messenger trên Web + Danh sách hội thoại ↔ Phòng chat trên Mobile.
-  4. Gemini Vision & Email SRE: Cập nhật chuỗi Gemini sang `gemini-3.8-flash` / `gemini-3.6-flash` / `gemini-3.5-flash-lite` (lọc bỏ `gemini-2.0-flash` khai tử); thiết kế lại HTML email trong `alertService.js` & `cronService.js` theo phong cách tối giản kỹ thuật chống XSS.
-- **Kết quả**: `BE` `npm test` đạt **12/12 pass**, `FE` `vite build` đạt **2341 modules**, `esbuild` kiểm tra JSX Mobile (6/6 file mới/sửa) 0 lỗi.

@@ -1,17 +1,17 @@
 # Graph Report - DATN  (2026-12-02)
 
 ## Corpus Check
-- 104 files · ~125,610 words
+- 104 files · ~125,620 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 17 file(s) not represented in the graph (top: .pkl 4, (none) 3, .example 2)
 
 ## Summary
-- 742 nodes · 1797 edges · 34 communities (31 shown, 3 thin omitted)
+- 742 nodes · 1801 edges · 34 communities (31 shown, 3 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 18 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4f890cde`
+- Built from commit: `8596316f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -63,16 +63,16 @@
 10. `scripts` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `buildLiveIncidentAiContext()` --calls--> `backfillIncidentSnapshot()`  [EXTRACTED]
-  BE/search-api/aiService.js → BE/search-api/incidentService.js
+- `setMaintenanceMode()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
+  BE/search-api/alertService.js → BE/database/sqlite.js
+- `broadcastNewLog()` --calls--> `dispatchAlerts()`  [EXTRACTED]
+  BE/search-api/index.js → BE/search-api/alertService.js
 - `runFullEvaluation()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/full_evaluation.js → BE/anomaly-engine/template-mining/drain.js
 - `runBenchmark()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/pipeline_benchmark.js → BE/anomaly-engine/template-mining/drain.js
 - `MainTabNavigator()` --calls--> `CustomTabBar()`  [EXTRACTED]
   Mobile/src/navigation/MainTabNavigator.js → Mobile/src/components/CustomTabBar.js
-- `RootNavigator()` --calls--> `AppStackNavigator()`  [EXTRACTED]
-  Mobile/src/navigation/RootNavigator.js → Mobile/src/navigation/AppStackNavigator.js
 
 ## Import Cycles
 - None detected.
@@ -216,7 +216,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **What connects `RFC-3164` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `useTheme` be split into smaller, more focused modules?**
-  _Cohesion score 0.05566154191448771 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.056110425317023906 - nodes in this community are weakly interconnected._
 - **Why does `dotenv` connect `dotenv` to `BE/package.json`, `authService.js`, `opensearch.js`, `parser/index.js`, `search-api/index.js`, `pushService.js`, `aiService.js`, `anomaly-engine/index.js`, `alertService.js`, `ref_path`?**
   _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Should `BE/package.json` be split into smaller, more focused modules?**

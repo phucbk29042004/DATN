@@ -486,7 +486,8 @@ export function dispatchAlerts(logEntry) {
   }
 
   const score = logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0;
-  if (logEntry.level === 'FATAL' || score >= alertConfig.anomalyThreshold) {
+  const level = String(logEntry.level || '').toUpperCase();
+  if (level === 'FATAL' || level === 'ERROR' || score >= alertConfig.anomalyThreshold) {
     alertThrottleState.lastAnomalySeenAt = Date.now();
     const dedup = checkDeduplication(logEntry);
     if (dedup.isDuplicate) {
