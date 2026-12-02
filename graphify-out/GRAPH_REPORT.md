@@ -1,17 +1,17 @@
 # Graph Report - DATN  (2026-12-02)
 
 ## Corpus Check
-- 104 files · ~124,281 words
+- 104 files · ~125,610 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 17 file(s) not represented in the graph (top: .pkl 4, (none) 3, .example 2)
 
 ## Summary
-- 743 nodes · 1757 edges · 33 communities (30 shown, 3 thin omitted)
+- 742 nodes · 1797 edges · 34 communities (31 shown, 3 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 18 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8a9a50d3`
+- Built from commit: `4f890cde`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -44,43 +44,44 @@
 - ref_path
 - statistical/detector.js
 - stream_real_hdfs.js
+- log_generator.js
 - pipelineMetrics.js
 - api_security.test.js
 - parseLog
 - opensearch.js
 
 ## God Nodes (most connected - your core abstractions)
-1. `react` - 45 edges
-2. `useTheme()` - 41 edges
+1. `react` - 47 edges
+2. `useTheme()` - 45 edges
 3. `App()` - 29 edges
 4. `apiClient()` - 28 edges
 5. `useAuth()` - 28 edges
-6. `react-native` - 24 edges
-7. `lucide-react-native` - 19 edges
-8. `useToast()` - 17 edges
-9. `react-native-safe-area-context` - 17 edges
+6. `react-native` - 26 edges
+7. `lucide-react-native` - 20 edges
+8. `react-native-safe-area-context` - 18 edges
+9. `useToast()` - 17 edges
 10. `scripts` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `App()` --calls--> `PasswordChangeModal()`  [EXTRACTED]
-  FE/src/App.jsx → FE/src/components/PasswordChangeModal.jsx
-- `App()` --calls--> `TabHelpModal()`  [EXTRACTED]
-  FE/src/App.jsx → FE/src/components/TabHelpModal.jsx
-- `vectorizeWithFrozenVocab()` --calls--> `DrainParser`  [EXTRACTED]
-  BE/anomaly-engine/template-mining/vectorizer.js → BE/anomaly-engine/template-mining/drain.js
+- `buildLiveIncidentAiContext()` --calls--> `backfillIncidentSnapshot()`  [EXTRACTED]
+  BE/search-api/aiService.js → BE/search-api/incidentService.js
 - `runFullEvaluation()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/full_evaluation.js → BE/anomaly-engine/template-mining/drain.js
 - `runBenchmark()` --calls--> `DrainParser`  [EXTRACTED]
   BE/benchmark/pipeline_benchmark.js → BE/anomaly-engine/template-mining/drain.js
+- `MainTabNavigator()` --calls--> `CustomTabBar()`  [EXTRACTED]
+  Mobile/src/navigation/MainTabNavigator.js → Mobile/src/components/CustomTabBar.js
+- `RootNavigator()` --calls--> `AppStackNavigator()`  [EXTRACTED]
+  Mobile/src/navigation/RootNavigator.js → Mobile/src/navigation/AppStackNavigator.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (33 total, 3 thin omitted)
+## Communities (34 total, 3 thin omitted)
 
 ### Community 0 - "useTheme"
 Cohesion: 0.06
-Nodes (95): App(), MainApp(), apiClient(), getAuthToken(), setAuthToken(), CURRENT_LAN_IP, DEFAULT_API_BASE, DEFAULT_COLLECTOR_BASE (+87 more)
+Nodes (100): App(), MainApp(), apiClient(), getAuthToken(), setAuthToken(), CURRENT_LAN_IP, DEFAULT_API_BASE, DEFAULT_COLLECTOR_BASE (+92 more)
 
 ### Community 1 - "BE/package.json"
 Cohesion: 0.11
@@ -96,14 +97,14 @@ Nodes (12): health(), lifespan(), _load_models(), predict(), PredictRequest, Pre
 
 ### Community 4 - "App.jsx"
 Cohesion: 0.06
-Nodes (72): App(), KpiSkeleton(), LEVEL_COLORS, Skeleton(), ToastContainer(), toLocalDatetimeInputString(), useToast(), AdminSettingsModal() (+64 more)
+Nodes (73): App(), KpiSkeleton(), LEVEL_COLORS, Skeleton(), ToastContainer(), toLocalDatetimeInputString(), useToast(), AdminSettingsModal() (+65 more)
 
 ### Community 5 - "Mobile/package.json"
-Cohesion: 0.05
-Nodes (46): dependencies, expo@^58.0.25, expo-image-picker@^58.0.10, expo-notifications@~58.1.10, expo-status-bar@~58.0.5, lucide-react-native@^1.73.0, react@19.3.0, react-native@0.88.1 (+38 more)
+Cohesion: 0.06
+Nodes (38): dependencies, expo@^58.0.25, expo-image-picker@^58.0.10, expo-notifications@~58.1.10, expo-status-bar@~58.0.5, lucide-react-native@^1.73.0, react@19.3.0, react-native@0.88.1 (+30 more)
 
 ### Community 6 - "FE/package.json"
-Cohesion: 0.09
+Cohesion: 0.08
 Nodes (29): dependencies, lucide-react@^0.380.0, react@^18.3.1, react-dom@^18.3.1, recharts@^2.12.7, socket.io-client@^4.8.3, xlsx@^0.18.5, devDependencies (+21 more)
 
 ### Community 7 - "parser/index.js"
@@ -115,7 +116,7 @@ Cohesion: 0.08
 Nodes (30): db, aiLimiter, allowedOrigins, app, AUDIT_ACTION_TEXT_VI, authLimiter, broadcastNewLog(), corsOptions (+22 more)
 
 ### Community 9 - "pushService.js"
-Cohesion: 0.26
+Cohesion: 0.29
 Nodes (11): getPushTokens(), removePushToken(), emitSreChatMessage(), base64UrlEncode(), __dirname, dispatchPushNotification(), getGoogleAccessToken(), loadFirebaseCredentials() (+3 more)
 
 ### Community 10 - "aiService.js"
@@ -127,7 +128,7 @@ Cohesion: 0.11
 Nodes (17): backgroundColor, adaptiveIcon, googleServicesFile, package, expo, android, ios, name (+9 more)
 
 ### Community 12 - "anomaly-engine/index.js"
-Cohesion: 0.20
+Cohesion: 0.17
 Nodes (13): callMlPredict(), __dirname, DRAIN_WORKER_PATH, exportVectorsForML(), __filename, FROZEN_VOCAB_PATH, loadFrozenVocab(), ML_API_TIMEOUT_MS (+5 more)
 
 ### Community 13 - "sqlite.js"
@@ -159,16 +160,16 @@ Cohesion: 0.26
 Nodes (9): ALERT_LEVELS, cachedDynamicKeywords, checkLogLineSingle(), CRITICAL_KEYWORDS, detectRuleBased(), getEffectiveKeywords(), calculatePercentiles(), generateMockLogs() (+1 more)
 
 ### Community 21 - "DrainParser"
-Cohesion: 0.24
-Nodes (6): DrainParser, LogCluster, mergeTemplates(), similarity(), tokenize(), fitDrain()
+Cohesion: 0.23
+Nodes (8): DrainParser, LogCluster, mergeTemplates(), similarity(), tokenize(), fitDrain(), sequenceToVector(), vectorizeWithFrozenVocab()
 
 ### Community 22 - "bgl/generate_vectors.js"
 Cohesion: 0.24
-Nodes (8): buildBglTimeWindows(), loadBglDataset(), parseBglLogFile(), __dirname, LOG_FILE, main(), OUT_FILE, VOCAB_OUT_FILE
+Nodes (7): buildBglTimeWindows(), loadBglDataset(), parseBglLogFile(), __dirname, LOG_FILE, OUT_FILE, VOCAB_OUT_FILE
 
 ### Community 23 - "hdfs/generate_vectors.js"
-Cohesion: 0.24
-Nodes (9): __dirname, LABEL_FILE, LOG_FILE, main(), OUT_FILE, buildHdfsSequences(), loadHdfsDataset(), loadHdfsLabels() (+1 more)
+Cohesion: 0.27
+Nodes (8): __dirname, LABEL_FILE, LOG_FILE, OUT_FILE, buildHdfsSequences(), loadHdfsDataset(), loadHdfsLabels(), parseHdfsLogFile()
 
 ### Community 26 - "dotenv"
 Cohesion: 0.22
@@ -183,8 +184,12 @@ Cohesion: 0.62
 Nodes (6): buildTimeSeries(), detectMovingAverage(), detectStatistical(), detectZScore(), mean(), stdDev()
 
 ### Community 29 - "stream_real_hdfs.js"
-Cohesion: 0.20
-Nodes (11): __dirname, main(), parseBglLine(), parseHdfsLine(), readLogFile(), sendBatch(), generateRandomBatch(), LEVELS (+3 more)
+Cohesion: 0.48
+Nodes (6): __dirname, main(), parseBglLine(), parseHdfsLine(), readLogFile(), sendBatch()
+
+### Community 30 - "log_generator.js"
+Cohesion: 0.33
+Nodes (5): generateRandomBatch(), LEVELS, MESSAGES, sendLogsToCollector(), SERVICES
 
 ### Community 31 - "pipelineMetrics.js"
 Cohesion: 0.32
@@ -206,17 +211,17 @@ Nodes (5): luuLogDuPhong(), bulkIndexLogs(), getDailyIndexName(), indexLogDocume
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `socket.io-client` connect `Mobile/package.json` to `useTheme`, `App.jsx`?**
-  _High betweenness centrality (0.415) - this node is a cross-community bridge._
+- **Why does `react` connect `useTheme` to `App.jsx`, `Mobile/package.json`, `FE/package.json`?**
+  _High betweenness centrality (0.082) - this node is a cross-community bridge._
 - **What connects `RFC-3164` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `useTheme` be split into smaller, more focused modules?**
-  _Cohesion score 0.056 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `useTheme` to `App.jsx`, `Mobile/package.json`?**
-  _High betweenness centrality (0.092) - this node is a cross-community bridge._
+  _Cohesion score 0.05566154191448771 - nodes in this community are weakly interconnected._
+- **Why does `dotenv` connect `dotenv` to `BE/package.json`, `authService.js`, `opensearch.js`, `parser/index.js`, `search-api/index.js`, `pushService.js`, `aiService.js`, `anomaly-engine/index.js`, `alertService.js`, `ref_path`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Should `BE/package.json` be split into smaller, more focused modules?**
   _Cohesion score 0.11 - nodes in this community are weakly interconnected._
 - **Why does `scripts` connect `scripts` to `BE/package.json`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Should `ml_api.py` be split into smaller, more focused modules?**
   _Cohesion score 0.07419712070874862 - nodes in this community are weakly interconnected._

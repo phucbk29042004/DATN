@@ -52,6 +52,55 @@ function resolveThreadKey(msg, myUsername) {
   return sender || recipient;
 }
 
+function ChatAvatar({ avatarUrl, displayName, username, role, size = 30 }) {
+  const [imgError, setImgError] = useState(false);
+  const isAdmin = role === 'admin';
+  const initial = (displayName || username || '?').charAt(0).toUpperCase();
+
+  useEffect(() => {
+    setImgError(false);
+  }, [avatarUrl]);
+
+  if (avatarUrl && !imgError) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={displayName || username || 'avatar'}
+        onError={() => setImgError(true)}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: '999px',
+          objectFit: 'cover',
+          flexShrink: 0,
+          border: `1.5px solid ${isAdmin ? 'rgba(239, 68, 68, 0.55)' : 'rgba(59, 130, 246, 0.45)'}`,
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: '999px',
+        background: isAdmin ? 'rgba(239, 68, 68, 0.14)' : 'rgba(59, 130, 246, 0.14)',
+        color: isAdmin ? '#ef4444' : '#3b82f6',
+        border: `1px solid ${isAdmin ? 'rgba(239, 68, 68, 0.35)' : 'rgba(59, 130, 246, 0.35)'}`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: `${Math.max(10, Math.round(size * 0.4))}px`,
+        fontWeight: 700,
+        flexShrink: 0,
+      }}
+    >
+      {initial}
+    </div>
+  );
+}
+
 export default function SreMessengerModal({
   isOpen,
   onClose,
@@ -510,21 +559,13 @@ export default function SreMessengerModal({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
-                    <div style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: '999px',
-                      background: isUserAdmin ? 'rgba(239, 68, 68, 0.14)' : 'rgba(59, 130, 246, 0.14)',
-                      color: isUserAdmin ? '#ef4444' : '#3b82f6',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      flexShrink: 0
-                    }}>
-                      {(u.displayName || u.username).charAt(0).toUpperCase()}
-                    </div>
+                    <ChatAvatar
+                      avatarUrl={u.avatarUrl}
+                      displayName={u.displayName}
+                      username={u.username}
+                      role={u.role}
+                      size={30}
+                    />
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '0.79rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {u.displayName || u.username}
@@ -571,21 +612,31 @@ export default function SreMessengerModal({
                   <ChevronLeft size={18} />
                 </button>
               )}
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '10px',
-                  background: 'rgba(6, 182, 212, 0.16)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: '1px solid rgba(6, 182, 212, 0.35)',
-                  flexShrink: 0
-                }}
-              >
-                {activePeer === 'ALL' ? <MessageSquare size={16} color="var(--accent-primary)" /> : <User size={16} color="var(--accent-primary)" />}
-              </div>
+              {activePeer === 'ALL' ? (
+                <div
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: '10px',
+                    background: 'rgba(6, 182, 212, 0.16)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: '1px solid rgba(6, 182, 212, 0.35)',
+                    flexShrink: 0
+                  }}
+                >
+                  <MessageSquare size={16} color="var(--accent-primary)" />
+                </div>
+              ) : (
+                <ChatAvatar
+                  avatarUrl={activeUserObj?.avatarUrl}
+                  displayName={activeUserObj?.displayName}
+                  username={activeUserObj?.username || activePeer}
+                  role={activeUserObj?.role}
+                  size={32}
+                />
+              )}
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -666,6 +717,10 @@ export default function SreMessengerModal({
               messages.map((msg, i) => {
                 const isMe = myUsername && msg.nguoi_gui?.toLowerCase() === myUsername.toLowerCase();
                 const isAdmin = msg.vai_tro === 'admin';
+                const senderUser = chatUsers.find((u) => u.username?.toLowerCase() === msg.nguoi_gui?.toLowerCase());
+                const senderAvatarUrl = isMe
+                  ? (currentUser?.avatarUrl || senderUser?.avatarUrl)
+                  : (senderUser?.avatarUrl || msg.avatarUrl || msg.avatar_url);
 
                 return (
                   <div
@@ -688,6 +743,13 @@ export default function SreMessengerModal({
                         color: 'var(--text-secondary)'
                       }}
                     >
+                      <ChatAvatar
+                        avatarUrl={senderAvatarUrl}
+                        displayName={msg.ten_hien_thi || msg.nguoi_gui}
+                        username={msg.nguoi_gui}
+                        role={msg.vai_tro}
+                        size={18}
+                      />
                       <span style={{ fontWeight: 600, color: isMe ? 'var(--accent-primary)' : 'var(--text-primary)' }}>
                         {msg.ten_hien_thi || msg.nguoi_gui}
                       </span>

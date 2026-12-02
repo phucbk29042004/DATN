@@ -10,8 +10,9 @@ import {
   Modal,
   TextInput,
   Alert,
-  Dimensions,
+  Platform,
 } from 'react-native';
+import io from 'socket.io-client';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
@@ -29,13 +30,16 @@ import {
   RefreshCw,
   Clock,
   CheckCircle2,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getAuthToken } from '../../api/client';
+import { getServerUrl } from '../../api/config';
 import AnomalyCard from '../../components/AnomalyCard';
 import SvgLineChart from '../../components/SvgLineChart';
+import FilterSheetModal from '../../components/FilterSheetModal';
 
 const LEVEL_COLORS = {
   INFO: '#3b82f6',
@@ -84,6 +88,7 @@ export default function AnomaliesScreen({ navigation, route }) {
   const [analyticsTimeRange, setAnalyticsTimeRange] = useState('1h');
   const [analyticsService, setAnalyticsService] = useState('');
   const [analyticsLevel, setAnalyticsLevel] = useState('');
+  const [analyticsFilterOpen, setAnalyticsFilterOpen] = useState(false);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [selectedHeatmapCell, setSelectedHeatmapCell] = useState(null);
@@ -164,6 +169,65 @@ export default function AnomaliesScreen({ navigation, route }) {
       fetchAnalytics(false);
     }
   }, [subTab, fetchAnalytics]);
+
+  useEffect(() => {
+    let active = true;
+    let socket = null;
+    let syncTimeout = null;
+
+    const scheduleSync = () => {
+      if (syncTimeout) return;
+      syncTimeout = setTimeout(() => {
+        syncTimeout = null;
+        if (active) fetchAnomalies();
+      }, 2000);
+    };
+
+    const connectRealtime = async () => {
+      try {
+        const [serverUrl, token] = await Promise.all([getServerUrl(), getAuthToken()]);
+        if (!active || !serverUrl) return;
+
+        socket = io(serverUrl, {
+          transports: ['websocket', 'polling'],
+          extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
+          auth: token ? { token } : undefined,
+        });
+
+        socket.on('new_log', (logEntry) => {
+          if (!active || !logEntry) return;
+          const isAnomaly = Boolean(logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7);
+          if (!isAnomaly) return;
+          const newId = logEntry.id || logEntry.hash_id;
+          setAnomalies((prev) => {
+            if (newId && prev.some((item) => (item.id || item.hash_id) === newId)) return prev;
+            return [{ ...logEntry, incident_status: logEntry.incident_status || 'NEW' }, ...prev];
+          });
+          scheduleSync();
+        });
+
+        socket.on('incident_updated', () => {
+          if (active) fetchAnomalies();
+        });
+
+        socket.on('incident_assigned', () => {
+          if (active) fetchAnomalies();
+        });
+      } catch {}
+    };
+
+    connectRealtime();
+    const intervalId = setInterval(() => {
+      if (active) fetchAnomalies();
+    }, 10000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+      if (syncTimeout) clearTimeout(syncTimeout);
+      if (socket) socket.disconnect();
+    };
+  }, [fetchAnomalies]);
 
   const onRefreshList = () => {
     setRefreshing(true);
@@ -278,11 +342,18 @@ export default function AnomaliesScreen({ navigation, route }) {
     }
   }, [route?.params, anomalies, isAdmin, navigation]);
 
+  const newCount = anomalies.filter((a) => (a.incident_status || 'NEW') === 'NEW').length;
+  const ackCount = anomalies.filter((a) => (a.incident_status || 'NEW') === 'ACKNOWLEDGED').length;
+  const resolvedCount = anomalies.filter((a) => (a.incident_status || 'NEW') === 'RESOLVED').length;
+  const assignedToMeCount = !isAdmin && currentUser?.username
+    ? anomalies.filter((a) => a.assigned_to && String(a.assigned_to).toLowerCase() === String(currentUser.username).toLowerCase()).length
+    : 0;
+
   const filterButtons = [
-    { key: 'ALL', label: 'Tất cả' },
-    { key: 'NEW', label: 'Mới' },
-    { key: 'ACKNOWLEDGED', label: 'Tiếp nhận' },
-    { key: 'RESOLVED', label: 'Đã xử lý' },
+    { key: 'ALL', label: `Tất cả (${anomalies.length})` },
+    { key: 'NEW', label: `Mới (${newCount})` },
+    { key: 'ACKNOWLEDGED', label: `Tiếp nhận (${ackCount})` },
+    { key: 'RESOLVED', label: `Đã xử lý (${resolvedCount})` },
   ];
 
   return (
@@ -344,13 +415,8 @@ export default function AnomaliesScreen({ navigation, route }) {
       {/* ── SUB-TAB 1: DANH SÁCH (LIST) ── */}
       {subTab === 'list' && (
         <>
-          {/* Status Filter Buttons */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0 }}
-            contentContainerStyle={[styles.filterBar, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}
-          >
+          {/* Status Filter Buttons (Wrap Grid — không cắt chữ & hiện đủ số lượng) */}
+          <View style={[styles.filterBar, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
             {filterButtons.map((btn) => {
               const isSelected = filter === btn.key && !assignedToMeOnly && !assignedListOnly;
               const chipPalette = {
@@ -373,7 +439,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                     {
                       backgroundColor: isSelected ? chipPalette.activeBg : chipPalette.bg,
                       borderColor: isSelected ? chipPalette.text : chipPalette.border,
-                      borderWidth: isSelected ? 1.5 : 1,
+                      borderWidth: isSelected ? 1.5 : 1.2,
                     },
                   ]}
                 >
@@ -409,7 +475,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                       {
                         backgroundColor: assignedListOnly ? 'rgba(2, 132, 199, 0.22)' : colors.primaryLight,
                         borderColor: assignedListOnly ? colors.primary : 'rgba(2, 132, 199, 0.35)',
-                        borderWidth: assignedListOnly ? 1.5 : 1,
+                        borderWidth: assignedListOnly ? 1.5 : 1.2,
                       },
                     ]}
                   >
@@ -422,7 +488,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                         },
                       ]}
                     >
-                      {totalAssigned > 0 ? `Đã gán (${totalAssigned})` : 'Danh sách đã gán'}
+                      {`Đã gán (${totalAssigned})`}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -440,7 +506,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                   {
                     backgroundColor: assignedToMeOnly ? 'rgba(2, 132, 199, 0.22)' : colors.primaryLight,
                     borderColor: assignedToMeOnly ? colors.primary : 'rgba(2, 132, 199, 0.35)',
-                    borderWidth: assignedToMeOnly ? 1.5 : 1,
+                    borderWidth: assignedToMeOnly ? 1.5 : 1.2,
                   },
                 ]}
               >
@@ -453,11 +519,11 @@ export default function AnomaliesScreen({ navigation, route }) {
                     },
                   ]}
                 >
-                  Giao cho tôi
+                  {`Giao cho tôi (${assignedToMeCount})`}
                 </Text>
               </TouchableOpacity>
             )}
-          </ScrollView>
+          </View>
 
           {isAdmin && assignedListOnly && (
             (() => {
@@ -554,94 +620,119 @@ export default function AnomaliesScreen({ navigation, route }) {
       {subTab === 'charts' && (
         <ScrollView
           style={styles.chartsScroll}
-          contentContainerStyle={{ padding: 12, paddingBottom: 120 }}
+          contentContainerStyle={{ padding: 14, paddingBottom: 120 }}
           showsVerticalScrollIndicator={false}
         >
-          {/* HÀNG 1: Bộ Lọc Chung */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.filterSectionHeader}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>Bộ Lọc Phân Tích</Text>
-              <TouchableOpacity
-                onPress={() => fetchAnalytics(true)}
-                disabled={analyticsLoading}
-                style={[styles.smallRefreshBtn, { backgroundColor: colors.surfaceVariant }]}
-              >
-                <RefreshCw size={13} color={colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Time range pills */}
-            <View style={styles.timePillsRow}>
-              {['1h', '6h', '24h', '7d'].map((r) => {
-                const isActive = analyticsTimeRange === r;
-                return (
+          {/* HÀNG 1: Thanh Bộ Lọc Tối Giản (Mở Bottom-Sheet) */}
+          {(() => {
+            const activeCount = (analyticsTimeRange !== '1h' ? 1 : 0) + (analyticsLevel ? 1 : 0) + (analyticsService ? 1 : 0);
+            const rawServices = analyticsData?.topErrorServices || analyticsData?.top_services || [];
+            const serviceOpts = [
+              { value: '', label: 'Tất cả dịch vụ' },
+              ...rawServices
+                .map((s) => s.service || s.name || s.key)
+                .filter(Boolean)
+                .filter((v, idx, arr) => arr.indexOf(v) === idx)
+                .map((s) => ({ value: s, label: s })),
+            ];
+            if (analyticsService && !serviceOpts.some((o) => o.value === analyticsService)) {
+              serviceOpts.push({ value: analyticsService, label: analyticsService });
+            }
+            const levelSummary = analyticsLevel ? (LEVEL_NAMES_VI[analyticsLevel] || analyticsLevel) : 'Tất cả mức độ';
+            return (
+              <>
+                <View style={[styles.compactFilterBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={[styles.compactFilterLabel, { color: colors.textMuted }]}>Bộ lọc phân tích</Text>
+                    <Text style={[styles.compactFilterSummary, { color: colors.text }]} numberOfLines={1}>
+                      {analyticsTimeRange} · {levelSummary}{analyticsService ? ` · ${analyticsService}` : ''}
+                    </Text>
+                  </View>
                   <TouchableOpacity
-                    key={r}
-                    onPress={() => setAnalyticsTimeRange(r)}
+                    onPress={() => setAnalyticsFilterOpen(true)}
+                    activeOpacity={0.75}
                     style={[
-                      styles.timePill,
-                      isActive
-                        ? { backgroundColor: colors.primary, borderColor: colors.primary }
-                        : { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle },
+                      styles.filterTriggerBtn,
+                      {
+                        backgroundColor: activeCount > 0 ? colors.primaryLight : colors.surfaceVariant,
+                        borderColor: activeCount > 0 ? (colors.link || colors.primary) : colors.border,
+                      },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.timePillText,
-                        { color: isActive ? '#ffffff' : colors.textSecondary, fontWeight: isActive ? '700' : '500' },
-                      ]}
-                    >
-                      {r}
+                    <SlidersHorizontal size={14} color={activeCount > 0 ? (colors.link || colors.primary) : colors.text} />
+                    <Text style={[styles.filterTriggerText, { color: activeCount > 0 ? (colors.link || colors.primary) : colors.text }]}>
+                      Bộ lọc{activeCount > 0 ? ` (${activeCount})` : ''}
                     </Text>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Level filter chips */}
-            <View style={styles.chipsRow}>
-              {['ALL', 'INFO', 'WARN', 'ERROR', 'FATAL'].map((lvl) => {
-                const isSelected = (lvl === 'ALL' && !analyticsLevel) || analyticsLevel === lvl;
-                return (
                   <TouchableOpacity
-                    key={lvl}
-                    onPress={() => setAnalyticsLevel(lvl === 'ALL' ? '' : lvl)}
-                    style={[
-                      styles.chip,
-                      isSelected
-                        ? { backgroundColor: lvl === 'ERROR' || lvl === 'FATAL' ? colors.dangerLight : colors.primaryLight, borderColor: lvl === 'ERROR' || lvl === 'FATAL' ? colors.danger : colors.primary }
-                        : { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle },
-                    ]}
+                    onPress={() => fetchAnalytics(true)}
+                    disabled={analyticsLoading}
+                    style={[styles.smallRefreshBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
                   >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        { color: isSelected ? (lvl === 'ERROR' || lvl === 'FATAL' ? colors.danger : colors.primary) : colors.textSecondary, fontWeight: isSelected ? '700' : '500' },
-                      ]}
-                    >
-                      {lvl === 'ALL' ? 'Tất cả' : (LEVEL_NAMES_VI[lvl] || lvl)}
-                    </Text>
+                    <RefreshCw size={14} color={colors.textSecondary} />
                   </TouchableOpacity>
-                );
-              })}
-            </View>
+                </View>
 
-            {/* Cross-filter badge (if active) */}
-            {analyticsService ? (
-              <View style={styles.activeFilterRow}>
-                <Text style={[styles.filterSubLabel, { color: colors.textSecondary }]}>Lọc theo dịch vụ:</Text>
-                <TouchableOpacity
-                  style={[styles.serviceFilterBadge, { backgroundColor: colors.primaryLight, borderColor: colors.primary }]}
-                  onPress={() => setAnalyticsService('')}
-                >
-                  <Text style={[styles.serviceFilterText, { color: colors.primary }]}>{analyticsService}</Text>
-                  <X size={12} color={colors.primary} />
-                </TouchableOpacity>
-              </View>
-            ) : null}
-          </View>
+                <FilterSheetModal
+                  visible={analyticsFilterOpen}
+                  title="Bộ lọc Biểu đồ Phân tích"
+                  values={{
+                    timeRange: analyticsTimeRange,
+                    level: analyticsLevel || 'ALL',
+                    service: analyticsService || '',
+                  }}
+                  sections={[
+                    {
+                      key: 'timeRange',
+                      label: 'Khung thời gian',
+                      defaultValue: '1h',
+                      options: [
+                        { value: '1h', label: '1 giờ qua' },
+                        { value: '6h', label: '6 giờ qua' },
+                        { value: '24h', label: '24 giờ qua' },
+                        { value: '7d', label: '7 ngày qua' },
+                      ],
+                    },
+                    {
+                      key: 'level',
+                      label: 'Mức độ log',
+                      defaultValue: 'ALL',
+                      options: [
+                        { value: 'ALL', label: 'Tất cả' },
+                        { value: 'INFO', label: 'Thông tin', color: LEVEL_COLORS.INFO },
+                        { value: 'WARN', label: 'Chú ý', color: LEVEL_COLORS.WARN },
+                        { value: 'ERROR', label: 'Lỗi', color: LEVEL_COLORS.ERROR },
+                        { value: 'FATAL', label: 'Nghiêm trọng', color: LEVEL_COLORS.FATAL },
+                      ],
+                    },
+                    ...(serviceOpts.length > 1
+                      ? [
+                          {
+                            key: 'service',
+                            label: 'Dịch vụ',
+                            defaultValue: '',
+                            options: serviceOpts,
+                          },
+                        ]
+                      : []),
+                  ]}
+                  onReset={() => {
+                    setAnalyticsTimeRange('1h');
+                    setAnalyticsLevel('');
+                    setAnalyticsService('');
+                  }}
+                  onApply={(next) => {
+                    setAnalyticsTimeRange(next.timeRange || '1h');
+                    setAnalyticsLevel(!next.level || next.level === 'ALL' ? '' : next.level);
+                    setAnalyticsService(next.service || '');
+                  }}
+                  onClose={() => setAnalyticsFilterOpen(false)}
+                />
+              </>
+            );
+          })()}
 
-          {/* 4 THẺ KPI (Grid 2x2) */}
+          {/* 4 THẺ KPI (Grid 2x2 chuẩn desgin.md) */}
           {(() => {
             const kpi = analyticsData?.kpi;
             const totalLogs = kpi?.total_logs ?? 0;
@@ -649,35 +740,38 @@ export default function AnomaliesScreen({ navigation, route }) {
             const anomalyCount = kpi?.anomaly_count ?? 0;
             const throughput = kpi?.throughput != null ? kpi.throughput.toFixed(1) : '0.0';
             const errorRate = totalLogs > 0 ? ((errorCount / totalLogs) * 100).toFixed(1) : '0.0';
+            const activeBlue = colors.link || colors.primary;
 
             return (
               <View style={styles.kpiGrid}>
                 {/* KPI 1: Tổng Log */}
-                <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Tổng Số Log</Text>
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]} numberOfLines={1}>Tổng Số Log</Text>
                     <View style={[styles.kpiIconCircle, { backgroundColor: colors.primaryLight }]}>
-                      <Database size={15} color={colors.link || colors.primary} />
+                      <Database size={15} color={activeBlue} />
                     </View>
                   </View>
                   <Text style={[styles.kpiValue, { color: colors.text }]}>
-                    {analyticsLoading ? '...' : totalLogs.toLocaleString()}
+                    {analyticsLoading ? '...' : totalLogs.toLocaleString('vi-VN')}
                   </Text>
-                  <Text style={[styles.kpiSubText, { color: colors.textMuted }]}>Khung {analyticsTimeRange} gần nhất</Text>
+                  <Text style={[styles.kpiSubText, { color: colors.textMuted }]} numberOfLines={1}>
+                    Khung {analyticsTimeRange} gần nhất
+                  </Text>
                 </View>
 
                 {/* KPI 2: Log Lỗi Nghiêm trọng */}
-                <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Lỗi / Nghiêm trọng</Text>
-                    <View style={[styles.kpiIconCircle, { backgroundColor: 'rgba(239,68,68,0.12)' }]}>
-                      <AlertTriangle size={15} color="#ef4444" />
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]} numberOfLines={1}>Lỗi / Nghiêm trọng</Text>
+                    <View style={[styles.kpiIconCircle, { backgroundColor: colors.dangerLight }]}>
+                      <AlertTriangle size={15} color={colors.danger} />
                     </View>
                   </View>
-                  <Text style={[styles.kpiValue, { color: colors.danger }]}>
+                  <Text style={[styles.kpiValue, { color: errorCount > 0 ? colors.danger : colors.text }]}>
                     {analyticsLoading ? '...' : errorCount.toLocaleString('vi-VN')}
                   </Text>
-                  <Text style={[styles.kpiSubText, { color: errorCount > 0 ? colors.danger : colors.textMuted }]}>
+                  <Text style={[styles.kpiSubText, { color: errorCount > 0 ? colors.danger : colors.textMuted }]} numberOfLines={1}>
                     {errorRate}% tổng số log
                   </Text>
                 </View>
@@ -685,31 +779,33 @@ export default function AnomaliesScreen({ navigation, route }) {
                 {/* KPI 3: Sự Kiện Bất Thường */}
                 <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Sự Kiện Bất Thường</Text>
-                    <View style={[styles.kpiIconCircle, { backgroundColor: 'rgba(245,158,11,0.12)' }]}>
-                      <ShieldAlert size={15} color="#f59e0b" />
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]} numberOfLines={1}>Sự Kiện Bất Thường</Text>
+                    <View style={[styles.kpiIconCircle, { backgroundColor: colors.dangerLight }]}>
+                      <ShieldAlert size={15} color={colors.danger} />
                     </View>
                   </View>
-                  <Text style={[styles.kpiValue, { color: '#f59e0b' }]}>
+                  <Text style={[styles.kpiValue, { color: anomalyCount > 0 ? colors.danger : colors.text }]}>
                     {analyticsLoading ? '...' : anomalyCount.toLocaleString('vi-VN')}
                   </Text>
-                  <Text style={[styles.kpiSubText, { color: anomalyCount > 0 ? '#f59e0b' : colors.textMuted }]}>
-                    {anomalyCount > 0 ? 'Ngưỡng > 70%' : 'Không có sự cố'}
+                  <Text style={[styles.kpiSubText, { color: anomalyCount > 0 ? colors.danger : colors.textMuted }]} numberOfLines={1}>
+                    {anomalyCount > 0 ? 'Ngưỡng cảnh báo' : 'Hệ thống ổn định'}
                   </Text>
                 </View>
 
                 {/* KPI 4: Thông Lượng Log/s */}
-                <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Log / Giây</Text>
-                    <View style={[styles.kpiIconCircle, { backgroundColor: 'rgba(16,185,129,0.12)' }]}>
-                      <TrendingUp size={15} color="#10b981" />
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]} numberOfLines={1}>Log / Giây</Text>
+                    <View style={[styles.kpiIconCircle, { backgroundColor: colors.primaryLight }]}>
+                      <TrendingUp size={15} color={activeBlue} />
                     </View>
                   </View>
-                  <Text style={[styles.kpiValue, { color: colors.success }]}>
+                  <Text style={[styles.kpiValue, { color: activeBlue }]}>
                     {analyticsLoading ? '...' : throughput}
                   </Text>
-                  <Text style={[styles.kpiSubText, { color: colors.textMuted }]}>Tốc độ trung bình</Text>
+                  <Text style={[styles.kpiSubText, { color: colors.textMuted }]} numberOfLines={1}>
+                    Tốc độ trung bình
+                  </Text>
                 </View>
               </View>
             );
@@ -1168,21 +1264,57 @@ const styles = StyleSheet.create({
   },
   filterBar: {
     flexDirection: 'row',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 6,
-    borderBottomWidth: 1,
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+    borderBottomWidth: 1.2,
   },
   filterTab: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    paddingHorizontal: 12,
+    paddingVertical: 6.5,
+    borderRadius: 9999,
+    borderWidth: 1.2,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   filterTabText: {
-    fontSize: 11,
+    fontSize: 12,
+  },
+  compactFilterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 18,
+    borderWidth: 1.2,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
+    gap: 8,
+  },
+  compactFilterLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  compactFilterSummary: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  filterTriggerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 9999,
+    borderWidth: 1.2,
+  },
+  filterTriggerText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   centerContainer: {
     flex: 1,
@@ -1209,7 +1341,7 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
     padding: 16,
     marginBottom: 12,
   },
@@ -1230,8 +1362,12 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   smallRefreshBtn: {
-    padding: 6,
-    borderRadius: 6,
+    width: 34,
+    height: 34,
+    borderRadius: 9999,
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   timePillsRow: {
     flexDirection: 'row',
@@ -1287,14 +1423,15 @@ const styles = StyleSheet.create({
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 12,
+    justifyContent: 'space-between',
+    rowGap: 10,
+    marginBottom: 14,
   },
   kpiCard: {
-    width: (Dimensions.get('window').width - 34) / 2,
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
+    width: '48.5%',
+    borderRadius: 18,
+    borderWidth: 1.2,
+    padding: 14,
   },
   kpiHeaderRow: {
     flexDirection: 'row',

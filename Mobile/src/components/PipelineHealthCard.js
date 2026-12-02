@@ -25,7 +25,7 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
   ];
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Activity size={17} color={colors.success} />
@@ -33,7 +33,7 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
         </View>
         <TouchableOpacity
           onPress={onOpenDetails}
-          style={[styles.btnDetails, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}
+          style={[styles.btnDetails, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
         >
           <Text style={[styles.btnDetailsText, { color: colors.link || colors.primary }]}>Chi tiết</Text>
         </TouchableOpacity>
@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
   card: {
     padding: 16,
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
     marginVertical: 6,
   },
   header: {

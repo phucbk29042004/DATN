@@ -9,15 +9,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
-  Modal,
   TouchableWithoutFeedback,
   Keyboard,
 } from 'react-native';
-import { Lock, User, Eye, EyeOff, Settings, Activity, X, Server } from 'lucide-react-native';
+import { Lock, User, Eye, EyeOff, Activity } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { getServerUrl, setServerUrl } from '../../api/config';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
@@ -28,24 +26,6 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-
-  // Config Server IP Modal
-  const [showServerModal, setShowServerModal] = useState(false);
-  const [serverInput, setServerInput] = useState('');
-
-  const handleOpenServerConfig = async () => {
-    const current = await getServerUrl();
-    setServerInput(current);
-    setShowServerModal(true);
-  };
-
-  const handleSaveServerConfig = async () => {
-    if (serverInput.trim()) {
-      await setServerUrl(serverInput.trim());
-      setShowServerModal(false);
-      Alert.alert('Thành công', `Đã lưu địa chỉ máy chủ: ${serverInput.trim()}`);
-    }
-  };
 
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
@@ -68,20 +48,12 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[styles.container, { backgroundColor: colors.background }]}
       >
-        {/* Top Bar Header with Settings */}
+        {/* Top Bar Header */}
         <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
           <View style={[styles.badgeBrand, { backgroundColor: colors.primaryLight }]}>
             <Activity size={14} color={colors.primary} />
             <Text style={[styles.badgeText, { color: colors.primary }]}>LOGPULSE SRE</Text>
           </View>
-          <TouchableOpacity
-            onPress={handleOpenServerConfig}
-            style={[styles.btnSettings, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityLabel="Cấu hình máy chủ"
-          >
-            <Settings size={18} color={colors.textSecondary} />
-          </TouchableOpacity>
         </View>
 
         <View style={styles.content}>
@@ -151,57 +123,6 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
         </View>
-
-        {/* Modal Cấu hình Server IP */}
-        <Modal
-          visible={showServerModal}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setShowServerModal(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.modalHeader}>
-                <View style={styles.modalTitleRow}>
-                  <Server size={18} color={colors.primary} />
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>Địa Chỉ Máy Chủ API</Text>
-                </View>
-                <TouchableOpacity onPress={() => setShowServerModal(false)}>
-                  <X size={18} color={colors.textMuted} />
-                </TouchableOpacity>
-              </View>
-
-              <Text style={[styles.modalDesc, { color: colors.textSecondary }]}>
-                Nhập địa chỉ máy chủ Backend (Ví dụ: http://192.168.1.10:5000)
-              </Text>
-
-              <TextInput
-                style={[styles.modalInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceVariant }]}
-                value={serverInput}
-                onChangeText={setServerInput}
-                placeholder="http://192.168.x.x:5000"
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { borderColor: colors.borderSubtle }]}
-                  onPress={() => setShowServerModal(false)}
-                >
-                  <Text style={[styles.btnModalCancelText, { color: colors.textSecondary }]}>Hủy</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSave, { backgroundColor: colors.primary }]}
-                  onPress={handleSaveServerConfig}
-                >
-                  <Text style={styles.btnModalSaveText}>Lưu Cấu Hình</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
       </KeyboardAvoidingView>
     </TouchableWithoutFeedback>
   );
@@ -230,14 +151,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.5,
-  },
-  btnSettings: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   content: {
     flex: 1,
@@ -271,8 +184,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: 48,
-    borderRadius: 11,
-    borderWidth: 1,
+    borderRadius: 12,
+    borderWidth: 1.2,
     paddingHorizontal: 14,
   },
   fieldIcon: {
@@ -296,72 +209,5 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '400',
     letterSpacing: -0.224,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 20,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  modalTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  modalTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  modalDesc: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    marginBottom: 14,
-  },
-  modalInput: {
-    height: 42,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    fontSize: 13,
-    marginBottom: 18,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 10,
-  },
-  btnModalCancel: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  btnModalCancelText: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  btnModalSave: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  btnModalSaveText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '600',
   },
 });

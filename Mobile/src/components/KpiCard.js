@@ -9,7 +9,7 @@ export default function KpiCard({ title, value, icon: Icon, color, subtitle, onP
 
   return (
     <ContainerComponent
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
       onPress={onPress}
       activeOpacity={0.75}
     >
@@ -18,7 +18,7 @@ export default function KpiCard({ title, value, icon: Icon, color, subtitle, onP
           {title}
         </Text>
         {Icon && (
-          <View style={[styles.iconWrapper, { backgroundColor: color ? `${color}14` : colors.primaryLight }]}>
+          <View style={[styles.iconWrapper, { backgroundColor: color ? `${color}15` : colors.primaryLight }]}>
             <Icon size={15} color={color || colors.link || colors.primary} />
           </View>
         )}
@@ -38,37 +38,37 @@ export default function KpiCard({ title, value, icon: Icon, color, subtitle, onP
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    padding: 14,
+    padding: 15,
     borderRadius: 18,
-    borderWidth: 1,
-    margin: 4,
+    borderWidth: 1.2,
+    margin: 5,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   title: {
     fontSize: 12,
-    fontWeight: '400',
+    fontWeight: '600',
     flex: 1,
   },
   iconWrapper: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 30,
+    height: 30,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   value: {
-    fontSize: 20,
-    fontWeight: '600',
-    letterSpacing: -0.374,
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   subtitle: {
-    fontSize: 10.5,
-    marginTop: 4,
+    fontSize: 11,
+    marginTop: 5,
   },
 });
 

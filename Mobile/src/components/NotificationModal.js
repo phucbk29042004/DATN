@@ -207,8 +207,8 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   sheet: {
-    borderRadius: 16,
-    borderWidth: 1,
+    borderRadius: 18,
+    borderWidth: 1.2,
     overflow: 'hidden',
   },
   header: {
@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: 1.2,
   },
   title: {
     fontSize: 15,

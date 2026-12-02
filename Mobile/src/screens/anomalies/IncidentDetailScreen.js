@@ -33,6 +33,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiClient } from '../../api/client';
 import SreMessengerModal from '../../components/SreMessengerModal';
+import UserAvatar from '../../components/UserAvatar';
 
 const ROOT_CAUSES = [
   'Lỗi mã nguồn / Ứng dụng',
@@ -649,9 +650,18 @@ export default function IncidentDetailScreen({ route, navigation }) {
                       ]}
                       onPress={() => handleAssignUser(u.username)}
                     >
-                      <Text style={[styles.choiceText, { color: colors.text }]}>
-                        {u.displayName || u.username} (@{u.username})
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                        <UserAvatar
+                          avatarUrl={u.avatarUrl}
+                          displayName={u.displayName}
+                          username={u.username}
+                          role={u.role}
+                          size={30}
+                        />
+                        <Text style={[styles.choiceText, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                          {u.displayName || u.username} (@{u.username})
+                        </Text>
+                      </View>
                       <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSecondary }}>
                         {String(u.role || 'viewer').toLowerCase() === 'admin' ? 'Quản trị viên' : 'Người xem'}
                       </Text>
@@ -697,9 +707,9 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   card: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1.2,
   },
   cardRow: {
     flexDirection: 'row',
@@ -746,9 +756,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   actionPanel: {
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1.2,
     marginTop: 10,
   },
   btnAction: {
@@ -756,8 +766,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 9,
-    borderRadius: 8,
+    paddingVertical: 10,
+    borderRadius: 9999,
   },
   btnActionText: {
     color: '#ffffff',
@@ -770,9 +780,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   codeBox: {
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1.2,
   },
   codeText: {
     fontSize: 11.5,
@@ -830,16 +840,16 @@ const styles = StyleSheet.create({
   },
   noteInput: {
     flex: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1.2,
     fontSize: 12,
   },
   btnSendNote: {
     width: 34,
     height: 34,
-    borderRadius: 8,
+    borderRadius: 9999,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -849,11 +859,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1.2,
+    borderLeftWidth: 1.2,
+    borderRightWidth: 1.2,
     padding: 16,
     maxHeight: '85%',
   },
@@ -878,20 +888,20 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   choicePill: {
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1.2,
   },
   choiceText: {
     fontSize: 11.5,
     fontWeight: '600',
   },
   modalTextInput: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1.2,
     fontSize: 12,
   },
   btnConfirmResolve: {
@@ -899,8 +909,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 10,
-    borderRadius: 8,
+    paddingVertical: 11,
+    borderRadius: 9999,
     marginBottom: 20,
   },
   btnConfirmResolveText: {

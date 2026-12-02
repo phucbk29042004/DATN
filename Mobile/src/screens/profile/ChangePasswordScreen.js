@@ -53,7 +53,7 @@ export default function ChangePasswordScreen({ navigation }) {
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
+      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <ArrowLeft size={20} color={colors.text} />
         </TouchableOpacity>
@@ -62,9 +62,9 @@ export default function ChangePasswordScreen({ navigation }) {
       </View>
 
       <View style={styles.content}>
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.textSecondary }]}>Mật khẩu hiện tại</Text>
-          <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}>
+          <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
             <Lock size={16} color={colors.textMuted} style={styles.icon} />
             <TextInput
               style={[styles.input, { color: colors.text }]}
@@ -77,7 +77,7 @@ export default function ChangePasswordScreen({ navigation }) {
           </View>
 
           <Text style={[styles.label, { color: colors.textSecondary, marginTop: 12 }]}>Mật khẩu mới</Text>
-          <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}>
+          <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
             <KeyRound size={16} color={colors.textMuted} style={styles.icon} />
             <TextInput
               style={[styles.input, { color: colors.text }]}
@@ -90,7 +90,7 @@ export default function ChangePasswordScreen({ navigation }) {
           </View>
 
           <Text style={[styles.label, { color: colors.textSecondary, marginTop: 12 }]}>Xác nhận mật khẩu mới</Text>
-          <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}>
+          <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
             <KeyRound size={16} color={colors.textMuted} style={styles.icon} />
             <TextInput
               style={[styles.input, { color: colors.text }]}
@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: 1.2,
   },
   backBtn: {
     padding: 6,
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   card: {
     padding: 16,
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
   },
   label: {
     fontSize: 12.5,
@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: 44,
     borderRadius: 11,
-    borderWidth: 1,
+    borderWidth: 1.2,
     paddingHorizontal: 12,
   },
   icon: {

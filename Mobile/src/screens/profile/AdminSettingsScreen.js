@@ -160,7 +160,7 @@ export default function AdminSettingsScreen({ navigation }) {
       ) : (
         <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: Math.max(insets.bottom, 32) }}>
           {/* Ngưỡng Anomaly Score & Từ Khóa */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.titleRow}>
               <ShieldAlert size={18} color={colors.danger} />
               <Text style={[styles.cardTitle, { color: colors.text }]}>Ngưỡng & Từ Khóa Cảnh Báo</Text>
@@ -169,7 +169,7 @@ export default function AdminSettingsScreen({ navigation }) {
               Ngưỡng điểm bất thường kích hoạt cảnh báo (0.1 - 1.0):
             </Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
               placeholder="0.75"
               placeholderTextColor={colors.textMuted}
               value={anomalyThreshold}
@@ -182,7 +182,7 @@ export default function AdminSettingsScreen({ navigation }) {
             </Text>
             <View style={styles.keywordInputRow}>
               <TextInput
-                style={[styles.input, { flex: 1, backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+                style={[styles.input, { flex: 1, backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
                 placeholder="VD: OOM, PANIC, TIMEOUT..."
                 placeholderTextColor={colors.textMuted}
                 value={newKeyword}
@@ -219,7 +219,7 @@ export default function AdminSettingsScreen({ navigation }) {
           </View>
 
           {/* Discord Webhook */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle, marginTop: 12 }]}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 12 }]}>
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Bell size={18} color={activeBlue} />
@@ -234,7 +234,7 @@ export default function AdminSettingsScreen({ navigation }) {
             </View>
             <Text style={[styles.label, { color: colors.textSecondary }]}>Đường dẫn Webhook:</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
               placeholder="https://discord.com/api/webhooks/..."
               placeholderTextColor={colors.textMuted}
               value={discordWebhookUrl}
@@ -245,7 +245,7 @@ export default function AdminSettingsScreen({ navigation }) {
               Giãn cách tối thiểu Discord (giây — tự tăng 1x→2x→4x):
             </Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
               placeholder="60"
               placeholderTextColor={colors.textMuted}
               value={discordCooldownSeconds}
@@ -255,7 +255,7 @@ export default function AdminSettingsScreen({ navigation }) {
           </View>
 
           {/* Email SMTP */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle, marginTop: 12 }]}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 12 }]}>
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Mail size={18} color={activeBlue} />
@@ -270,7 +270,7 @@ export default function AdminSettingsScreen({ navigation }) {
             </View>
             <Text style={[styles.label, { color: colors.textSecondary }]}>Email người nhận cảnh báo:</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
               placeholder="admin@example.com"
               placeholderTextColor={colors.textMuted}
               value={receiverEmail}
@@ -282,7 +282,7 @@ export default function AdminSettingsScreen({ navigation }) {
               Giãn cách tối thiểu Email (giây — tự tăng 1x→2x→4x):
             </Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
               placeholder="300"
               placeholderTextColor={colors.textMuted}
               value={emailCooldownSeconds}
@@ -303,7 +303,7 @@ export default function AdminSettingsScreen({ navigation }) {
           </View>
 
           {/* Daily Digest & Retention */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle, marginTop: 12 }]}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 12 }]}>
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Calendar size={18} color={activeBlue} />
@@ -319,7 +319,7 @@ export default function AdminSettingsScreen({ navigation }) {
           </View>
 
           {/* Retention Days */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle, marginTop: 12 }]}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 12 }]}>
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Clock size={18} color={colors.warning} />
@@ -336,7 +336,7 @@ export default function AdminSettingsScreen({ navigation }) {
               Số ngày lưu trữ log trên OpenSearch:
             </Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
               placeholder="30"
               placeholderTextColor={colors.textMuted}
               value={retentionDays}
@@ -385,7 +385,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: 1.2,
   },
   backBtn: {
     padding: 6,
@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   card: {
     padding: 16,
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -428,7 +428,7 @@ const styles = StyleSheet.create({
   input: {
     height: 42,
     borderRadius: 11,
-    borderWidth: 1,
+    borderWidth: 1.2,
     paddingHorizontal: 12,
     fontSize: 13.5,
   },
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 9999,
-    borderWidth: 1,
+    borderWidth: 1.2,
   },
   tagText: {
     fontSize: 11.5,
@@ -470,7 +470,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 9,
     borderRadius: 9999,
-    borderWidth: 1,
+    borderWidth: 1.2,
     marginTop: 12,
   },
   btnCleanupText: {

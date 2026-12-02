@@ -98,7 +98,7 @@ async function callGroq(messages) {
           model,
           messages,
           temperature: 0.4,
-          max_tokens: 600
+          max_tokens: 1000
         }),
         signal: controller.signal
       });

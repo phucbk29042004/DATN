@@ -17,7 +17,7 @@ export default function CustomTabBar({ state, descriptors, navigation }) {
         styles.container,
         {
           backgroundColor: colors.tabBarBg,
-          borderTopColor: colors.borderSubtle,
+          borderTopColor: colors.border,
           paddingBottom: Math.max(insets.bottom, 8),
           height: 62 + Math.max(insets.bottom, 8),
         },
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    borderTopWidth: 1,
+    borderTopWidth: 1.2,
     position: 'absolute',
     bottom: 0,
     left: 0,

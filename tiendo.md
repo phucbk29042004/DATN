@@ -2,6 +2,33 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [02/12/2026 17:35] — Sửa Crash `ScrollView`/`Platform`, Bật Realtime Dashboard/Sự Cố, Fix Layout 5 Nút & 4 KPI Biểu Đồ, Auto-Search & Mở Rộng RCA (Mobile + BE)
+- **Loại**: Khắc phục lỗi runtime, đồng bộ dữ liệu thời gian thực & tối ưu UX Mobile (`desgin.md`)
+- **File**: `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/quickAction/QuickActionScreen.js`, `BE/search-api/aiService.js`, `tiendo.md`
+- **Mô tả**:
+  1. Runtime Crash: Bổ sung import `ScrollView` thiếu tại `SreMessengerModal.js` và `Platform` thiếu tại `AnomaliesScreen.js`.
+  2. Realtime Tổng quan & Sự cố: Gắn Socket.IO (`new_log`, `incident_updated`, `incident_assigned`), listener `focus` và chu kỳ 10s tại `DashboardScreen.js` & `AnomaliesScreen.js` để tự động cập nhật KPI, log và sự cố mà không cần bấm làm mới.
+  3. Layout Sự cố & Biểu đồ (`AnomaliesScreen.js`): Đổi 5 nút trạng thái sang `flexWrap: 'wrap'` kèm bộ đếm `(N)` tránh cắt ngang chữ; sửa 4 thẻ KPI Biểu đồ từ `Dimensions` lệch padding sang grid 2x2 `width: '48.5%'` cân đối chuẩn `desgin.md`.
+  4. Tra cứu & RCA (`QuickActionScreen.js`, `aiService.js`): Gỡ nút `Tìm` bên ngoài, tự động tìm kiếm ngay khi bấm `Áp dụng` bộ lọc hoặc nhấn Search bàn phím; mở rộng Modal Chi tiết/RCA lên `88%` màn hình kèm `selectable` và tăng `max_tokens: 1000` cho `callGroq()`.
+- **Kết quả**: `esbuild` kiểm tra **32/32** file Mobile JS đạt 0 lỗi; `BE npm test` đạt **15/15 pass**.
+
+### [02/12/2026 17:13] — Thiết Kế Lại Toàn Bộ UI/UX Mobile Chuẩn Apple Minimal (`desgin.md`) & Đồng Bộ Avatar Chat SRE (Mobile + Web)
+- **Loại**: Redesign toàn diện 11 màn hình & component Mobile, thống nhất bộ lọc Bottom-Sheet, bổ sung RCA/Chat và đồng bộ Avatar Chat Web/Mobile
+- **File**: `Mobile/src/theme/colors.js`, `Mobile/src/components/{UserAvatar,FilterSheetModal,CustomTabBar,KpiCard,PipelineHealthCard,AnomalyCard,SreMessengerModal,NotificationModal}.js`, `Mobile/src/screens/{home/DashboardScreen,anomalies/AnomaliesScreen,anomalies/IncidentDetailScreen,quickAction/QuickActionScreen,templates/DrainTemplatesScreen,chat/SreChatScreen,profile/ProfileScreen,profile/UserManagementScreen,profile/AdminSettingsScreen,profile/ChangePasswordScreen,auth/LoginScreen}.js`, `FE/src/components/SreMessengerModal.jsx`, `tiendo.md`
+- **Mô tả**:
+  1. Hệ thống theme & component chung: Làm đậm viền thẻ/input (`borderWidth: 1.2`, `colors.border`), dùng bảng màu Apple minimal (`#0066cc`/`#2997ff`), bổ sung `<UserAvatar />` (fallback ký tự viết tắt) và `<FilterSheetModal />` Bottom-Sheet thống nhất cho mọi bộ lọc Mobile.
+  2. Tổng quan, Sự cố, Tra cứu & Mẫu Log: Tinh gọn `DashboardScreen`, sửa lỗi cắt chữ 5 nút trạng thái trên `AnomaliesScreen` (bỏ `flex: 1` trong `ScrollView`), gom bộ lọc Biểu đồ phân tích, Tra cứu Log, Drain Templates & Quản lý tài khoản vào thanh compact + Bottom-Sheet; bổ sung 2 nút **Phân tích (RCA)** (`POST /ai/explain-log`) và **Trao đổi Chat SRE** (`taggedLog`) trong Chi tiết Log (`QuickActionScreen`).
+  3. Chat SRE & Tài khoản: Sửa khung nhập tin nhắn (`inputBar`) bị che dưới `CustomTabBar` trên tab Trao đổi (`SreMessengerModal.js`), hiển thị `avatarUrl` thật trên cả Mobile và Web (`SreMessengerModal.jsx`); thiết kế lại `ProfileScreen` (Hero card + nhóm cài đặt) và `UserManagementScreen` (tìm kiếm + lọc vai trò + thẻ UserAvatar 2 tầng).
+- **Kết quả**: `esbuild` kiểm tra JSX toàn bộ **32/32** file JS Mobile đạt 0 lỗi; `FE vite build` đạt **2341 modules** (`6.86s`).
+
+### [02/12/2026 16:33] — Mặc Định URL Ngrok Cho Mobile & Gỡ UX Nhập Link Trên `LoginScreen`
+- **Loại**: Cập nhật cấu hình kết nối Mobile qua ngrok
+- **File**: `Mobile/src/api/config.js`, `Mobile/src/screens/auth/LoginScreen.js`, `tiendo.md`
+- **Mô tả**:
+  1. Đổi `DEFAULT_API_BASE = NGROK_SERVER_URL` (`https://job-observing-corporal.ngrok-free.dev`) và tự bỏ qua giá trị IP LAN cũ lưu trong `AsyncStorage` tại `getServerUrl()`.
+  2. Gỡ nút bánh răng, state/handler và modal nhập **Địa Chỉ Máy Chủ API** khỏi `LoginScreen.js`.
+- **Kết quả**: `esbuild` parse JSX 2 file `config.js` & `LoginScreen.js` đạt 0 lỗi.
+
 ### [02/12/2026 16:23] — Sửa Lỗi Crash Heatmap Modal (`getLocaleCode`) & Trùng Ghi Chú Sự Cố (`BUG-01`, `BUG-02`)
 - **Loại**: Khắc phục lỗi Frontend phát hiện qua kiểm thử QA (`TEST_REPORT.md`)
 - **File**: `FE/src/App.jsx`, `tiendo.md`
@@ -156,28 +183,3 @@
   3. SRE Messenger 1-1: Thêm cột `nguoi_nhan` trên `tin_nhan_noi_bo`, `GET /api/v1/chat/users`, route room Socket.IO `user:<username>` cho tin nhắn riêng tư và nâng cấp giao diện 2 cột Messenger trên Web + Danh sách hội thoại ↔ Phòng chat trên Mobile.
   4. Gemini Vision & Email SRE: Cập nhật chuỗi Gemini sang `gemini-3.8-flash` / `gemini-3.6-flash` / `gemini-3.5-flash-lite` (lọc bỏ `gemini-2.0-flash` khai tử); thiết kế lại HTML email trong `alertService.js` & `cronService.js` theo phong cách tối giản kỹ thuật chống XSS.
 - **Kết quả**: `BE` `npm test` đạt **12/12 pass**, `FE` `vite build` đạt **2341 modules**, `esbuild` kiểm tra JSX Mobile (6/6 file mới/sửa) 0 lỗi.
-
-### [28/11/2026 21:10] — Khắc Phục AI Fallback, Cloud Log Streamer, SMTP `.env`, Lưu Lịch Sử Chat & 5 Tab Di Động Web
-- **Loại**: Sửa lỗi Deploy Cloud & Tối ưu UX Web (`web_deploy_and_ux_fixes_plan.md`)
-- **File**: `BE/search-api/aiService.js`, `BE/search-api/index.js`, `BE/database/sqlite.js`, `BE/search-api/alertService.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/index.css`, `FE/src/components/AiAssistant.jsx`, `FE/src/components/SreMessengerModal.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Backend: Nâng cấp `aiService.js` fallback đa model Groq & Gemini kèm chi tiết lỗi; tự bật `startCloudLogStreamer()` trên Render (`RENDER=true`); đồng bộ seed/fallback SMTP & Discord từ `.env` vào SQLite/`alertService.js`.
-  2. Web FE: Bỏ auto-search debounce khi đổi bộ lọc (`App.jsx`); thêm nút phát 35 log mẫu ở empty state `templates`; bấm Card Pipeline mở tab `pipeline`; rút gọn `.mobile-bottom-nav` xuống 5 tab phẳng giống Mobile (`Tổng quan`, `Sự cố`, `Tra cứu`, `Trao đổi`, `Tài khoản`).
-  3. Lưu lịch sử chat: Persist tin nhắn `AiAssistant.jsx` (`logpulse_ai_chat_*`) và cache hợp nhất `SreMessengerModal.jsx` (`logpulse_sre_chat_cache`) qua `localStorage`.
-- **Kết quả**: `BE` `npm test` đạt **11/11 pass**, `FE` `vite build` 2340 modules.
-
-### [26/11/2026 14:48] — Hoàn Thiện Các Task Còn Tồn Đọng Từ `AUDIT_REPORT.md` (ML API, Rate-Limit, Export CSV, Mobile Stack Wiring)
-- **Loại**: Bảo mật, Tích hợp ML, Đồng bộ Web/Mobile & Kiểm thử (`AUDIT_REPORT.md` Nhóm A/B/C còn lại)
-- **File**: `BE/database/sqlite.js`, `BE/search-api/pipelineMetrics.js`, `BE/search-api/aiService.js`, `BE/search-api/index.js`, `BE/search-api/cronService.js`, `BE/anomaly-engine/ml-models/train_and_evaluate.py`, `BE/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `start_all.bat`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/screens/profile/ChangePasswordScreen.js`, `Mobile/src/screens/profile/AdminSettingsScreen.js`, `tiendo.md`
-- **Mô tả**:
-  1. Backend: Cập nhật seed `anomalyThreshold='0.75'`, bỏ `120ms` cứng ở `pipelineMetrics.js`, chuẩn hóa model AI + xóa `**` trong `explainLog()`, bổ sung Security Headers, `authLimiter`/`aiLimiter` (`429`), bảo vệ `/export/csv` bằng JWT và hàm `stopCronJobs()`.
-  2. ML & Launcher: Cập nhật `evaluate_isolation_forest()` fit trên mẫu Normal, tích hợp khởi chạy `ml_api.py` vào `BE/index.js`, cập nhật `start_all.bat` (xóa dòng Quick Login, thêm `:8000`).
-  3. Web FE: Nối `handleExportCsv` gọi API `/export/csv`, thêm nút CSV ở Tab Search & `AdminSettingsModal`, sửa khung giờ SRE động từ Heatmap, thay 4 checkbox gốc bằng `ToggleSwitch`.
-  4. Mobile: Nối `ProfileScreen.js` điều hướng sang `ChangePasswordScreen` & `AdminSettingsScreen` (bỏ 2 Modal trùng), bổ sung cấu hình `anomalyThreshold`/`alertKeywords`/`dailyDigestEnabled`/`autoCleanupEnabled` theo chuẩn `desgin.md`.
-- **Kết quả**: `BE` `npm test` đạt **10/10 pass** (`4.4s`), `FE` `vite build` đạt **2340 modules** (`5.94s`), `python -m py_compile` & `esbuild` Mobile (**27/27**) 0 lỗi.
-
-### [26/11/2026 14:28] — Loại Bỏ Toàn Bộ File `.md` Khỏi Đồ Thị `graphify-out/graph.html`
-- **Loại**: Cấu hình trực quan hóa kiến trúc (`graphify`)
-- **File**: `.graphifyignore`, `graphify-out/graph.json`, `graphify-out/graph.html`, `graphify-out/GRAPH_REPORT.md`, `tiendo.md`
-- **Mô tả**: Tạo `.graphifyignore` loại trừ `*.md` và `**/*.md`, chạy `graphify update .` để cắt bỏ 177 node từ 10 file `.md` khỏi sơ đồ.
-- **Kết quả**: Đồ thị còn `597 nodes`, `1312 edges`, `25 communities`; kiểm tra `graph.json` và `graph.html` đạt 0 node `.md`.

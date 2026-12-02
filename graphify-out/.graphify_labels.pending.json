@@ -28,6 +28,7 @@
   "27": "ref_path",
   "28": "statistical/detector.js",
   "29": "stream_real_hdfs.js",
+  "30": "log_generator.js",
   "31": "pipelineMetrics.js",
   "32": "api_security.test.js",
   "33": "parseLog",

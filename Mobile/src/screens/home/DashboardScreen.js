@@ -19,18 +19,19 @@ import {
   X,
   FileText,
   Clock,
-  ShieldCheck,
-  User,
   MessageSquare,
   Bell,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import io from 'socket.io-client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getAuthToken } from '../../api/client';
+import { getServerUrl } from '../../api/config';
 import KpiCard from '../../components/KpiCard';
 import PipelineHealthCard from '../../components/PipelineHealthCard';
 import NotificationModal from '../../components/NotificationModal';
+import UserAvatar from '../../components/UserAvatar';
 
 const LEVEL_LABELS_VI = {
   INFO: 'Thông tin',
@@ -61,6 +62,8 @@ export default function DashboardScreen({ navigation }) {
   const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
+  const lastSyncRef = useRef(0);
+  const syncTimerRef = useRef(null);
 
   const fetchDashboardData = useCallback(async (isUserAction = false) => {
     try {
@@ -92,6 +95,88 @@ export default function DashboardScreen({ navigation }) {
 
   useEffect(() => {
     fetchDashboardData(false);
+    const unsubFocus = navigation?.addListener
+      ? navigation.addListener('focus', () => fetchDashboardData(false))
+      : undefined;
+    return () => {
+      if (unsubFocus) unsubFocus();
+    };
+  }, [navigation, fetchDashboardData]);
+
+  useEffect(() => {
+    let active = true;
+    let socket = null;
+
+    const connectRealtime = async () => {
+      try {
+        const [serverUrl, token] = await Promise.all([getServerUrl(), getAuthToken()]);
+        if (!active || !serverUrl) return;
+
+        socket = io(serverUrl, {
+          transports: ['websocket', 'polling'],
+          extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
+          auth: token ? { token } : undefined,
+        });
+
+        socket.on('new_log', (logEntry) => {
+          if (!active || !logEntry) return;
+          setRecentLogs((prev) => [logEntry, ...prev].slice(0, 15));
+
+          const lvl = String(logEntry.level || 'INFO').toUpperCase();
+          const isAnomaly = Boolean(logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7);
+          setKpi((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  total_logs_24h: (prev.total_logs_24h ?? 0) + 1,
+                  anomaly_count_1h: isAnomaly ? (prev.anomaly_count_1h ?? 0) + 1 : prev.anomaly_count_1h,
+                  fatal_count_1h: lvl === 'FATAL' ? (prev.fatal_count_1h ?? 0) + 1 : prev.fatal_count_1h,
+                }
+              : prev
+          );
+          setStats((prev) => {
+            if (!prev || !Array.isArray(prev.by_level)) return prev;
+            let matched = false;
+            const nextLevels = prev.by_level.map((b) => {
+              if (b.level === lvl) {
+                matched = true;
+                return { ...b, count: (b.count || 0) + 1 };
+              }
+              return b;
+            });
+            if (!matched) nextLevels.push({ level: lvl, count: 1 });
+            return { ...prev, by_level: nextLevels };
+          });
+
+          const now = Date.now();
+          if (now - lastSyncRef.current >= 5000) {
+            lastSyncRef.current = now;
+            fetchDashboardData(false);
+          } else if (!syncTimerRef.current) {
+            syncTimerRef.current = setTimeout(() => {
+              syncTimerRef.current = null;
+              lastSyncRef.current = Date.now();
+              if (active) fetchDashboardData(false);
+            }, 5000);
+          }
+        });
+      } catch {}
+    };
+
+    connectRealtime();
+    const intervalId = setInterval(() => {
+      if (active) fetchDashboardData(false);
+    }, 10000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (socket) socket.disconnect();
+    };
   }, [fetchDashboardData]);
 
   const onRefresh = async () => {
@@ -140,30 +225,27 @@ export default function DashboardScreen({ navigation }) {
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       {/* Top Header */}
-      <View style={[styles.topHeader, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
+      <View style={[styles.topHeader, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
         <View style={styles.headerLeft}>
-          <Text style={[styles.greetingText, { color: colors.textSecondary }]}>
-            Xin chào, {currentUser?.displayName || currentUser?.username || 'Quản trị viên'}
-          </Text>
-          <View style={styles.roleRow}>
-            {currentUser?.role === 'admin' ? (
-              <ShieldCheck size={14} color={colors.primary} />
-            ) : (
-              <User size={14} color={colors.textSecondary} />
-            )}
-            <Text
-              style={[
-                styles.roleBadge,
-                { color: currentUser?.role === 'admin' ? colors.primary : colors.textSecondary },
-              ]}
-            >
-              {currentUser?.role === 'admin' ? 'Quản trị viên' : 'Người xem'}
+          <UserAvatar
+            avatarUrl={currentUser?.avatarUrl}
+            displayName={currentUser?.displayName}
+            username={currentUser?.username}
+            role={currentUser?.role}
+            size={38}
+          />
+          <View style={styles.headerUserText}>
+            <Text style={[styles.greetingText, { color: colors.text }]} numberOfLines={1}>
+              {currentUser?.displayName || currentUser?.username || 'Quản trị viên'}
+            </Text>
+            <Text style={[styles.roleBadge, { color: colors.link || colors.primary }]} numberOfLines={1}>
+              {currentUser?.role === 'admin' ? 'Quản trị viên' : 'Người xem'} · @{currentUser?.username || 'sre'}
             </Text>
           </View>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TouchableOpacity
-            style={[styles.reloadBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, position: 'relative' }]}
+            style={[styles.reloadBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, position: 'relative' }]}
             onPress={() => setNotifModalOpen(true)}
             activeOpacity={0.7}
           >
@@ -177,7 +259,7 @@ export default function DashboardScreen({ navigation }) {
             )}
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.reloadBtn, { backgroundColor: colors.primaryLight, borderColor: colors.borderSubtle, position: 'relative' }]}
+            style={[styles.reloadBtn, { backgroundColor: colors.primaryLight, borderColor: colors.border, position: 'relative' }]}
             onPress={() => navigation.navigate('SreChat')}
             activeOpacity={0.7}
           >
@@ -191,7 +273,7 @@ export default function DashboardScreen({ navigation }) {
             )}
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.reloadBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}
+            style={[styles.reloadBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
             onPress={() => fetchDashboardData(true)}
             activeOpacity={0.7}
           >
@@ -206,41 +288,41 @@ export default function DashboardScreen({ navigation }) {
         contentContainerStyle={styles.scrollContainer}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
-        {/* KPI Grid (4 ô có thể ấn để chuyển tab) */}
+        {/* KPI Grid (4 ô tinh gọn chuẩn desgin.md) */}
         <View style={styles.kpiRow}>
           <KpiCard
-            title="Tổng số log"
+            title="Tổng số log (24h)"
             value={kpi?.total_logs_24h !== undefined ? kpi.total_logs_24h.toLocaleString('vi-VN') : '0'}
             icon={Database}
-            color={colors.primary}
-            subtitle="24h qua • Bấm tra cứu"
+            color={colors.link || colors.primary}
+            subtitle="Chạm để tra cứu"
             onPress={() => navigation.navigate('QuickAction')}
           />
           <KpiCard
-            title="Sự kiện bất thường"
+            title="Sự cố bất thường"
             value={kpi?.anomaly_count_1h !== undefined ? kpi.anomaly_count_1h.toString() : '0'}
             icon={AlertTriangle}
             color={colors.danger}
-            subtitle="1 giờ qua • Bấm xem"
+            subtitle="1 giờ qua"
             onPress={() => navigation.navigate('Anomalies')}
           />
         </View>
 
         <View style={styles.kpiRow}>
           <KpiCard
-            title="Mẫu log"
+            title="Mẫu Drain"
             value={kpi?.template_count !== undefined ? kpi.template_count.toString() : '0'}
             icon={Layers}
-            color={colors.secondary}
-            subtitle="Tự động tách • Bấm xem"
+            color={colors.link || colors.primary}
+            subtitle="Xem tất cả mẫu"
             onPress={() => navigation.navigate('Templates')}
           />
           <KpiCard
-            title="Log/phút"
-            value={getLogsPerMinute()}
+            title="Tốc độ pipeline"
+            value={`${getLogsPerMinute()}/ph`}
             icon={TrendingUp}
-            color={colors.warning}
-            subtitle="Tốc độ pipeline • Xem log"
+            color={colors.link || colors.primary}
+            subtitle="Luồng realtime"
             onPress={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
           />
         </View>
@@ -254,8 +336,8 @@ export default function DashboardScreen({ navigation }) {
         </View>
 
         {/* Level Distribution Summary */}
-        <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>Phân Phối Mức Độ Nghiêm Trọng (24h)</Text>
+        <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Phân Phối Mức Độ (24h)</Text>
           <View style={styles.levelsRow}>
             {['INFO', 'WARN', 'ERROR', 'FATAL'].map((lvl) => {
               const count =
@@ -281,21 +363,21 @@ export default function DashboardScreen({ navigation }) {
           </View>
         </View>
 
-        {/* Bảng Danh Sách Luồng Log Thời Gian Thực (Full Width) */}
-        <View style={[styles.logStreamCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-          <View style={styles.logStreamHeader}>
+        {/* Bảng Danh Sách Luồng Log Thời Gian Thực (Tối giản 6 dòng mới nhất) */}
+        <View style={[styles.logStreamCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.logStreamHeader, { borderBottomColor: colors.borderSubtle }]}>
             <View style={styles.titleWithIcon}>
-              <FileText size={16} color={colors.primary} />
+              <FileText size={16} color={colors.link || colors.primary} />
               <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 0 }]}>
-                Luồng Log Thời Gian Thực
+                Luồng Log Gần Nhất
               </Text>
             </View>
             <TouchableOpacity
               onPress={() => navigation.navigate('QuickAction')}
               activeOpacity={0.7}
-              style={[styles.viewAllBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}
+              style={[styles.viewAllBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
             >
-              <Text style={[styles.viewAllText, { color: colors.primary }]}>Xem tất cả</Text>
+              <Text style={[styles.viewAllText, { color: colors.link || colors.primary }]}>Xem tất cả →</Text>
             </TouchableOpacity>
           </View>
 
@@ -307,7 +389,7 @@ export default function DashboardScreen({ navigation }) {
             </View>
           ) : (
             <View style={styles.logsTable}>
-              {recentLogs.slice(0, 10).map((log, index) => {
+              {recentLogs.slice(0, 6).map((log, index) => {
                 const lvlColor = getLevelColor(log.level);
                 return (
                   <TouchableOpacity
@@ -469,30 +551,33 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: 1.2,
   },
   headerLeft: {
     flex: 1,
-  },
-  greetingText: {
-    fontSize: 12,
-    fontWeight: '400',
-  },
-  roleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
+    gap: 10,
+    marginRight: 8,
+  },
+  headerUserText: {
+    flex: 1,
+  },
+  greetingText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   roleBadge: {
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '600',
+    marginTop: 1,
   },
   reloadBtn: {
     width: 36,
     height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
+    borderRadius: 12,
+    borderWidth: 1.2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -501,27 +586,27 @@ const styles = StyleSheet.create({
   },
   scrollContainer: {
     paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 90,
+    paddingTop: 12,
+    paddingBottom: 105,
   },
   kpiRow: {
     flexDirection: 'row',
     marginBottom: 4,
   },
   sectionMargin: {
-    marginVertical: 4,
+    marginVertical: 6,
   },
   summaryCard: {
     padding: 16,
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
     marginTop: 6,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.224,
-    marginBottom: 10,
+    fontSize: 14.5,
+    fontWeight: '700',
+    letterSpacing: -0.22,
+    marginBottom: 12,
   },
   levelsRow: {
     flexDirection: 'row',
@@ -529,25 +614,25 @@ const styles = StyleSheet.create({
   },
   levelBox: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 6,
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: 12,
+    borderWidth: 1.2,
     alignItems: 'center',
   },
   levelLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    marginBottom: 2,
+    fontSize: 10.5,
+    fontWeight: '700',
+    marginBottom: 3,
   },
   levelCount: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
   logStreamCard: {
     borderRadius: 18,
-    borderWidth: 1,
-    marginTop: 10,
+    borderWidth: 1.2,
+    marginTop: 12,
     overflow: 'hidden',
   },
   logStreamHeader: {

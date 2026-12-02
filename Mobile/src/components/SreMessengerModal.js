@@ -6,6 +6,7 @@ import {
   TextInput,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,8 +18,6 @@ import {
   MessageSquare,
   X,
   Send,
-  Shield,
-  User,
   RefreshCw,
   Paperclip,
   Terminal,
@@ -33,6 +32,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiClient, getAuthToken } from '../api/client';
 import { getServerUrl } from '../api/config';
+import UserAvatar from './UserAvatar';
 
 const LEVEL_LABELS_VI = {
   INFO: 'Thông tin',
@@ -329,6 +329,8 @@ export default function SreMessengerModal({
 
     const isMe = Boolean(myUsername && senderUsername.toLowerCase() === myUsername.toLowerCase());
     const isAdmin = senderRole === 'admin';
+    const matchedUser = chatUsers.find((u) => u.username?.toLowerCase() === senderUsername.toLowerCase());
+    const senderAvatarUrl = item.avatarUrl || (isMe ? currentUser?.avatarUrl : matchedUser?.avatarUrl) || null;
 
     let tagged = null;
     if (rawAttachment) {
@@ -342,12 +344,14 @@ export default function SreMessengerModal({
     return (
       <View style={[styles.msgWrapper, isMe ? styles.msgWrapperMe : styles.msgWrapperOther]}>
         <View style={styles.msgHeader}>
-          {isAdmin ? (
-            <Shield size={12} color={activeBlue} style={{ marginRight: 3 }} />
-          ) : (
-            <User size={12} color={colors.textSecondary} style={{ marginRight: 3 }} />
-          )}
-          <Text style={[styles.senderName, { color: colors.textSecondary }]}>
+          <UserAvatar
+            avatarUrl={senderAvatarUrl}
+            displayName={senderDisplay}
+            username={senderUsername}
+            role={senderRole}
+            size={20}
+          />
+          <Text style={[styles.senderName, { color: colors.textSecondary, marginLeft: 5 }]}>
             {senderDisplay}
           </Text>
           <View style={[styles.roleBadge, { backgroundColor: isAdmin ? colors.primaryLight : colors.surfaceVariant }]}>
@@ -414,12 +418,13 @@ export default function SreMessengerModal({
         subtitle: `@${u.username} · ${String(u.role || 'viewer').toLowerCase() === 'admin' ? 'Quản trị viên' : 'Người xem'}`,
         isChannel: false,
         role: u.role,
+        avatarUrl: u.avatarUrl || null,
       })),
     ];
 
     return (
       <View style={{ flex: 1 }}>
-        <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
+        <View style={[styles.modalHeader, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
           <View style={styles.headerLeft}>
             <View style={[styles.iconCircle, { backgroundColor: colors.primaryLight }]}>
               <MessageSquare size={18} color={activeBlue} />
@@ -443,8 +448,8 @@ export default function SreMessengerModal({
           </View>
         </View>
 
-        <View style={[styles.searchRow, { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle }]}>
-          <View style={[styles.searchBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}>
+        <View style={[styles.searchRow, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+          <View style={[styles.searchBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
             <Search size={14} color={colors.textMuted} />
             <TextInput
               style={[styles.searchInput, { color: colors.text }]}
@@ -457,38 +462,31 @@ export default function SreMessengerModal({
         </View>
 
         <FlatList
+          style={{ flex: 1 }}
           data={conversations}
           keyExtractor={(item) => item.key}
-          contentContainerStyle={{ padding: 12, gap: 8 }}
+          contentContainerStyle={{ padding: 12, gap: 10 }}
           renderItem={({ item }) => {
             const unread = getUnread(item.key);
-            const isRoleAdmin = item.role === 'admin';
             return (
               <TouchableOpacity
-                style={[styles.convCard, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}
+                style={[styles.convCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 onPress={() => handleOpenConversation(item.key)}
                 activeOpacity={0.75}
               >
-                <View
-                  style={[
-                    styles.convAvatar,
-                    {
-                      backgroundColor: item.isChannel
-                        ? colors.primaryLight
-                        : isRoleAdmin
-                        ? colors.dangerLight
-                        : colors.surfaceVariant,
-                    },
-                  ]}
-                >
-                  {item.isChannel ? (
+                {item.isChannel ? (
+                  <View style={[styles.convAvatar, { backgroundColor: colors.primaryLight, borderColor: colors.border, borderWidth: 1.2 }]}>
                     <Hash size={17} color={activeBlue} />
-                  ) : (
-                    <Text style={{ fontWeight: '700', fontSize: 14, color: isRoleAdmin ? colors.danger : activeBlue }}>
-                      {(item.title || 'U').charAt(0).toUpperCase()}
-                    </Text>
-                  )}
-                </View>
+                  </View>
+                ) : (
+                  <UserAvatar
+                    avatarUrl={item.avatarUrl}
+                    displayName={item.title}
+                    username={item.key}
+                    role={item.role}
+                    size={40}
+                  />
+                )}
 
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.convTitle, { color: colors.text }]} numberOfLines={1}>
@@ -513,166 +511,181 @@ export default function SreMessengerModal({
     );
   };
 
+  const bottomTabInset = embedded ? 66 + Math.max(insets.bottom, 8) : insets.bottom;
+
   const content = (
-    <KeyboardAvoidingView
+    <View
       style={[
         styles.container,
         {
           backgroundColor: colors.background,
           paddingTop: insets.top,
-          paddingBottom: embedded ? 62 + Math.max(insets.bottom, 8) : insets.bottom,
+          paddingBottom: bottomTabInset,
         },
       ]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {viewMode === 'list' ? (
-        renderConversationList()
-      ) : (
-        <>
-          {/* Chat Thread Header */}
-          <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
-            <View style={styles.headerLeft}>
-              <TouchableOpacity
-                onPress={() => setViewMode('list')}
-                style={styles.actionBtn}
-                activeOpacity={0.7}
-              >
-                <ArrowLeft size={19} color={colors.text} />
-              </TouchableOpacity>
-              <View style={[styles.iconCircle, { backgroundColor: colors.primaryLight }]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={embedded ? 8 : 0}
+      >
+        {viewMode === 'list' ? (
+          renderConversationList()
+        ) : (
+          <View style={{ flex: 1 }}>
+            {/* Chat Thread Header */}
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
+              <View style={styles.headerLeft}>
+                <TouchableOpacity
+                  onPress={() => setViewMode('list')}
+                  style={styles.actionBtn}
+                  activeOpacity={0.7}
+                >
+                  <ArrowLeft size={19} color={colors.text} />
+                </TouchableOpacity>
                 {activePeer === 'ALL' ? (
-                  <MessageSquare size={17} color={activeBlue} />
+                  <View style={[styles.iconCircle, { backgroundColor: colors.primaryLight, borderColor: colors.border, borderWidth: 1.2 }]}>
+                    <MessageSquare size={17} color={activeBlue} />
+                  </View>
                 ) : (
-                  <User size={17} color={activeBlue} />
+                  <UserAvatar
+                    avatarUrl={activeUserObj?.avatarUrl}
+                    displayName={activeUserObj?.displayName}
+                    username={activePeer}
+                    role={activeUserObj?.role}
+                    size={36}
+                  />
+                )}
+                <View style={{ maxWidth: 195 }}>
+                  <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+                    {activePeer === 'ALL'
+                      ? 'Kênh SRE Chung'
+                      : (activeUserObj?.displayName || `@${activePeer}`)}
+                  </Text>
+                  <Text style={[styles.headerSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
+                    {activePeer === 'ALL'
+                      ? 'Tất cả thành viên SRE · Thời gian thực'
+                      : `Nhắn riêng 1-1 với @${activePeer}`}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.headerRight}>
+                <TouchableOpacity onPress={() => fetchMessages(activePeer)} style={styles.actionBtn}>
+                  <RefreshCw size={17} color={colors.textSecondary} />
+                </TouchableOpacity>
+                {!embedded && onClose && (
+                  <TouchableOpacity onPress={onClose} style={styles.actionBtn}>
+                    <X size={20} color={colors.textSecondary} />
+                  </TouchableOpacity>
                 )}
               </View>
-              <View style={{ maxWidth: 195 }}>
-                <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+            </View>
+
+            {/* Message List */}
+            {loading && messages.length === 0 ? (
+              <View style={styles.loadingBox}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={[styles.loadingText, { color: colors.textMuted }]}>Đang tải hội thoại...</Text>
+              </View>
+            ) : messages.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <MessageSquare size={36} color={colors.textMuted} style={{ opacity: 0.4, marginBottom: 8 }} />
+                <Text style={[styles.emptyText, { color: colors.textMuted }]}>
                   {activePeer === 'ALL'
-                    ? 'Kênh SRE Chung'
-                    : (activeUserObj?.displayName || `@${activePeer}`)}
-                </Text>
-                <Text style={[styles.headerSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
-                  {activePeer === 'ALL'
-                    ? 'Tất cả thành viên SRE · Thời gian thực'
-                    : `Nhắn riêng 1-1 với @${activePeer}`}
+                    ? 'Chưa có trao đổi nào trên kênh chung.'
+                    : `Chưa có tin nhắn với @${activePeer}.`}
                 </Text>
               </View>
-            </View>
-            <View style={styles.headerRight}>
-              <TouchableOpacity onPress={() => fetchMessages(activePeer)} style={styles.actionBtn}>
-                <RefreshCw size={17} color={colors.textSecondary} />
+            ) : (
+              <FlatList
+                ref={flatListRef}
+                style={{ flex: 1 }}
+                data={messages}
+                keyExtractor={(item) => String(item.id)}
+                renderItem={renderMessageItem}
+                contentContainerStyle={styles.listContent}
+                onContentSizeChange={() => flatListRef.current?.scrollToEnd?.({ animated: false })}
+              />
+            )}
+
+            {activeTaggedLog && (
+              <View style={{ backgroundColor: colors.surface, borderTopWidth: 1.2, borderTopColor: colors.border }}>
+                <View style={[styles.activeTagBanner, { backgroundColor: colors.surface, borderTopWidth: 0 }]}>
+                  <Paperclip size={13} color={activeBlue} />
+                  <Text style={[styles.activeTagText, { color: colors.textSecondary }]} numberOfLines={1}>
+                    Đính kèm log: <Text style={{ fontWeight: '600', color: activeBlue }}>{activeTaggedLog.service || activeTaggedLog.service_name || 'Hệ thống'}</Text> - {activeTaggedLog.message || activeTaggedLog.template}
+                  </Text>
+                  <TouchableOpacity onPress={() => { setActiveTaggedLog(null); if (onClearTaggedLog) onClearTaggedLog(); }}>
+                    <X size={15} color={colors.textMuted} />
+                  </TouchableOpacity>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8, gap: 6, alignItems: 'center' }}>
+                  <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '600', marginRight: 2 }}>Gửi tới:</Text>
+                  <TouchableOpacity
+                    onPress={() => handleOpenConversation('ALL')}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      borderRadius: 12,
+                      borderWidth: 1.2,
+                      backgroundColor: activePeer === 'ALL' ? activeBlue : colors.surfaceVariant,
+                      borderColor: activePeer === 'ALL' ? activeBlue : colors.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: activePeer === 'ALL' ? '#fff' : colors.text }}>Kênh chung</Text>
+                  </TouchableOpacity>
+                  {chatUsers.map((u) => {
+                    const isSelected = activePeer.toLowerCase() === u.username.toLowerCase();
+                    return (
+                      <TouchableOpacity
+                        key={u.username}
+                        onPress={() => handleOpenConversation(u.username)}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 12,
+                          borderWidth: 1.2,
+                          backgroundColor: isSelected ? activeBlue : colors.surfaceVariant,
+                          borderColor: isSelected ? activeBlue : colors.border,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isSelected ? '#fff' : colors.text }}>@{u.username}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
+            <View style={[styles.inputBar, { borderTopColor: colors.border, backgroundColor: colors.surface }]}>
+              <TextInput
+                style={[styles.inputField, { backgroundColor: colors.surfaceVariant, color: colors.text, borderColor: colors.border }]}
+                placeholder={activePeer === 'ALL' ? 'Nhắn tới Kênh SRE Chung...' : `Nhắn riêng cho @${activePeer}...`}
+                placeholderTextColor={colors.textMuted}
+                value={input}
+                onChangeText={setInput}
+                multiline
+                maxLength={1000}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.sendBtn,
+                  { backgroundColor: (!input.trim() && !activeTaggedLog) || sending ? colors.border : colors.primary },
+                ]}
+                onPress={handleSend}
+                disabled={(!input.trim() && !activeTaggedLog) || sending}
+              >
+                {sending ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Send size={16} color="#ffffff" />
+                )}
               </TouchableOpacity>
-              {!embedded && onClose && (
-                <TouchableOpacity onPress={onClose} style={styles.actionBtn}>
-                  <X size={20} color={colors.textSecondary} />
-                </TouchableOpacity>
-              )}
             </View>
           </View>
-
-          {/* Message List */}
-          {loading && messages.length === 0 ? (
-            <View style={styles.loadingBox}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={[styles.loadingText, { color: colors.textMuted }]}>Đang tải hội thoại...</Text>
-            </View>
-          ) : messages.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <MessageSquare size={36} color={colors.textMuted} style={{ opacity: 0.4, marginBottom: 8 }} />
-              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-                {activePeer === 'ALL'
-                  ? 'Chưa có trao đổi nào trên kênh chung.'
-                  : `Chưa có tin nhắn với @${activePeer}.`}
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              ref={flatListRef}
-              data={messages}
-              keyExtractor={(item) => String(item.id)}
-              renderItem={renderMessageItem}
-              contentContainerStyle={styles.listContent}
-            />
-          )}
-
-          {activeTaggedLog && (
-            <View style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.borderSubtle }}>
-              <View style={[styles.activeTagBanner, { backgroundColor: colors.surface, borderTopWidth: 0 }]}>
-                <Paperclip size={13} color={activeBlue} />
-                <Text style={[styles.activeTagText, { color: colors.textSecondary }]} numberOfLines={1}>
-                  Đính kèm log: <Text style={{ fontWeight: '600', color: activeBlue }}>{activeTaggedLog.service || activeTaggedLog.service_name || 'Hệ thống'}</Text> - {activeTaggedLog.message || activeTaggedLog.template}
-                </Text>
-                <TouchableOpacity onPress={() => { setActiveTaggedLog(null); if (onClearTaggedLog) onClearTaggedLog(); }}>
-                  <X size={15} color={colors.textMuted} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8, gap: 6, alignItems: 'center' }}>
-                <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '600', marginRight: 2 }}>Gửi tới:</Text>
-                <TouchableOpacity
-                  onPress={() => handleOpenConversation('ALL')}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 4,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    backgroundColor: activePeer === 'ALL' ? activeBlue : colors.surfaceVariant,
-                    borderColor: activePeer === 'ALL' ? activeBlue : colors.borderSubtle,
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: activePeer === 'ALL' ? '#fff' : colors.text }}>Kênh chung</Text>
-                </TouchableOpacity>
-                {chatUsers.map((u) => {
-                  const isSelected = activePeer.toLowerCase() === u.username.toLowerCase();
-                  return (
-                    <TouchableOpacity
-                      key={u.username}
-                      onPress={() => handleOpenConversation(u.username)}
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        backgroundColor: isSelected ? activeBlue : colors.surfaceVariant,
-                        borderColor: isSelected ? activeBlue : colors.borderSubtle,
-                      }}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: isSelected ? '#fff' : colors.text }}>@{u.username}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          )}
-
-          <View style={[styles.inputBar, { borderTopColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
-            <TextInput
-              style={[styles.inputField, { backgroundColor: colors.surfaceVariant, color: colors.text, borderColor: colors.borderSubtle }]}
-              placeholder={activePeer === 'ALL' ? 'Nhắn tới Kênh SRE Chung...' : `Nhắn riêng cho @${activePeer}...`}
-              placeholderTextColor={colors.textMuted}
-              value={input}
-              onChangeText={setInput}
-              multiline
-              maxLength={1000}
-            />
-            <TouchableOpacity
-              style={[
-                styles.sendBtn,
-                { backgroundColor: (!input.trim() && !activeTaggedLog) || sending ? colors.borderSubtle : colors.primary },
-              ]}
-              onPress={handleSend}
-              disabled={(!input.trim() && !activeTaggedLog) || sending}
-            >
-              {sending ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Send size={16} color="#ffffff" />
-              )}
-            </TouchableOpacity>
-          </View>
-        </>
-      )}
-    </KeyboardAvoidingView>
+        )}
+      </KeyboardAvoidingView>
+    </View>
   );
 
   if (embedded) return content;
@@ -720,15 +733,15 @@ const styles = StyleSheet.create({
   convCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1.2,
   },
   convAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -784,18 +797,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderTopWidth: 1,
+    paddingVertical: 10,
+    borderTopWidth: 1.2,
     gap: 8,
   },
   inputField: {
     flex: 1,
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 1.2,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    fontSize: 13,
+    fontSize: 13.5,
     maxHeight: 100,
+    minHeight: 38,
   },
   sendBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
 });

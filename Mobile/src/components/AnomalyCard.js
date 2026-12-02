@@ -55,7 +55,7 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
     <TouchableOpacity
       activeOpacity={0.88}
       onPress={onPress}
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
       {/* Header: Service + Level + Score */}
       <View style={styles.headerRow}>
@@ -169,11 +169,11 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
 
 const styles = StyleSheet.create({
   card: {
-    padding: 14,
+    padding: 16,
     borderRadius: 18,
-    borderWidth: 1,
-    marginVertical: 5,
-    marginHorizontal: 12,
+    borderWidth: 1.2,
+    marginVertical: 6,
+    marginHorizontal: 14,
   },
   headerRow: {
     flexDirection: 'row',

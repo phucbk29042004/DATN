@@ -11,12 +11,13 @@ import {
   ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Search, RotateCcw, Radio, Clock, ShieldAlert, X, Filter } from 'lucide-react-native';
+import { Search, RotateCcw, Radio, Clock, ShieldAlert, X, SlidersHorizontal, Activity, MessageSquare } from 'lucide-react-native';
 import io from 'socket.io-client';
 import { useTheme } from '../../theme/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { apiClient } from '../../api/client';
 import { getServerUrl } from '../../api/config';
+import FilterSheetModal from '../../components/FilterSheetModal';
 
 const TIME_RANGES = [
   { key: '1h', label: '1h qua' },
@@ -33,9 +34,9 @@ const LEVEL_LABELS_VI = {
   FATAL: 'Nghiêm trọng',
 };
 
-export default function QuickActionScreen() {
+export default function QuickActionScreen({ navigation }) {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const { showToast } = useToast();
 
   const [query, setQuery] = useState('');
@@ -46,22 +47,31 @@ export default function QuickActionScreen() {
   const [loading, setLoading] = useState(false);
   const [isRealtime, setIsRealtime] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [rcaLoading, setRcaLoading] = useState(false);
+  const [rcaResult, setRcaResult] = useState('');
+  const [rcaError, setRcaError] = useState('');
 
   const initialSearchDone = useRef(false);
+  const skipNextDebounceRef = useRef(false);
 
   // Tìm kiếm logs qua API
-  const executeSearch = useCallback(async (isManual = false) => {
+  const executeSearch = useCallback(async (isManual = false, overrides = null) => {
+    const activeQuery = overrides && 'query' in overrides ? overrides.query : query;
+    const activeLevel = overrides && 'level' in overrides ? overrides.level : level;
+    const activeTimeRange = overrides && 'timeRange' in overrides ? overrides.timeRange : timeRange;
+
     setLoading(true);
     setIsRealtime(false);
     try {
       let endpoint = `/logs/search?size=40`;
-      if (query.trim()) endpoint += `&q=${encodeURIComponent(query.trim())}`;
-      if (level !== 'ALL') endpoint += `&level=${level}`;
+      if (activeQuery.trim()) endpoint += `&q=${encodeURIComponent(activeQuery.trim())}`;
+      if (activeLevel !== 'ALL') endpoint += `&level=${activeLevel}`;
 
       // Time range
-      if (timeRange !== 'ALL') {
+      if (activeTimeRange !== 'ALL') {
         const msMap = { '1h': 3600000, '24h': 86400000, '7d': 7 * 86400000 };
-        const ms = msMap[timeRange] || 86400000;
+        const ms = msMap[activeTimeRange] || 86400000;
         const fromIso = new Date(Date.now() - ms).toISOString();
         const toIso = new Date().toISOString();
         endpoint += `&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`;
@@ -91,9 +101,13 @@ export default function QuickActionScreen() {
     }
   }, [executeSearch]);
 
-  // ── Debounce Live Search (300ms) ──
+  // ── Debounce Live Search (320ms) ──
   useEffect(() => {
     if (!initialSearchDone.current) return;
+    if (skipNextDebounceRef.current) {
+      skipNextDebounceRef.current = false;
+      return;
+    }
     const timer = setTimeout(() => {
       executeSearch(false);
     }, 320);
@@ -107,7 +121,10 @@ export default function QuickActionScreen() {
     (async () => {
       try {
         const serverUrl = await getServerUrl();
-        socket = io(serverUrl, { transports: ['websocket'] });
+        socket = io(serverUrl, {
+          transports: ['websocket', 'polling'],
+          extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
+        });
 
         socket.on('new_log', (newLog) => {
           if (isRealtime) {
@@ -181,139 +198,108 @@ export default function QuickActionScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Search Input Box */}
-      <View style={[styles.searchBox, { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle }]}>
-        {/* Input input search */}
-        <View style={[styles.inputRow, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}>
-          <Search size={15} color={colors.textMuted} />
-          <TextInput
-            style={[styles.input, { color: colors.text }]}
-            placeholder="Tìm theo từ khóa, dịch vụ (VD: auth, error, 404)..."
-            placeholderTextColor={colors.textMuted}
-            value={query}
-            onChangeText={setQuery}
-            returnKeyType="search"
-            autoCapitalize="none"
-          />
-          {query ? (
-            <TouchableOpacity onPress={() => setQuery('')}>
-              <X size={15} color={colors.textMuted} />
-            </TouchableOpacity>
-          ) : null}
+      {/* Compact Search & Filter Bar */}
+      <View style={[styles.searchBox, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <View style={styles.searchBarRow}>
+          <View style={[styles.inputRow, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
+            <Search size={15} color={colors.textMuted} />
+            <TextInput
+              style={[styles.input, { color: colors.text }]}
+              placeholder="Tìm từ khóa, dịch vụ..."
+              placeholderTextColor={colors.textMuted}
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={() => executeSearch(true)}
+              returnKeyType="search"
+              autoCapitalize="none"
+            />
+            {query ? (
+              <TouchableOpacity onPress={() => setQuery('')}>
+                <X size={15} color={colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {(() => {
+            const activeCount = (timeRange !== '24h' ? 1 : 0) + (level !== 'ALL' ? 1 : 0);
+            const activeBlue = colors.link || colors.primary;
+            return (
+              <TouchableOpacity
+                onPress={() => setFilterOpen(true)}
+                activeOpacity={0.75}
+                style={[
+                  styles.filterTriggerBtn,
+                  {
+                    backgroundColor: activeCount > 0 ? colors.primaryLight : colors.surfaceVariant,
+                    borderColor: activeCount > 0 ? activeBlue : colors.border,
+                  },
+                ]}
+              >
+                <SlidersHorizontal size={14} color={activeCount > 0 ? activeBlue : colors.text} />
+                <Text style={[styles.filterTriggerText, { color: activeCount > 0 ? activeBlue : colors.text }]}>
+                  Bộ lọc{activeCount > 0 ? ` (${activeCount})` : ''}
+                </Text>
+              </TouchableOpacity>
+            );
+          })()}
         </View>
 
-        {/* Khung Giờ (Time Range Filter) */}
-        <View style={styles.filterRow}>
-          <View style={styles.filterLabelCol}>
-            <Clock size={12} color={colors.textSecondary} />
-            <Text style={[styles.filterLabel, { color: colors.textSecondary }]}>Thời gian:</Text>
-          </View>
-          <View style={styles.chipsRow}>
-            {TIME_RANGES.map((tr) => {
-              const isSelected = timeRange === tr.key;
-              return (
-                <TouchableOpacity
-                  key={tr.key}
-                  onPress={() => setTimeRange(tr.key)}
-                  style={[
-                    styles.chipBtn,
-                    {
-                      backgroundColor: isSelected ? colors.primary : colors.surfaceVariant,
-                      borderColor: isSelected ? colors.primary : colors.borderSubtle,
-                    },
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.chipBtnText,
-                      {
-                        color: isSelected ? '#ffffff' : colors.textSecondary,
-                        fontWeight: isSelected ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {tr.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Level Filters */}
-        <View style={styles.filterRow}>
-          <View style={styles.filterLabelCol}>
-            <Filter size={12} color={colors.textSecondary} />
-            <Text style={[styles.filterLabel, { color: colors.textSecondary }]}>Mức độ:</Text>
-          </View>
-          <View style={styles.chipsRow}>
-            {['ALL', 'INFO', 'WARN', 'ERROR', 'FATAL'].map((lvl) => {
-              const isSelected = level === lvl;
-              const lvlColor = getLevelColor(lvl);
-              return (
-                <TouchableOpacity
-                  key={lvl}
-                  onPress={() => setLevel(lvl)}
-                  style={[
-                    styles.chipBtn,
-                    {
-                      backgroundColor: isSelected
-                        ? (lvl === 'ALL' ? colors.primary : `${lvlColor}20`)
-                        : colors.surfaceVariant,
-                      borderColor: isSelected
-                        ? (lvl === 'ALL' ? colors.primary : lvlColor)
-                        : colors.borderSubtle,
-                    },
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.chipBtnText,
-                      {
-                        color: isSelected
-                          ? (lvl === 'ALL' ? '#ffffff' : lvlColor)
-                          : colors.textSecondary,
-                        fontWeight: isSelected ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {LEVEL_LABELS_VI[lvl] || lvl}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Actions Bar */}
-        <View style={styles.actionsBar}>
-          <Text style={[styles.resultCountText, { color: colors.textSecondary }]}>
-            {loading ? 'Đang tìm kiếm...' : `Hiển thị ${logs.length} / ${totalCount.toLocaleString('vi-VN')} log`}
+        {/* Actions Summary Bar */}
+        <View style={[styles.actionsBar, { borderTopColor: colors.borderSubtle }]}>
+          <Text style={[styles.resultCountText, { color: colors.textSecondary }]} numberOfLines={1}>
+            {loading
+              ? 'Đang tìm kiếm...'
+              : `${logs.length} / ${totalCount.toLocaleString('vi-VN')} log · ${TIME_RANGES.find(t => t.key === timeRange)?.label || timeRange} · ${LEVEL_LABELS_VI[level] || level}`}
           </Text>
 
           <View style={styles.actionButtonsRight}>
-            <TouchableOpacity
-              style={[styles.btnReset, { borderColor: colors.borderSubtle, backgroundColor: colors.surfaceVariant }]}
-              onPress={handleReset}
-              activeOpacity={0.7}
-            >
-              <RotateCcw size={12} color={colors.textSecondary} />
-              <Text style={[styles.btnResetText, { color: colors.textSecondary }]}>Đặt lại</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.btnSearch, { backgroundColor: colors.primary }]}
-              onPress={() => executeSearch(true)}
-              activeOpacity={0.75}
-            >
-              <Search size={13} color="#ffffff" />
-              <Text style={styles.btnSearchText}>Tìm kiếm</Text>
-            </TouchableOpacity>
+            {(query || level !== 'ALL' || timeRange !== '24h') && (
+              <TouchableOpacity
+                style={[styles.btnReset, { borderColor: colors.border, backgroundColor: colors.surfaceVariant }]}
+                onPress={handleReset}
+                activeOpacity={0.7}
+              >
+                <RotateCcw size={12} color={colors.textSecondary} />
+                <Text style={[styles.btnResetText, { color: colors.textSecondary }]}>Đặt lại</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </View>
+
+      <FilterSheetModal
+        visible={filterOpen}
+        title="Bộ lọc Tra cứu Log"
+        values={{ timeRange, level }}
+        sections={[
+          {
+            key: 'timeRange',
+            label: 'Khung thời gian',
+            defaultValue: '24h',
+            options: TIME_RANGES.map((t) => ({ value: t.key, label: t.label })),
+          },
+          {
+            key: 'level',
+            label: 'Mức độ nghiêm trọng',
+            defaultValue: 'ALL',
+            options: ['ALL', 'INFO', 'WARN', 'ERROR', 'FATAL'].map((lvl) => ({
+              value: lvl,
+              label: LEVEL_LABELS_VI[lvl] || lvl,
+              color: lvl === 'ALL' ? undefined : getLevelColor(lvl),
+            })),
+          },
+        ]}
+        onReset={handleReset}
+        onApply={(next) => {
+          const nextTimeRange = next.timeRange || '24h';
+          const nextLevel = next.level || 'ALL';
+          skipNextDebounceRef.current = true;
+          setTimeRange(nextTimeRange);
+          setLevel(nextLevel);
+          executeSearch(true, { timeRange: nextTimeRange, level: nextLevel });
+        }}
+        onClose={() => setFilterOpen(false)}
+      />
 
       {/* Log Stream List */}
       {loading && logs.length === 0 ? (
@@ -349,10 +335,14 @@ export default function QuickActionScreen() {
                   styles.logRow,
                   {
                     backgroundColor: colors.surface,
-                    borderColor: colors.borderSubtle,
+                    borderColor: colors.border,
                   },
                 ]}
-                onPress={() => setSelectedLog(item)}
+                onPress={() => {
+                  setRcaResult('');
+                  setRcaError('');
+                  setSelectedLog(item);
+                }}
                 activeOpacity={0.75}
               >
                 <View style={styles.logMetaRow}>
@@ -392,7 +382,7 @@ export default function QuickActionScreen() {
               </TouchableOpacity>
             </View>
             {selectedLog && (
-              <ScrollView style={{ maxHeight: 380 }}>
+              <ScrollView style={styles.modalBodyScroll} showsVerticalScrollIndicator={true}>
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Mức độ:</Text>
                   <Text style={[styles.detailVal, { color: getLevelColor(selectedLog.level), fontWeight: '700' }]}>
@@ -412,21 +402,90 @@ export default function QuickActionScreen() {
                 {selectedLog.drain_template ? (
                   <View style={styles.detailBlock}>
                     <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Mẫu log (Drain):</Text>
-                    <Text style={[styles.detailCode, { backgroundColor: colors.surfaceVariant, color: colors.primary }]}>
+                    <Text style={[styles.detailCode, { backgroundColor: colors.surfaceVariant, color: colors.primary }]} selectable>
                       {selectedLog.drain_template}
                     </Text>
                   </View>
                 ) : null}
                 <View style={styles.detailBlock}>
                   <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Nội dung log:</Text>
-                  <Text style={[styles.detailCode, { backgroundColor: colors.surfaceVariant, color: colors.text }]}>
+                  <Text style={[styles.detailCode, { backgroundColor: colors.surfaceVariant, color: colors.text, borderColor: colors.borderSubtle, borderWidth: 1 }]} selectable>
                     {selectedLog.message}
                   </Text>
                 </View>
+
+                {/* Kết quả Phân tích nguyên nhân RCA */}
+                {(rcaLoading || rcaResult || rcaError) && (
+                  <View style={[styles.rcaResultBox, { backgroundColor: colors.surfaceVariant, borderColor: rcaError ? colors.danger : (colors.link || colors.primary) }]}>
+                    <Text style={[styles.rcaBoxTitle, { color: rcaError ? colors.danger : (colors.link || colors.primary) }]}>
+                      {rcaError ? 'Lỗi phân tích AI' : 'Kết quả phân tích nguyên nhân (RCA)'}
+                    </Text>
+                    {rcaLoading ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+                        <ActivityIndicator size="small" color={colors.link || colors.primary} />
+                        <Text style={{ fontSize: 12.5, color: colors.textSecondary }}>Đang phân tích log...</Text>
+                      </View>
+                    ) : (
+                      <Text
+                        selectable
+                        style={{ fontSize: 13, lineHeight: 20, color: rcaError ? colors.danger : colors.text }}
+                      >
+                        {rcaError || rcaResult}
+                      </Text>
+                    )}
+                  </View>
+                )}
               </ScrollView>
             )}
+
+            {/* 2 nút hành động: Phân tích nguyên nhân (RCA) & Trao đổi trong Chat SRE */}
+            {selectedLog && (
+              <View style={styles.detailActionsRow}>
+                <TouchableOpacity
+                  style={[styles.detailActionBtn, { backgroundColor: colors.primaryLight, borderColor: colors.link || colors.primary }]}
+                  onPress={async () => {
+                    if (rcaLoading) return;
+                    setRcaLoading(true);
+                    setRcaError('');
+                    try {
+                      const res = await apiClient('/ai/explain-log', {
+                        method: 'POST',
+                        body: JSON.stringify({ log: selectedLog }),
+                      });
+                      setRcaResult(res?.explanation || res?.reply || res?.analysis || 'Đã hoàn tất phân tích.');
+                    } catch (err) {
+                      setRcaError(err?.message || 'Không thể phân tích log lúc này');
+                    } finally {
+                      setRcaLoading(false);
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Activity size={14} color={colors.link || colors.primary} />
+                  <Text style={[styles.detailActionText, { color: colors.link || colors.primary }]} numberOfLines={1}>
+                    Phân tích (RCA)
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.detailActionBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
+                  onPress={() => {
+                    const logToShare = selectedLog;
+                    setSelectedLog(null);
+                    navigation?.navigate?.('SreChat', { taggedLog: logToShare });
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <MessageSquare size={14} color={colors.text} />
+                  <Text style={[styles.detailActionText, { color: colors.text }]} numberOfLines={1}>
+                    Trao đổi Chat SRE
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             <TouchableOpacity
-              style={[styles.closeModalBtn, { backgroundColor: colors.primary, marginTop: 14 }]}
+              style={[styles.closeModalBtn, { backgroundColor: colors.primary, marginTop: 10 }]}
               onPress={() => setSelectedLog(null)}
             >
               <Text style={styles.closeModalBtnText}>Đóng</Text>
@@ -476,52 +535,41 @@ const styles = StyleSheet.create({
   searchBox: {
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderBottomWidth: 1,
+    borderBottomWidth: 1.2,
   },
-  inputRow: {
+  searchBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    borderRadius: 9999,
-    borderWidth: 1,
-    height: 42,
+    gap: 8,
     marginBottom: 8,
+  },
+  inputRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 9999,
+    borderWidth: 1.2,
+    height: 40,
   },
   input: {
     flex: 1,
     paddingVertical: 6,
     paddingHorizontal: 8,
-    fontSize: 12.5,
+    fontSize: 13,
   },
-  filterRow: {
+  filterTriggerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
-  },
-  filterLabelCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    width: 78,
-  },
-  filterLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    flex: 1,
-  },
-  chipBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    gap: 5,
+    paddingHorizontal: 12,
+    height: 40,
     borderRadius: 9999,
-    borderWidth: 1,
+    borderWidth: 1.2,
   },
-  chipBtnText: {
-    fontSize: 11,
+  filterTriggerText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   actionsBar: {
     flexDirection: 'row',
@@ -554,19 +602,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '400',
   },
-  btnSearch: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 9999,
-  },
-  btnSearchText: {
-    color: '#ffffff',
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
   centerBox: {
     flex: 1,
     justifyContent: 'center',
@@ -588,11 +623,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   logRow: {
-    marginHorizontal: 12,
-    marginBottom: 6,
-    padding: 12,
+    marginHorizontal: 14,
+    marginBottom: 8,
+    padding: 14,
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
   },
   logMetaRow: {
     flexDirection: 'row',
@@ -640,12 +675,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'center',
-    padding: 16,
+    padding: 14,
   },
   modalContent: {
-    borderRadius: 14,
-    borderWidth: 1,
+    borderRadius: 18,
+    borderWidth: 1.2,
     padding: 16,
+    maxHeight: '88%',
+  },
+  modalBodyScroll: {
+    flexShrink: 1,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -659,10 +698,42 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  closeModalBtn: {
-    paddingVertical: 10,
-    borderRadius: 8,
+  rcaResultBox: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1.2,
+  },
+  rcaBoxTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  detailActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 14,
+  },
+  detailActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: 9999,
+    borderWidth: 1.2,
+    paddingHorizontal: 10,
+  },
+  detailActionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  closeModalBtn: {
+    height: 42,
+    borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   closeModalBtnText: {
     color: '#ffffff',
