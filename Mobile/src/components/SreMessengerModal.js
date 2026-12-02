@@ -78,6 +78,7 @@ export default function SreMessengerModal({
   onClose,
   taggedLog,
   onClearTaggedLog,
+  initialPeer = null,
   onInspectLog,
 }) {
   const insets = useSafeAreaInsets();
@@ -142,6 +143,17 @@ export default function SreMessengerModal({
       setViewMode('chat');
     }
   }, [taggedLog]);
+
+  useEffect(() => {
+    if (initialPeer) {
+      const targetPeer = initialPeer === 'ALL' ? 'ALL' : initialPeer;
+      setActivePeer(targetPeer);
+      activePeerRef.current = targetPeer;
+      setViewMode('chat');
+      markChatPeerRead(targetPeer);
+      fetchMessages(targetPeer);
+    }
+  }, [initialPeer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Nạp danh sách thành viên để nhắn tin 1-1
   const fetchChatUsers = useCallback(async () => {

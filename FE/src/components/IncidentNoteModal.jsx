@@ -230,7 +230,7 @@ export default function IncidentNoteModal({
                   ]}
                 />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn-primary"
@@ -250,8 +250,8 @@ export default function IncidentNoteModal({
                 {anomaly.assigned_to && (
                   <button
                     type="button"
-                    className="btn-secondary"
-                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.76rem' }}
+                    className="toggle-btn btn-tone-danger"
+                    style={{ padding: '0.35rem 0.7rem', fontSize: '0.78rem' }}
                     disabled={loading}
                     title={isVi ? 'Gỡ phân công hiện tại' : 'Unassign current owner'}
                     onClick={async () => {

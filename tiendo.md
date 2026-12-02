@@ -2,6 +2,24 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [02/12/2026 13:13] — Ưu Tiên Log Đã Gán Khi Làm Mới, Tăng Tốc AI Chatbot Theo Dữ Liệu SQLite, Đồng Bộ Chiều Cao Chuông & Nút `Danh Sách Log Đã Gán` (Web + BE + Mobile)
+- **Loại**: Khắc phục luồng gán log/thông báo, tối ưu AI Chatbot & đồng bộ UX bộ lọc đa nền tảng
+- **File**: `BE/search-api/{incidentService,aiService,index}.js`, `BE/tests/api_security.test.js`, `FE/src/{i18n,index.css,App.jsx,components/AiAssistant.jsx}`, `Mobile/src/screens/{anomalies/AnomaliesScreen,home/DashboardScreen}.js`, `tiendo.md`
+- **Mô tả**:
+  1. Backend (`index.js`, `incidentService.js`): Ưu tiên sắp xếp các sự cố đã gán / tiếp nhận / có ghi chú lên đầu danh sách ở `GET /api/v1/anomalies` và tự backfill `tom_tat_log` cho bản ghi cũ; khởi động lại `search-api/index.js` để kích hoạt bảng `thong_bao` & API mới.
+  2. AI Chatbot (`aiService.js`, `index.js`, `AiAssistant.jsx`): Đưa `llama-3.1-8b-instant` lên đầu kèm timeout `8s` & tăng tốc typewriter FE; gắn `optionalAuth` + `buildLiveIncidentAiContext(user)` đọc trực tiếp SQLite `su_co`/`ghi_chu_su_co` để trả lời chính xác danh sách log đã gán cho `@viewer` theo role.
+  3. Header & Bộ lọc (`index.css`, `i18n.js`, `App.jsx`, `AnomaliesScreen.js`, `DashboardScreen.js`): Cân bằng chiều cao `36px` đồng bộ cho nút Chuông/Theme/Tài khoản; đổi 4 nút trạng thái sang Sentence case giữ màu UX sắc nét khi chưa chọn; thêm nút `Danh sách log đã gán` (kèm lọc theo từng nhân sự) cho Admin trên cả Web & Mobile.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.89s`), Mobile `esbuild` JSX 3 file 0 lỗi, đã restart `search-api`.
+
+### [02/12/2026 11:22] — Sửa Lỗi Chat Riêng/Select, Responsive UI, Quyền & Dữ Liệu `Giao Cho Tôi` Và Xây Dựng Trung Tâm Thông Báo Chuông (Web + BE + Mobile)
+- **Loại**: Khắc phục lỗi UX/Logic & Thêm tính năng Notification Center đa nền tảng
+- **File**: `BE/database/sqlite.js`, `BE/search-api/{notificationService,opensearchQueries,index}.js`, `BE/tests/api_security.test.js`, `FE/src/{index.css,App.jsx}`, `FE/src/components/{SreMessengerModal,IncidentNoteModal}.jsx`, `Mobile/src/{context/AuthContext,navigation/RootNavigator,components/NotificationModal,components/SreMessengerModal}.js`, `Mobile/src/screens/{home/DashboardScreen,anomalies/AnomaliesScreen,chat/SreChatScreen}.js`, `tiendo.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. Sửa `ReferenceError: handleSelectConversation` thành `handleSelectPeer` và thay `<select>` thô bằng `<CustomSelect>` chuẩn trong `SreMessengerModal.jsx`, thay `btn-secondary` ở `IncidentNoteModal.jsx` bằng `toggle-btn btn-tone-danger`, bổ sung CSS responsive `@media (max-width: 768px)`.
+  2. Giới hạn nút `Giao cho tôi` chỉ hiển thị cho `viewer` (Web & Mobile), tự reset khi bấm tab trạng thái, thêm empty-state bảng, lưu `activeTab` vào `sessionStorage`, sửa `opensearchQueries.js` (`{ ...h._source, id: h._id }`) & `getAnomaliesByIds` giữ nguyên sự cố sau reload và bảo đảm Viewer được giao bấm `Tiếp nhận` (`ACKNOWLEDGED`) thành công.
+  3. Thay nút `VN/ENG` trên Header Web bằng icon Cái Chuông (`.notif-bell-btn`) + Popover Trung tâm Thông báo (`Đánh dấu tất cả đã đọc`, `Xóa hết`, `Đã đọc`/`Xóa` từng dòng, click mở thẳng sự cố hoặc hội thoại chat), đưa nút chuyển ngôn ngữ vào Menu dropdown tài khoản, đồng thời đồng bộ `NotificationModal` trên Header Dashboard Mobile (`thong_bao` SQLite + REST `/api/v1/notifications*` + Socket.IO `new_notification`).
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`21.20s`), Mobile `esbuild` JSX 7 file 0 lỗi.
+
 ### [02/12/2026 10:43] — Đồng Bộ Phân Công & Ghi Chú Sự Cố Realtime, Giữ `Đã Xử Lý` Khi Reload, Sửa Thời Gian Biên Bản, Đính Kèm Log Chat 1-1 & Dữ Liệu Heatmap (Web + BE + Mobile)
 - **Loại**: Khắc phục 5 lỗi luồng nghiệp vụ sự cố, bản đồ nhiệt & chat SRE đồng bộ đa nền tảng
 - **File**: `BE/database/sqlite.js`, `BE/search-api/{incidentService,opensearchQueries,index}.js`, `FE/src/{App,components/IncidentNoteModal,components/SreMessengerModal}.jsx`, `Mobile/src/screens/anomalies/{AnomaliesScreen,IncidentDetailScreen}.js`, `Mobile/src/components/{AnomalyCard,SreMessengerModal}.js`, `tiendo.md`
@@ -161,19 +179,3 @@
 - **File**: `FE/src/components/LoginModal.jsx`, `Mobile/src/screens/auth/LoginScreen.js`, `tiendo.md`
 - **Mô tả**: Loại bỏ các nút điền nhanh tài khoản `admin`/`viewer` trên cả Web và Mobile, buộc người dùng tự nhập thông tin đăng nhập; cập nhật placeholder Mobile thành `"Nhập tên tài khoản"`.
 - **Kết quả**: `FE` `vite build` và `esbuild` kiểm tra Mobile JSX đạt 0 lỗi.
-
-### [26/11/2026 12:50] — Bổ Sung Nút Quick Login (Admin / Viewer) Trên Web LoginModal
-- **Loại**: Đồng bộ tính năng đăng nhập nhanh Web & Mobile (`DATN_BanHoanChinh.docx` Bảng 2.1/UC01)
-- **File**: `FE/src/components/LoginModal.jsx`, `tiendo.md`
-- **Mô tả**: Thêm 2 nút `Quản trị viên · admin` (`admin`/`admin123`) và `Giám sát viên · viewer` (`viewer`/`viewer123`) điền nhanh form đăng nhập trên Web đồng bộ với `Mobile/src/screens/auth/LoginScreen.js`.
-- **Kết quả**: `FE` `vite build` thành công (0 lỗi).
-
-### [26/11/2026 12:40] — Triển Khai Toàn Bộ Top 10 Hạng Mục Kiểm Toán (Bảo Mật RBAC, SRE Chat Mobile, Heatmap, ML & Test Tự Động)
-- **Loại**: Vá lỗi bảo mật, đồng bộ FE/Mobile & hoàn thiện ML/Testing (`AUDIT_REPORT.md` Mục 8.2)
-- **File**: `BE/search-api/index.js`, `BE/search-api/authService.js`, `BE/search-api/incidentService.js`, `BE/collector/index.js`, `BE/database/sqlite.js`, `BE/storage/opensearch.js`, `BE/queue/config.js`, `BE/parser/index.js`, `BE/anomaly-engine/index.js`, `BE/anomaly-engine/rule-based/detector.js`, `BE/anomaly-engine/template-mining/vectorizer.js`, `BE/datasets/*/generate_vectors.js`, `BE/benchmark/full_evaluation.js`, `BE/tests/api_security.test.js`, `BE/package.json`, `BE/.env.example`, `FE/src/App.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/TabHelpModal.jsx`, `FE/src/components/CronJobsModal.jsx`, `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`
-- **Mô tả**:
-  1. Vá toàn bộ RBAC Backend (`requireAdmin`/`authenticateToken`), che `smtpPass` & webhook ở `GET /config`, bắt buộc `root_cause`/`action_taken` khi `RESOLVED`, xác thực JWT Socket.IO, sửa CORS từ chối origin lạ, thêm validate 4 trường cho Collector.
-  2. Đồng bộ `sessionStorage` token trên Web (`App.jsx`, `SreMessengerModal.jsx`), sửa URL `API_BASE` Vercel và thêm tiêu đề `sre-chat`, cập nhật `TabHelpModal`, khóa nút Cron cho Viewer và bổ sung bảng `Cron/Audit` thật trong `CronJobsModal`.
-  3. Sửa toàn diện Mobile SRE Chat (payload `content`/`logAttachment`, socket `sre_chat_message`, field tiếng Việt SQLite), khóa nút Viewer trên `AnomalyCard`, sửa lệch format ngày Heatmap Modal (Web + Mobile) và nối dữ liệu thật vào Mobile Pipeline Modal.
-  4. Bổ sung bảng SQLite `log_du_phong`, đóng băng `drain_vocab.json`, train sinh `.pkl` thật (`ml:train-hdfs`/`ml:train-bgl`), bỏ hardcode `full_evaluation.js` và viết bộ test tự động `BE/tests/api_security.test.js`.
-- **Kết quả**: `BE` `npm test` đạt **7/7 pass**, `FE` `vite build` thành công (2340 modules), `node --check` & `esbuild` đạt 0 lỗi cú pháp.

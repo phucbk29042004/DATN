@@ -311,9 +311,13 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
 - Trạng thái cụm OpenSearch: Hoạt động bình thường (Port 9200 OK).
 - Dòng log realtime đang thu nạp: Đang hoạt động thông suốt.`;
 
+      const token = sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
       const res = await fetch(`${API_BASE}/ai/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           messages: updatedMessages.map(m => ({ role: m.role, content: m.content })),
           systemContext,
@@ -341,7 +345,7 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
 
       if (typingTimerRef.current) clearInterval(typingTimerRef.current);
       let currIdx = 0;
-      const step = 4;
+      const step = 12;
       typingTimerRef.current = setInterval(() => {
         currIdx += step;
         if (currIdx >= fullText.length) {

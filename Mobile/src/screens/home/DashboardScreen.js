@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   User,
   MessageSquare,
+  Bell,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -29,6 +30,7 @@ import { useToast } from '../../context/ToastContext';
 import { apiClient } from '../../api/client';
 import KpiCard from '../../components/KpiCard';
 import PipelineHealthCard from '../../components/PipelineHealthCard';
+import NotificationModal from '../../components/NotificationModal';
 
 const LEVEL_LABELS_VI = {
   INFO: 'Thông tin',
@@ -47,7 +49,7 @@ const HEALTH_LABELS_VI = {
 export default function DashboardScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { currentUser, totalUnreadChat } = useAuth();
+  const { currentUser, totalUnreadChat, unreadNotifCount } = useAuth();
   const { showToast } = useToast();
   const scrollViewRef = useRef(null);
 
@@ -57,6 +59,7 @@ export default function DashboardScreen({ navigation }) {
   const [healthData, setHealthData] = useState(null);
   const [recentLogs, setRecentLogs] = useState([]);
   const [healthModalOpen, setHealthModalOpen] = useState(false);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
 
   const fetchDashboardData = useCallback(async (isUserAction = false) => {
@@ -159,6 +162,20 @@ export default function DashboardScreen({ navigation }) {
           </View>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity
+            style={[styles.reloadBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, position: 'relative' }]}
+            onPress={() => setNotifModalOpen(true)}
+            activeOpacity={0.7}
+          >
+            <Bell size={16} color={colors.text} />
+            {unreadNotifCount > 0 && (
+              <View style={styles.chatBadge}>
+                <Text style={styles.chatBadgeText}>
+                  {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
           <TouchableOpacity
             style={[styles.reloadBtn, { backgroundColor: colors.primaryLight, borderColor: colors.borderSubtle, position: 'relative' }]}
             onPress={() => navigation.navigate('SreChat')}
@@ -432,6 +449,12 @@ export default function DashboardScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+
+      <NotificationModal
+        visible={notifModalOpen}
+        onClose={() => setNotifModalOpen(false)}
+        navigation={navigation}
+      />
     </View>
   );
 }
@@ -466,9 +489,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   reloadBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

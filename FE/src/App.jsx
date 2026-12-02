@@ -7,7 +7,7 @@ import {
   Filter, Sun, Moon, Globe, Cpu, Menu, X,
   ChevronRight, ChevronDown, Home, TrendingUp, TrendingDown, RefreshCw, Calendar,
   Settings, Send, FileText, Eye, Shield, LogIn, LogOut,
-  BellOff, Plus, Trash2, Check, KeyRound, ListFilter,
+  Bell, BellOff, Plus, Trash2, Check, CheckCheck, KeyRound, ListFilter,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, HelpCircle, Play, Pause, FileSpreadsheet,
   BarChart3, CalendarClock, Server, MessageSquare, User, Users, UserCheck
 } from 'lucide-react';
@@ -138,7 +138,18 @@ function KpiSkeleton() {
 
 // ── Main App ─────────────────────────────────────────────────────────────────
 export default function App() {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      return sessionStorage.getItem('logpulse_active_tab') || 'overview';
+    } catch {
+      return 'overview';
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('logpulse_active_tab', activeTab);
+    } catch {}
+  }, [activeTab]);
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('logpulse_theme') || 'dark';
@@ -243,6 +254,8 @@ export default function App() {
   const [heatmapCellLogs, setHeatmapCellLogs] = useState([]);
   const [heatmapCellLoading, setHeatmapCellLoading] = useState(false);
   const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
+  const [assignedListOnly, setAssignedListOnly] = useState(false);
+  const [assignedUserFilter, setAssignedUserFilter] = useState('ALL');
 
   const buildIncidentSnapshot = useCallback((item) => {
     if (!item) return null;
@@ -281,6 +294,12 @@ export default function App() {
   const [usersRefreshKey, setUsersRefreshKey] = useState(0);
   const [isPasswordChangeOpen, setIsPasswordChangeOpen] = useState(false);
   const adminDropdownRef = useRef(null);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [initialChatPeer, setInitialChatPeer] = useState(null);
+  const notifDropdownRef = useRef(null);
   const [isHealthModalOpen, setIsHealthModalOpen] = useState(false);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [isGeneratingLogs, setIsGeneratingLogs] = useState(false);
@@ -329,11 +348,14 @@ export default function App() {
     }
   }, []);
 
-  // Đóng dropdown admin khi click ra ngoài
+  // Đóng dropdown admin & popover thông báo khi click ra ngoài
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (adminDropdownRef.current && !adminDropdownRef.current.contains(e.target)) {
         setIsAdminDropdownOpen(false);
+      }
+      if (notifDropdownRef.current && !notifDropdownRef.current.contains(e.target)) {
+        setIsNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -342,6 +364,128 @@ export default function App() {
 
   const getAuthToken = () =>
     sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
+
+  const fetchNotifications = useCallback(async () => {
+    const token = getAuthToken();
+    if (!token) {
+      setNotifications([]);
+      setUnreadNotifCount(0);
+      return;
+    }
+    setNotifLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/notifications?limit=40`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await safeParseJson(res);
+        setNotifications(data?.notifications || []);
+        setUnreadNotifCount(data?.unreadCount || 0);
+      }
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời
+    } finally {
+      setNotifLoading(false);
+    }
+  }, []);
+
+  const handleMarkNotifRead = async (notifId) => {
+    const token = getAuthToken();
+    setNotifications(prev => {
+      const target = prev.find(n => n.id === notifId);
+      if (target && !target.read) {
+        setUnreadNotifCount(c => Math.max(0, c - 1));
+      }
+      return prev.map(n => (n.id === notifId ? { ...n, read: true } : n));
+    });
+    if (!token) return;
+    try {
+      await fetch(`${API_BASE}/notifications/${notifId}/read`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch {}
+  };
+
+  const handleMarkAllNotifsRead = async () => {
+    const token = getAuthToken();
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    setUnreadNotifCount(0);
+    if (!token) return;
+    try {
+      await fetch(`${API_BASE}/notifications/read-all`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch {}
+  };
+
+  const handleDeleteNotif = async (notifId) => {
+    const token = getAuthToken();
+    setNotifications(prev => {
+      const target = prev.find(n => n.id === notifId);
+      if (target && !target.read) {
+        setUnreadNotifCount(c => Math.max(0, c - 1));
+      }
+      return prev.filter(n => n.id !== notifId);
+    });
+    if (!token) return;
+    try {
+      await fetch(`${API_BASE}/notifications/${notifId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch {}
+  };
+
+  const handleClearAllNotifs = async () => {
+    const token = getAuthToken();
+    setNotifications([]);
+    setUnreadNotifCount(0);
+    if (!token) return;
+    try {
+      await fetch(`${API_BASE}/notifications`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch {}
+  };
+
+  const handleOpenNotification = async (notif) => {
+    if (!notif) return;
+    if (!notif.read) {
+      handleMarkNotifRead(notif.id);
+    }
+    setIsNotifOpen(false);
+    const meta = notif.metadata || {};
+
+    if (notif.type === 'SRE_CHAT' || notif.targetTab === 'sre-chat') {
+      setInitialChatPeer(meta.peer || 'ALL');
+      setActiveTab('sre-chat');
+      return;
+    }
+
+    if (notif.targetTab === 'anomalies' || meta.incidentId) {
+      setActiveTab('anomalies');
+      setAnomalySubTab('list');
+      if (meta.filterAssignedToMe && currentUser?.role === 'viewer') {
+        setAssignedToMeOnly(true);
+        setAnomalyStatusFilter('ALL');
+      } else {
+        setAssignedToMeOnly(false);
+        setAnomalyStatusFilter('ALL');
+      }
+      const list = anomalies?.anomalies || [];
+      const found = list.find(a => (a.id || a.hash_id) === meta.incidentId);
+      if (found) {
+        setNoteModalAnomaly(found);
+      } else {
+        const refreshed = await fetchAnomalies();
+        const foundLater = (refreshed?.anomalies || []).find(a => (a.id || a.hash_id) === meta.incidentId);
+        if (foundLater) setNoteModalAnomaly(foundLater);
+      }
+    }
+  };
 
   const handleToggleMaintenance = async (enabled, minutes = 30) => {
     if (currentUser?.role !== 'admin') {
@@ -840,6 +984,7 @@ export default function App() {
 
     socket.on('connect', () => {
       setIsSocketConnected(true);
+      fetchNotifications();
       addToast(isVi ? 'Kết nối thời gian thực thành công' : 'Realtime connection established', 'success');
     });
 
@@ -993,10 +1138,28 @@ export default function App() {
         'warning'
       );
       fetchAnomalies();
+      fetchNotifications();
+    });
+
+    socket.on('new_notification', (notif) => {
+      if (!notif?.id) return;
+      setNotifications(prev => [notif, ...prev.filter(n => n.id !== notif.id)].slice(0, 40));
+      setUnreadNotifCount(c => c + 1);
     });
 
     return () => socket.disconnect();
   }, [currentUser?.username]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Đồng bộ dữ liệu thông báo & sự cố khi chuyển/đăng nhập user
+  useEffect(() => {
+    setAssignedToMeOnly(false);
+    setAssignedListOnly(false);
+    setAssignedUserFilter('ALL');
+    fetchNotifications();
+    if (currentUser?.username) {
+      fetchAnomalies();
+    }
+  }, [currentUser?.username, fetchNotifications]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Luôn nạp trước 50 log gần nhất từ OpenSearch ngay khi vừa vào trang
   useEffect(() => {
@@ -1082,9 +1245,11 @@ export default function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Failed to load anomaly events');
       setAnomalies(data);
+      return data;
     } catch (err) {
       addToast(isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Unable to load anomaly events', 'error');
       setAnomalies({ total: 0, anomalies: [] });
+      return null;
     } finally {
       setAnomalyLoading(false);
     }
@@ -1529,22 +1694,146 @@ export default function App() {
                 {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 <span className="btn-text">{theme === 'dark' ? t.themeLight : t.themeDark}</span>
               </button>
-              <button
-                id="btn-lang-toggle"
-                data-lang={lang}
-                className="toggle-btn"
-                onClick={() => {
-                  const next = lang === 'vi' ? 'en' : 'vi';
-                  setLang(next);
-                  try { localStorage.setItem('logpulse_lang', next); } catch {}
-                  addToast(next === 'vi' ? 'Đã chuyển ngôn ngữ: Tiếng Việt' : 'Language switched: English', 'info');
-                }}
-                title={isVi ? 'Chuyển ngôn ngữ' : 'Switch language'}
-                aria-label={isVi ? 'Chuyển ngôn ngữ' : 'Switch language'}
-              >
-                <Globe size={16} />
-                <span className="btn-text">{lang === 'vi' ? 'EN' : 'VI'}</span>
-              </button>
+              {/* Bell Notification Center (thay vị trí nút chuyển ngôn ngữ) */}
+              {currentUser && (
+                <div className="notif-wrapper" ref={notifDropdownRef}>
+                  <button
+                    id="btn-notifications"
+                    type="button"
+                    className="notif-bell-btn"
+                    onClick={() => {
+                      const next = !isNotifOpen;
+                      setIsNotifOpen(next);
+                      if (next) fetchNotifications();
+                    }}
+                    title={isVi ? 'Trung tâm thông báo' : 'Notifications'}
+                    aria-label={isVi ? 'Trung tâm thông báo' : 'Notifications'}
+                  >
+                    <Bell size={16} />
+                    {unreadNotifCount > 0 && (
+                      <span className="notif-badge">{unreadNotifCount > 99 ? '99+' : unreadNotifCount}</span>
+                    )}
+                  </button>
+
+                  {isNotifOpen && (
+                    <div className="notif-popover" role="dialog" aria-label={isVi ? 'Thông báo' : 'Notifications'}>
+                      <div className="notif-popover-header">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <Bell size={15} color="var(--accent-primary)" />
+                          <span style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                            {isVi ? 'Thông Báo Hệ Thống' : 'Notifications'}
+                          </span>
+                          {unreadNotifCount > 0 && (
+                            <span className="anomaly-mine-count">{unreadNotifCount}</span>
+                          )}
+                        </div>
+                        <div className="notif-header-actions">
+                          <button
+                            type="button"
+                            className="notif-mini-btn"
+                            disabled={unreadNotifCount === 0}
+                            onClick={handleMarkAllNotifsRead}
+                            title={isVi ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
+                          >
+                            <CheckCheck size={13} />
+                            <span>{isVi ? 'Đã đọc hết' : 'Read all'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="notif-mini-btn danger"
+                            disabled={notifications.length === 0}
+                            onClick={handleClearAllNotifs}
+                            title={isVi ? 'Xóa toàn bộ thông báo' : 'Clear all notifications'}
+                          >
+                            <Trash2 size={13} />
+                            <span>{isVi ? 'Xóa hết' : 'Clear'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="notif-list">
+                        {notifLoading && notifications.length === 0 ? (
+                          <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            {isVi ? 'Đang tải thông báo...' : 'Loading notifications...'}
+                          </div>
+                        ) : notifications.length === 0 ? (
+                          <div style={{ padding: '1.6rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            <BellOff size={24} style={{ margin: '0 auto 0.45rem', opacity: 0.55 }} />
+                            <div>{isVi ? 'Chưa có thông báo nào' : 'No notifications yet'}</div>
+                          </div>
+                        ) : (
+                          notifications.map((notif) => {
+                            const isChat = notif.type === 'SRE_CHAT';
+                            const isAssign = notif.type === 'INCIDENT_ASSIGNED';
+                            const isResolved = notif.type === 'INCIDENT_RESOLVED';
+                            const iconBg = isChat
+                              ? 'rgba(99, 102, 241, 0.14)'
+                              : isAssign
+                                ? 'rgba(245, 158, 11, 0.16)'
+                                : isResolved
+                                  ? 'rgba(16, 185, 129, 0.15)'
+                                  : 'rgba(14, 165, 233, 0.15)';
+                            const iconColor = isChat
+                              ? '#818cf8'
+                              : isAssign
+                                ? '#f59e0b'
+                                : isResolved
+                                  ? '#10b981'
+                                  : '#38bdf8';
+
+                            return (
+                              <div
+                                key={notif.id}
+                                className={`notif-item ${!notif.read ? 'unread' : ''}`}
+                                onClick={() => handleOpenNotification(notif)}
+                              >
+                                <div className="notif-icon-badge" style={{ background: iconBg, color: iconColor }}>
+                                  {isChat ? <MessageSquare size={15} /> : isAssign ? <UserCheck size={15} /> : isResolved ? <CheckCircle2 size={15} /> : <FileText size={15} />}
+                                </div>
+                                <div className="notif-item-body">
+                                  <div className="notif-item-title">
+                                    {!notif.read && (
+                                      <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#0ea5e9', marginRight: 6 }} />
+                                    )}
+                                    {notif.title}
+                                  </div>
+                                  <div className="notif-item-desc">{notif.body}</div>
+                                  <div className="notif-item-meta">
+                                    <span>{notif.createdAt ? formatDateTimeByLang(notif.createdAt, lang) : ''}</span>
+                                    <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                                      {isVi ? 'Bấm để mở →' : 'Open →'}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="notif-item-actions" onClick={e => e.stopPropagation()}>
+                                  {!notif.read && (
+                                    <button
+                                      type="button"
+                                      className="notif-row-btn"
+                                      onClick={() => handleMarkNotifRead(notif.id)}
+                                      title={isVi ? 'Đánh dấu đã đọc' : 'Mark as read'}
+                                    >
+                                      <Check size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="notif-row-btn danger"
+                                    onClick={() => handleDeleteNotif(notif.id)}
+                                    title={isVi ? 'Xóa thông báo' : 'Delete notification'}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* User Profile & Admin Dropdown */}
               {currentUser && (
@@ -1556,8 +1845,8 @@ export default function App() {
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.45rem',
-                      padding: '0.32rem 0.65rem',
-                      borderRadius: '8px',
+                      padding: '0 0.72rem',
+                      borderRadius: 'var(--radius-md)',
                       cursor: 'pointer',
                       fontSize: '0.82rem',
                       fontWeight: 600
@@ -1612,6 +1901,53 @@ export default function App() {
                           </div>
                         </div>
                       </div>
+
+                      {/* Chuyển Ngôn Ngữ VN / ENG */}
+                      <button
+                        id="btn-lang-toggle"
+                        data-lang={lang}
+                        type="button"
+                        onClick={() => {
+                          const next = lang === 'vi' ? 'en' : 'vi';
+                          setLang(next);
+                          try { localStorage.setItem('logpulse_lang', next); } catch {}
+                          addToast(next === 'vi' ? 'Đã chuyển ngôn ngữ: Tiếng Việt' : 'Language switched: English', 'info');
+                        }}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '0.55rem 0.8rem',
+                          background: 'none',
+                          border: 'none',
+                          borderRadius: '10px',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.84rem',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.6rem',
+                          transition: 'background 0.15s'
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                          <Globe size={15} color="#0ea5e9" />
+                          {isVi ? 'Ngôn Ngữ Giao Diện' : 'Interface Language'}
+                        </span>
+                        <span style={{
+                          padding: '0.12rem 0.45rem',
+                          borderRadius: '6px',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          background: 'rgba(14, 165, 233, 0.15)',
+                          color: '#38bdf8',
+                          border: '1px solid rgba(14, 165, 233, 0.35)'
+                        }}>
+                          {lang === 'vi' ? 'VN → ENG' : 'ENG → VN'}
+                        </span>
+                      </button>
 
                       {/* Đổi mật khẩu */}
                       <button
@@ -2268,7 +2604,7 @@ export default function App() {
                 </div>
 
                 {/* Status Filter Buttons */}
-                <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.75rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+                <div className="anomaly-filter-bar">
                   {[
                     { id: 'ALL', label: t.filterStatusAll, icon: ListFilter, color: 'var(--text-secondary)' },
                     { id: 'NEW', label: t.incidentStatusNew, icon: AlertCircle, color: '#ef4444' },
@@ -2276,22 +2612,22 @@ export default function App() {
                     { id: 'RESOLVED', label: t.incidentStatusResolved, icon: CheckCircle2, color: '#10b981' }
                   ].map(btn => {
                     const Icon = btn.icon;
-                    const isActive = anomalyStatusFilter === btn.id;
+                    const isActive = anomalyStatusFilter === btn.id && !assignedToMeOnly && !assignedListOnly;
                     const isDark = theme === 'dark';
                     const solidStyles = {
                       ALL: isDark
-                        ? { activeBg: 'rgba(99, 102, 241, 0.22)', activeBorder: 'rgba(99, 102, 241, 0.5)', activeText: '#a5b4fc' }
-                        : { activeBg: 'rgba(79, 70, 229, 0.1)', activeBorder: 'rgba(79, 70, 229, 0.35)', activeText: '#4338ca' },
+                        ? { bg: 'rgba(99, 102, 241, 0.12)', activeBg: 'rgba(99, 102, 241, 0.25)', border: 'rgba(99, 102, 241, 0.35)', activeBorder: '#818cf8', text: '#a5b4fc' }
+                        : { bg: 'rgba(79, 70, 229, 0.08)', activeBg: 'rgba(79, 70, 229, 0.16)', border: 'rgba(79, 70, 229, 0.28)', activeBorder: '#4f46e5', text: '#4338ca' },
                       NEW: isDark
-                        ? { activeBg: 'rgba(239, 68, 68, 0.22)', activeBorder: 'rgba(239, 68, 68, 0.5)', activeText: '#fca5a5' }
-                        : { activeBg: 'rgba(239, 68, 68, 0.12)', activeBorder: 'rgba(239, 68, 68, 0.4)', activeText: '#dc2626' },
+                        ? { bg: 'rgba(239, 68, 68, 0.12)', activeBg: 'rgba(239, 68, 68, 0.25)', border: 'rgba(239, 68, 68, 0.35)', activeBorder: '#f87171', text: '#fca5a5' }
+                        : { bg: 'rgba(239, 68, 68, 0.08)', activeBg: 'rgba(239, 68, 68, 0.16)', border: 'rgba(239, 68, 68, 0.3)', activeBorder: '#dc2626', text: '#dc2626' },
                       ACKNOWLEDGED: isDark
-                        ? { activeBg: 'rgba(245, 158, 11, 0.22)', activeBorder: 'rgba(245, 158, 11, 0.5)', activeText: '#fde68a' }
-                        : { activeBg: 'rgba(245, 158, 11, 0.12)', activeBorder: 'rgba(245, 158, 11, 0.4)', activeText: '#b45309' },
+                        ? { bg: 'rgba(245, 158, 11, 0.12)', activeBg: 'rgba(245, 158, 11, 0.25)', border: 'rgba(245, 158, 11, 0.35)', activeBorder: '#fbbf24', text: '#fde68a' }
+                        : { bg: 'rgba(245, 158, 11, 0.09)', activeBg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.32)', activeBorder: '#d97706', text: '#b45309' },
                       RESOLVED: isDark
-                        ? { activeBg: 'rgba(16, 185, 129, 0.22)', activeBorder: 'rgba(16, 185, 129, 0.5)', activeText: '#6ee7b7' }
-                        : { activeBg: 'rgba(16, 185, 129, 0.12)', activeBorder: 'rgba(16, 185, 129, 0.4)', activeText: '#047857' }
-                    }[btn.id] || { activeBg: 'rgba(99, 102, 241, 0.2)', activeBorder: 'rgba(99, 102, 241, 0.4)', activeText: '#a5b4fc' };
+                        ? { bg: 'rgba(16, 185, 129, 0.12)', activeBg: 'rgba(16, 185, 129, 0.25)', border: 'rgba(16, 185, 129, 0.35)', activeBorder: '#34d399', text: '#6ee7b7' }
+                        : { bg: 'rgba(16, 185, 129, 0.08)', activeBg: 'rgba(16, 185, 129, 0.16)', border: 'rgba(16, 185, 129, 0.3)', activeBorder: '#059669', text: '#047857' }
+                    }[btn.id] || { bg: 'rgba(99, 102, 241, 0.12)', activeBg: 'rgba(99, 102, 241, 0.22)', border: 'rgba(99, 102, 241, 0.3)', activeBorder: '#818cf8', text: '#a5b4fc' };
 
                     return (
                       <button
@@ -2301,18 +2637,20 @@ export default function App() {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.35rem',
-                          padding: '0.28rem 0.75rem',
+                          padding: '0.3rem 0.8rem',
                           fontSize: '0.78rem',
-                          fontWeight: isActive ? 700 : 500,
+                          fontWeight: isActive ? 700 : 600,
                           borderRadius: '999px',
-                          borderColor: isActive ? solidStyles.activeBorder : 'var(--border-color)',
-                          background: isActive ? solidStyles.activeBg : 'transparent',
-                          color: isActive ? solidStyles.activeText : 'var(--text-secondary)',
-                          boxShadow: 'none',
-                          transition: 'background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease'
+                          borderColor: isActive ? solidStyles.activeBorder : solidStyles.border,
+                          background: isActive ? solidStyles.activeBg : solidStyles.bg,
+                          color: solidStyles.text,
+                          boxShadow: isActive ? `0 0 0 1px ${solidStyles.activeBorder}` : 'none',
+                          transition: 'background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease'
                         }}
                         onClick={() => {
                           setAnomalyStatusFilter(btn.id);
+                          setAssignedToMeOnly(false);
+                          setAssignedListOnly(false);
                           setVisibleAnomalyCount(10);
                           addToast(
                             isVi ? `Đang lọc sự cố: ${btn.label}` : `Filtered incidents: ${btn.label}`,
@@ -2320,12 +2658,39 @@ export default function App() {
                           );
                         }}
                       >
-                        <Icon size={13} style={{ color: isActive ? 'currentColor' : btn.color, flexShrink: 0 }} />
+                        <Icon size={13} style={{ color: 'currentColor', flexShrink: 0 }} />
                         <span>{btn.label}</span>
                       </button>
                     );
                   })}
-                  {currentUser?.username && (
+                  {currentUser?.role === 'admin' && (
+                    (() => {
+                      const totalAssigned = (anomalies?.anomalies || []).filter(a => Boolean(a.assigned_to)).length;
+                      return (
+                        <button
+                          type="button"
+                          className={`anomaly-mine-pill ${assignedListOnly ? 'active' : ''}`}
+                          onClick={() => {
+                            const next = !assignedListOnly;
+                            setAssignedListOnly(next);
+                            if (next) {
+                              setAnomalyStatusFilter('ALL');
+                              setAssignedUserFilter('ALL');
+                            }
+                            setVisibleAnomalyCount(10);
+                          }}
+                          title={isVi ? 'Xem danh sách các log đã phân công và người phụ trách hiện tại' : 'View assigned logs and current owners'}
+                        >
+                          <Users size={13} />
+                          <span>{isVi ? 'Danh sách log đã gán' : 'Assigned logs'}</span>
+                          {totalAssigned > 0 && (
+                            <span className="anomaly-mine-count">{totalAssigned}</span>
+                          )}
+                        </button>
+                      );
+                    })()
+                  )}
+                  {currentUser?.role === 'viewer' && currentUser?.username && (
                     (() => {
                       const myAssignedCount = (anomalies?.anomalies || []).filter(
                         a => a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase() && (a.incident_status || 'NEW') !== 'RESOLVED'
@@ -2333,37 +2698,60 @@ export default function App() {
                       return (
                         <button
                           type="button"
-                          className="toggle-btn"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.35rem',
-                            padding: '0.28rem 0.75rem',
-                            fontSize: '0.78rem',
-                            fontWeight: assignedToMeOnly ? 700 : 500,
-                            borderRadius: '999px',
-                            borderColor: assignedToMeOnly ? '#3b82f6' : 'var(--border-color)',
-                            background: assignedToMeOnly ? 'rgba(59, 130, 246, 0.16)' : 'transparent',
-                            color: assignedToMeOnly ? '#3b82f6' : 'var(--text-secondary)',
-                            boxShadow: 'none'
-                          }}
+                          className={`anomaly-mine-pill ${assignedToMeOnly ? 'active' : ''}`}
                           onClick={() => {
-                            setAssignedToMeOnly(prev => !prev);
+                            const next = !assignedToMeOnly;
+                            setAssignedToMeOnly(next);
+                            if (next) setAnomalyStatusFilter('ALL');
                             setVisibleAnomalyCount(10);
                           }}
                         >
                           <UserCheck size={13} />
                           <span>{isVi ? 'Giao cho tôi' : 'Assigned to me'}</span>
                           {myAssignedCount > 0 && (
-                            <span style={{ background: '#3b82f6', color: '#fff', borderRadius: '999px', padding: '0 6px', fontSize: '0.68rem', fontWeight: 800 }}>
-                              {myAssignedCount}
-                            </span>
+                            <span className="anomaly-mine-count">{myAssignedCount}</span>
                           )}
                         </button>
                       );
                     })()
                   )}
                 </div>
+
+                {/* Thanh lọc phụ theo từng người phụ trách khi Admin đang mở Danh sách log đã gán */}
+                {currentUser?.role === 'admin' && assignedListOnly && anomalies?.anomalies && (
+                  (() => {
+                    const assignedUsers = [...new Set(anomalies.anomalies.map(a => a.assigned_to).filter(Boolean))];
+                    return (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-color)' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                          {isVi ? 'Đang gán cho:' : 'Assigned to:'}
+                        </span>
+                        <button
+                          type="button"
+                          className={`anomaly-mine-pill ${assignedUserFilter === 'ALL' ? 'active' : ''}`}
+                          onClick={() => setAssignedUserFilter('ALL')}
+                        >
+                          <span>{isVi ? 'Tất cả nhân sự' : 'All members'}</span>
+                        </button>
+                        {assignedUsers.map(u => {
+                          const cnt = anomalies.anomalies.filter(a => a.assigned_to === u).length;
+                          return (
+                            <button
+                              key={u}
+                              type="button"
+                              className={`anomaly-mine-pill ${assignedUserFilter === u ? 'active' : ''}`}
+                              onClick={() => setAssignedUserFilter(u)}
+                            >
+                              <UserCheck size={12} />
+                              <span>@{u}</span>
+                              <span className="anomaly-mine-count">{cnt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()
+                )}
 
                 {anomalyLoading ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }}>
@@ -2372,6 +2760,11 @@ export default function App() {
                 ) : anomalies && anomalies.anomalies.length > 0 ? (
                   (() => {
                     const filteredAnomalies = anomalies.anomalies.filter(a => {
+                      if (assignedListOnly && currentUser?.role === 'admin') {
+                        if (!a.assigned_to) return false;
+                        if (assignedUserFilter !== 'ALL' && a.assigned_to !== assignedUserFilter) return false;
+                        return true;
+                      }
                       if (anomalyStatusFilter !== 'ALL' && (a.incident_status || 'NEW') !== anomalyStatusFilter) return false;
                       if (assignedToMeOnly) {
                         const me = String(currentUser?.username || '').toLowerCase();
@@ -2402,111 +2795,123 @@ export default function App() {
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredAnomalies.slice(0, visibleAnomalyCount).map((a, idx) => {
-                              const score = a.anomaly_score ?? 0;
-                              const status = a.incident_status || 'NEW';
+                            {filteredAnomalies.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                                  {assignedListOnly
+                                    ? (isVi ? 'Hiện chưa có sự cố nào được phân công.' : 'No assigned incidents found.')
+                                    : assignedToMeOnly
+                                      ? (isVi ? 'Hiện chưa có sự cố nào được giao cho bạn.' : 'No incidents assigned to you yet.')
+                                      : (isVi ? 'Không có sự cố nào ở trạng thái đang lọc.' : 'No incidents match the selected status filter.')}
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredAnomalies.slice(0, visibleAnomalyCount).map((a, idx) => {
+                                const score = a.anomaly_score ?? 0;
+                                const status = a.incident_status || 'NEW';
 
-                              return (
-                                <tr key={`anomaly-${a.id || a.hash_id || 'item'}-${idx}`} className="clickable-row" onClick={() => setSelectedLog(a)}>
-                                  <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                    {formatDateTimeByLang(a.timestamp, lang)}
-                                  </td>
-                                  <td><span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{a.service || a.service_name || '—'}</span></td>
-                                  <td><span className={`badge badge-${(a.level || 'info').toLowerCase()}`}>{LEVEL_MAP[lang]?.[(a.level || 'INFO').toUpperCase()] || a.level || 'INFO'}</span></td>
-                                  <td className="log-message">{a.message || a.content || '—'}</td>
-                                  <td>
-                                    <span style={{ fontWeight: 700, color: 'var(--severity-error)' }}>
-                                      {(score * 100).toFixed(0)}%
-                                    </span>
-                                  </td>
-                                  <td onClick={e => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>
-                                    <div className="lifecycle-cell-wrapper">
-                                      {/* Status Badge */}
-                                      {status === 'RESOLVED' ? (
-                                        <span className="lifecycle-status-badge" style={{ color: '#10b981', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(16,185,129,0.3)' }}>
-                                          <CheckCircle2 size={11} style={{ flexShrink: 0 }} /> {t.incidentStatusResolved}
-                                        </span>
-                                      ) : status === 'ACKNOWLEDGED' ? (
-                                        <span className="lifecycle-status-badge" style={{ color: '#f59e0b', background: 'rgba(245,158,11,0.12)', borderColor: 'rgba(245,158,11,0.3)' }}>
-                                          <Clock size={11} style={{ flexShrink: 0 }} /> {t.incidentStatusAck}
-                                        </span>
-                                      ) : (
-                                        <span className="lifecycle-status-badge" style={{ color: '#ef4444', background: 'rgba(239,68,68,0.12)', borderColor: 'rgba(239,68,68,0.3)' }}>
-                                          <AlertCircle size={11} style={{ flexShrink: 0 }} /> {t.incidentStatusNew}
-                                        </span>
-                                      )}
+                                return (
+                                  <tr key={`anomaly-${a.id || a.hash_id || 'item'}-${idx}`} className="clickable-row" onClick={() => setSelectedLog(a)}>
+                                    <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                                      {formatDateTimeByLang(a.timestamp, lang)}
+                                    </td>
+                                    <td><span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{a.service || a.service_name || '—'}</span></td>
+                                    <td><span className={`badge badge-${(a.level || 'info').toLowerCase()}`}>{LEVEL_MAP[lang]?.[(a.level || 'INFO').toUpperCase()] || a.level || 'INFO'}</span></td>
+                                    <td className="log-message">{a.message || a.content || '—'}</td>
+                                    <td>
+                                      <span style={{ fontWeight: 700, color: 'var(--severity-error)' }}>
+                                        {(score * 100).toFixed(0)}%
+                                      </span>
+                                    </td>
+                                    <td onClick={e => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>
+                                      <div className="lifecycle-cell-wrapper">
+                                        {/* Status Badge */}
+                                        {status === 'RESOLVED' ? (
+                                          <span className="lifecycle-status-badge" style={{ color: '#10b981', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(16,185,129,0.3)' }}>
+                                            <CheckCircle2 size={11} style={{ flexShrink: 0 }} /> {t.incidentStatusResolved}
+                                          </span>
+                                        ) : status === 'ACKNOWLEDGED' ? (
+                                          <span className="lifecycle-status-badge" style={{ color: '#f59e0b', background: 'rgba(245,158,11,0.12)', borderColor: 'rgba(245,158,11,0.3)' }}>
+                                            <Clock size={11} style={{ flexShrink: 0 }} /> {t.incidentStatusAck}
+                                          </span>
+                                        ) : (
+                                          <span className="lifecycle-status-badge" style={{ color: '#ef4444', background: 'rgba(239,68,68,0.12)', borderColor: 'rgba(239,68,68,0.3)' }}>
+                                            <AlertCircle size={11} style={{ flexShrink: 0 }} /> {t.incidentStatusNew}
+                                          </span>
+                                        )}
 
-                                      {/* Priority Badge */}
-                                      {a.incident_priority && (
-                                        <span
-                                          className="badge"
-                                          title={getPriorityTooltip(a.incident_priority, lang)}
-                                          style={{
-                                            fontSize: '0.66rem',
-                                            padding: '0.1rem 0.35rem',
-                                            fontWeight: 700,
-                                            background: a.incident_priority === 'P1' ? 'rgba(239,68,68,0.15)' : a.incident_priority === 'P2' ? 'rgba(245,158,11,0.15)' : 'rgba(59,130,246,0.15)',
-                                            color: a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6',
-                                            border: `1px solid ${a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6'}40`
-                                          }}
+                                        {/* Priority Badge */}
+                                        {a.incident_priority && (
+                                          <span
+                                            className="badge"
+                                            title={getPriorityTooltip(a.incident_priority, lang)}
+                                            style={{
+                                              fontSize: '0.66rem',
+                                              padding: '0.1rem 0.35rem',
+                                              fontWeight: 700,
+                                              background: a.incident_priority === 'P1' ? 'rgba(239,68,68,0.15)' : a.incident_priority === 'P2' ? 'rgba(245,158,11,0.15)' : 'rgba(59,130,246,0.15)',
+                                              color: a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6',
+                                              border: `1px solid ${a.incident_priority === 'P1' ? '#ef4444' : a.incident_priority === 'P2' ? '#f59e0b' : '#3b82f6'}40`
+                                            }}
+                                          >
+                                            {a.incident_priority}
+                                          </span>
+                                        )}
+
+                                        {/* Action Button (Admin hoặc Viewer được giao tiếp nhận xử lý) */}
+                                        {status !== 'RESOLVED' && (
+                                          status === 'ACKNOWLEDGED' && currentUser?.role === 'admin' ? (
+                                            <button
+                                              className="lifecycle-action-btn"
+                                              style={{ color: '#10b981', borderColor: 'rgba(16,185,129,0.4)' }}
+                                              onClick={() => setNoteModalAnomaly(a)}
+                                              title={isVi ? 'Hoàn tất biên bản giải quyết sự cố' : 'Complete incident resolution'}
+                                            >
+                                              <Check size={11} /> {t.btnResolve}
+                                            </button>
+                                          ) : status === 'NEW' && (
+                                            currentUser?.role === 'admin' ||
+                                            (currentUser?.username && a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase())
+                                          ) ? (
+                                            <button
+                                              className="lifecycle-action-btn"
+                                              style={{ color: '#f59e0b', borderColor: 'rgba(245,158,11,0.4)' }}
+                                              onClick={() => setNoteModalAnomaly(a)}
+                                              title={isVi ? 'Tiếp nhận xử lý sự cố' : 'Acknowledge incident'}
+                                            >
+                                              <Eye size={11} /> {t.btnAck}
+                                            </button>
+                                          ) : null
+                                        )}
+
+                                        {/* Note Button */}
+                                        <button
+                                          className="lifecycle-note-btn"
+                                          onClick={() => setNoteModalAnomaly(a)}
+                                          title={isVi ? 'Xem biên bản & ghi chú xử lý' : 'View incident report & notes'}
                                         >
-                                          {a.incident_priority}
-                                        </span>
-                                      )}
+                                          <FileText size={11} /> {currentUser?.role === 'admin' ? t.btnAddNote : (isVi ? 'Biên bản & Ghi chú' : 'Report & Notes')} {a.incident_notes?.length > 0 && `(${a.incident_notes.length})`}
+                                        </button>
 
-                                      {/* Action Button (Admin hoặc Viewer được giao tiếp nhận xử lý) */}
-                                      {status !== 'RESOLVED' && (
-                                        status === 'ACKNOWLEDGED' && currentUser?.role === 'admin' ? (
-                                          <button
-                                            className="lifecycle-action-btn"
-                                            style={{ color: '#10b981', borderColor: 'rgba(16,185,129,0.4)' }}
-                                            onClick={() => setNoteModalAnomaly(a)}
-                                            title={isVi ? 'Hoàn tất biên bản giải quyết sự cố' : 'Complete incident resolution'}
-                                          >
-                                            <Check size={11} /> {t.btnResolve}
-                                          </button>
-                                        ) : status === 'NEW' && (
-                                          currentUser?.role === 'admin' ||
-                                          (currentUser?.username && a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase())
-                                        ) ? (
-                                          <button
-                                            className="lifecycle-action-btn"
-                                            style={{ color: '#f59e0b', borderColor: 'rgba(245,158,11,0.4)' }}
-                                            onClick={() => setNoteModalAnomaly(a)}
-                                            title={isVi ? 'Tiếp nhận xử lý sự cố' : 'Acknowledge incident'}
-                                          >
-                                            <Eye size={11} /> {t.btnAck}
-                                          </button>
-                                        ) : null
-                                      )}
+                                        {/* Assignee Badge */}
+                                        {a.assigned_to && (
+                                          <span className="badge" style={{ fontSize: '0.66rem', padding: '0.1rem 0.4rem', background: 'rgba(59,130,246,0.12)', color: '#3b82f6', border: '1px solid rgba(59,130,246,0.28)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                            <UserCheck size={10} /> @{a.assigned_to}
+                                          </span>
+                                        )}
 
-                                      {/* Note Button */}
-                                      <button
-                                        className="lifecycle-note-btn"
-                                        onClick={() => setNoteModalAnomaly(a)}
-                                        title={isVi ? 'Xem biên bản & ghi chú xử lý' : 'View incident report & notes'}
-                                      >
-                                        <FileText size={11} /> {currentUser?.role === 'admin' ? t.btnAddNote : (isVi ? 'Biên bản & Ghi chú' : 'Report & Notes')} {a.incident_notes?.length > 0 && `(${a.incident_notes.length})`}
-                                      </button>
-
-                                      {/* Assignee Badge */}
-                                      {a.assigned_to && (
-                                        <span className="badge" style={{ fontSize: '0.66rem', padding: '0.1rem 0.4rem', background: 'rgba(59,130,246,0.12)', color: '#3b82f6', border: '1px solid rgba(59,130,246,0.28)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                          <UserCheck size={10} /> @{a.assigned_to}
-                                        </span>
-                                      )}
-
-                                      {/* Subtitle: Who resolved / acknowledged */}
-                                      {(a.resolved_by || a.acknowledged_by) && (
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginLeft: '2px' }}>
-                                          ({a.resolved_by ? `${a.resolved_by}` : `${a.acknowledged_by}`})
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                                        {/* Subtitle: Who resolved / acknowledged */}
+                                        {(a.resolved_by || a.acknowledged_by) && (
+                                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginLeft: '2px' }}>
+                                            ({a.resolved_by ? `${a.resolved_by}` : `${a.acknowledged_by}`})
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
                           </tbody>
                         </table>
                         {filteredAnomalies.length > 10 && (
@@ -3648,6 +4053,8 @@ export default function App() {
                 socket={socketRef.current}
                 taggedLog={taggedLogForChat}
                 onClearTaggedLog={() => setTaggedLogForChat(null)}
+                initialPeer={initialChatPeer}
+                onClearInitialPeer={() => setInitialChatPeer(null)}
                 onInspectLog={log => setSelectedLog(log)}
                 usersRefreshKey={usersRefreshKey}
                 unreadByPeer={unreadSreByPeer}

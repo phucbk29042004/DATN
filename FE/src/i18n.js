@@ -296,9 +296,9 @@ export const translations = {
     viewerNotice: "Tài khoản Người xem chỉ có quyền xem dữ liệu, không thể lưu cấu hình hệ thống.",
 
     // Incident Lifecycle & Maintenance UI
-    incidentStatusNew: "MỚI",
-    incidentStatusAck: "ĐÃ TIẾP NHẬN",
-    incidentStatusResolved: "ĐÃ XỬ LÝ",
+    incidentStatusNew: "Mới",
+    incidentStatusAck: "Tiếp nhận",
+    incidentStatusResolved: "Đã xử lý",
     btnAck: "Tiếp nhận",
     btnResolve: "Xử lý xong",
     btnAddNote: "Ghi chú",
@@ -433,13 +433,13 @@ export const translations = {
     viewerNotice: "Viewer account is read-only and cannot modify system configurations.",
 
     // Incident Lifecycle & Maintenance UI
-    incidentStatusNew: "NEW",
-    incidentStatusAck: "ACKNOWLEDGED",
-    incidentStatusResolved: "RESOLVED",
+    incidentStatusNew: "New",
+    incidentStatusAck: "Acknowledged",
+    incidentStatusResolved: "Resolved",
     btnAck: "Acknowledge",
     btnResolve: "Resolve",
     btnAddNote: "Notes",
-    filterStatusAll: "All Statuses",
+    filterStatusAll: "All statuses",
     maintenanceBanner: "SYSTEM IN MAINTENANCE MODE (Discord & Email alerts silenced)",
     maintenanceTitle: "Maintenance Mode (Silence Alerts)",
     maintenanceEnable: "Enable Maintenance Mode",

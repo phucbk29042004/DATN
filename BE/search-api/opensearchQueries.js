@@ -607,7 +607,7 @@ export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50 
     const exactTotal = await resolveExactTotal({ query: body.query, hitsTotal: hits.total });
     return {
       total: exactTotal,
-      anomalies: hits.hits.map(h => ({ id: h._id, ...h._source }))
+      anomalies: hits.hits.map(h => ({ ...h._source, id: h._id }))
     };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback anomaly thật từ HDFS/BGL
@@ -628,18 +628,28 @@ export async function getAnomaliesByIds(ids = []) {
       index: INDEX_PATTERN,
       track_total_hits: true,
       body: {
-        query: { ids: { values: cleanIds } },
-        size: cleanIds.length
+        query: {
+          bool: {
+            should: [
+              { ids: { values: cleanIds } },
+              { terms: { 'id.keyword': cleanIds } },
+              { terms: { 'hash_id.keyword': cleanIds } }
+            ],
+            minimum_should_match: 1
+          }
+        },
+        size: cleanIds.length * 2
       }
     });
-    return (response?.body?.hits?.hits || []).map(h => ({ id: h._id, ...h._source }));
+    return (response?.body?.hits?.hits || []).map(h => ({ ...h._source, id: h._id }));
   } catch {
     const idSet = new Set(cleanIds);
-    const datasetMatches = getRealDatasetLogs().filter(l => idSet.has(String(l.id || '')));
-    const runtimeMatches = runtimeAnomaliesBuffer.filter(l => idSet.has(String(l.id || '')));
+    const datasetMatches = getRealDatasetLogs().filter(l => idSet.has(String(l.id || '')) || idSet.has(String(l.hash_id || '')));
+    const runtimeMatches = runtimeAnomaliesBuffer.filter(l => idSet.has(String(l.id || '')) || idSet.has(String(l.hash_id || '')));
     const map = new Map();
     for (const item of [...runtimeMatches, ...datasetMatches]) {
-      if (item?.id) map.set(String(item.id), item);
+      const key = String(item?.id || item?.hash_id || '');
+      if (key) map.set(key, item);
     }
     return Array.from(map.values());
   }

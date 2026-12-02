@@ -57,7 +57,7 @@ const STATUS_NAMES_VI = {
   RESOLVED: 'ĐÃ XỬ LÝ',
 };
 
-export default function AnomaliesScreen({ navigation }) {
+export default function AnomaliesScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { currentUser, isAdmin } = useAuth();
@@ -68,6 +68,9 @@ export default function AnomaliesScreen({ navigation }) {
 
   // List State
   const [filter, setFilter] = useState('ALL');
+  const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
+  const [assignedListOnly, setAssignedListOnly] = useState(false);
+  const [assignedUserFilter, setAssignedUserFilter] = useState('ALL');
   const [anomalies, setAnomalies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -245,15 +248,41 @@ export default function AnomaliesScreen({ navigation }) {
   };
 
   const filteredList = anomalies.filter((a) => {
-    if (filter === 'ALL') return true;
-    return (a.incident_status || 'NEW') === filter;
+    if (assignedListOnly && isAdmin) {
+      if (!a.assigned_to) return false;
+      if (assignedUserFilter !== 'ALL' && a.assigned_to !== assignedUserFilter) return false;
+      return true;
+    }
+    if (filter !== 'ALL' && (a.incident_status || 'NEW') !== filter) return false;
+    if (assignedToMeOnly && !isAdmin) {
+      const me = String(currentUser?.username || '').toLowerCase();
+      if (!me || !a.assigned_to || String(a.assigned_to).toLowerCase() !== me) return false;
+    }
+    return true;
   });
 
+  useEffect(() => {
+    const params = route?.params;
+    if (!params) return;
+    setSubTab('list');
+    if (params.filterAssignedToMe && !isAdmin) {
+      setAssignedToMeOnly(true);
+      setAssignedListOnly(false);
+      setFilter('ALL');
+    }
+    if (params.openIncidentId) {
+      const target = anomalies.find((a) => (a.id || a.hash_id) === params.openIncidentId);
+      if (target) {
+        navigation.navigate('IncidentDetail', { anomaly: target });
+      }
+    }
+  }, [route?.params, anomalies, isAdmin, navigation]);
+
   const filterButtons = [
-    { key: 'ALL', label: 'TẤT CẢ' },
-    { key: 'NEW', label: 'MỚI' },
-    { key: 'ACKNOWLEDGED', label: 'TIẾP NHẬN' },
-    { key: 'RESOLVED', label: 'ĐÃ XỬ LÝ' },
+    { key: 'ALL', label: 'Tất cả' },
+    { key: 'NEW', label: 'Mới' },
+    { key: 'ACKNOWLEDGED', label: 'Tiếp nhận' },
+    { key: 'RESOLVED', label: 'Đã xử lý' },
   ];
 
   return (
@@ -316,18 +345,35 @@ export default function AnomaliesScreen({ navigation }) {
       {subTab === 'list' && (
         <>
           {/* Status Filter Buttons */}
-          <View style={[styles.filterBar, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={[styles.filterBar, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surface }]}
+          >
             {filterButtons.map((btn) => {
-              const isSelected = filter === btn.key;
+              const isSelected = filter === btn.key && !assignedToMeOnly && !assignedListOnly;
+              const chipPalette = {
+                ALL: { bg: colors.primaryLight, activeBg: 'rgba(2, 132, 199, 0.22)', border: 'rgba(2, 132, 199, 0.35)', text: colors.primary },
+                NEW: { bg: 'rgba(239, 68, 68, 0.1)', activeBg: 'rgba(239, 68, 68, 0.22)', border: 'rgba(239, 68, 68, 0.35)', text: colors.danger },
+                ACKNOWLEDGED: { bg: 'rgba(245, 158, 11, 0.1)', activeBg: 'rgba(245, 158, 11, 0.22)', border: 'rgba(245, 158, 11, 0.35)', text: colors.warning },
+                RESOLVED: { bg: colors.successLight, activeBg: 'rgba(16, 185, 129, 0.22)', border: 'rgba(16, 185, 129, 0.35)', text: colors.success },
+              }[btn.key] || { bg: colors.primaryLight, activeBg: colors.primaryLight, border: colors.primary, text: colors.primary };
+
               return (
                 <TouchableOpacity
                   key={btn.key}
-                  onPress={() => setFilter(btn.key)}
+                  onPress={() => {
+                    setFilter(btn.key);
+                    setAssignedToMeOnly(false);
+                    setAssignedListOnly(false);
+                  }}
                   style={[
                     styles.filterTab,
-                    isSelected && {
-                      backgroundColor: btn.key === 'RESOLVED' ? colors.successLight : colors.primaryLight,
-                      borderColor: btn.key === 'RESOLVED' ? colors.success : colors.primary,
+                    {
+                      backgroundColor: isSelected ? chipPalette.activeBg : chipPalette.bg,
+                      borderColor: isSelected ? chipPalette.text : chipPalette.border,
+                      borderWidth: isSelected ? 1.5 : 1,
                     },
                   ]}
                 >
@@ -335,12 +381,8 @@ export default function AnomaliesScreen({ navigation }) {
                     style={[
                       styles.filterTabText,
                       {
-                        color: isSelected
-                          ? btn.key === 'RESOLVED'
-                            ? colors.success
-                            : colors.primary
-                          : colors.textSecondary,
-                        fontWeight: isSelected ? '700' : '500',
+                        color: chipPalette.text,
+                        fontWeight: isSelected ? '700' : '600',
                       },
                     ]}
                   >
@@ -349,7 +391,124 @@ export default function AnomaliesScreen({ navigation }) {
                 </TouchableOpacity>
               );
             })}
-          </View>
+            {isAdmin && (
+              (() => {
+                const totalAssigned = anomalies.filter((a) => Boolean(a.assigned_to)).length;
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      const next = !assignedListOnly;
+                      setAssignedListOnly(next);
+                      if (next) {
+                        setFilter('ALL');
+                        setAssignedUserFilter('ALL');
+                      }
+                    }}
+                    style={[
+                      styles.filterTab,
+                      {
+                        backgroundColor: assignedListOnly ? 'rgba(2, 132, 199, 0.22)' : colors.primaryLight,
+                        borderColor: assignedListOnly ? colors.primary : 'rgba(2, 132, 199, 0.35)',
+                        borderWidth: assignedListOnly ? 1.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterTabText,
+                        {
+                          color: colors.primary,
+                          fontWeight: assignedListOnly ? '700' : '600',
+                        },
+                      ]}
+                    >
+                      {totalAssigned > 0 ? `Đã gán (${totalAssigned})` : 'Danh sách đã gán'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })()
+            )}
+            {!isAdmin && (
+              <TouchableOpacity
+                onPress={() => {
+                  const next = !assignedToMeOnly;
+                  setAssignedToMeOnly(next);
+                  if (next) setFilter('ALL');
+                }}
+                style={[
+                  styles.filterTab,
+                  {
+                    backgroundColor: assignedToMeOnly ? 'rgba(2, 132, 199, 0.22)' : colors.primaryLight,
+                    borderColor: assignedToMeOnly ? colors.primary : 'rgba(2, 132, 199, 0.35)',
+                    borderWidth: assignedToMeOnly ? 1.5 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterTabText,
+                    {
+                      color: colors.primary,
+                      fontWeight: assignedToMeOnly ? '700' : '600',
+                    },
+                  ]}
+                >
+                  Giao cho tôi
+                </Text>
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+
+          {isAdmin && assignedListOnly && (
+            (() => {
+              const assignedUsers = [...new Set(anomalies.map((a) => a.assigned_to).filter(Boolean))];
+              if (assignedUsers.length === 0) return null;
+              return (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ flexGrow: 0 }}
+                  contentContainerStyle={[styles.filterBar, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surfaceVariant, paddingVertical: 6 }]}
+                >
+                  <TouchableOpacity
+                    onPress={() => setAssignedUserFilter('ALL')}
+                    style={[
+                      styles.filterTab,
+                      {
+                        backgroundColor: assignedUserFilter === 'ALL' ? colors.primary : colors.surface,
+                        borderColor: assignedUserFilter === 'ALL' ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.filterTabText, { color: assignedUserFilter === 'ALL' ? '#fff' : colors.text }]}>
+                      Tất cả nhân sự
+                    </Text>
+                  </TouchableOpacity>
+                  {assignedUsers.map((u) => {
+                    const cnt = anomalies.filter((a) => a.assigned_to === u).length;
+                    const active = assignedUserFilter === u;
+                    return (
+                      <TouchableOpacity
+                        key={u}
+                        onPress={() => setAssignedUserFilter(u)}
+                        style={[
+                          styles.filterTab,
+                          {
+                            backgroundColor: active ? colors.primary : colors.surface,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.filterTabText, { color: active ? '#fff' : colors.text }]}>
+                          @{u} ({cnt})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              );
+            })()
+          )}
 
           {loading ? (
             <View style={styles.centerContainer}>
@@ -363,7 +522,11 @@ export default function AnomaliesScreen({ navigation }) {
               <AlertTriangle size={42} color={colors.textMuted} />
               <Text style={[styles.emptyTitle, { color: colors.text }]}>Không có sự cố nào</Text>
               <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-                Bộ lọc "{filterButtons.find((b) => b.key === filter)?.label || filter}" hiện không có dữ liệu cần xử lý.
+                {assignedListOnly
+                  ? 'Hiện chưa có sự cố nào được phân công cho thành viên.'
+                  : assignedToMeOnly
+                    ? 'Hiện chưa có sự cố nào được phân công cho bạn.'
+                    : `Bộ lọc "${filterButtons.find((b) => b.key === filter)?.label || filter}" hiện không có dữ liệu cần xử lý.`}
               </Text>
             </View>
           ) : (

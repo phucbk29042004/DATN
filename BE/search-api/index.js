@@ -24,7 +24,16 @@ import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaint
 import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken } from '../database/sqlite.js';
 import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
-import { getIncidentState, getTrackedIncidentRecords, updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
+import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
+import {
+  createAndEmitNotifications,
+  getUsernamesByRole,
+  listNotificationsForUser,
+  markNotificationRead,
+  markAllNotificationsRead,
+  deleteNotificationById,
+  clearAllNotifications
+} from './notificationService.js';
 import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs } from './cronService.js';
 import { sendChatPushNotification, sendIncidentAssignedPush } from './pushService.js';
 import { uploadAvatarToCloudinary } from './cloudinaryService.js';
@@ -503,20 +512,23 @@ app.get('/api/v1/anomalies', async (req, res) => {
     let extraAnomalies = [];
     if (missingRecords.length > 0) {
       const fetchedExtras = await getAnomaliesByIds(missingRecords.map(r => r.id));
-      const fetchedMap = new Map(fetchedExtras.map(item => [String(item.id || item.hash_id || item._id), item]));
       for (const rec of missingRecords) {
-        const hit = fetchedMap.get(String(rec.id));
+        const recId = String(rec.id);
+        const hit = fetchedExtras.find(
+          item => String(item.id || '') === recId || String(item.hash_id || '') === recId
+        );
         if (hit) {
+          if (!rec.snapshot) backfillIncidentSnapshot(recId, hit);
           extraAnomalies.push(hit);
-        } else if (rec.snapshot) {
+        } else {
           extraAnomalies.push({
             id: rec.id,
-            timestamp: rec.snapshot.timestamp || rec.updatedAt,
-            service: rec.snapshot.service || 'unknown-service',
-            level: rec.snapshot.level || 'ERROR',
-            message: rec.snapshot.message || '(Sự cố đã lưu)',
-            anomaly_score: rec.snapshot.anomaly_score ?? 0.5,
-            detection_method: rec.snapshot.detection_method || null
+            timestamp: rec.snapshot?.timestamp || rec.updatedAt || new Date().toISOString(),
+            service: rec.snapshot?.service || 'system-incident',
+            level: rec.snapshot?.level || 'ERROR',
+            message: rec.snapshot?.message || `Sự cố #${recId}`,
+            anomaly_score: rec.snapshot?.anomaly_score ?? 0.65,
+            detection_method: rec.snapshot?.detection_method || null
           });
         }
       }
@@ -524,6 +536,18 @@ app.get('/api/v1/anomalies', async (req, res) => {
 
     // Bổ sung thông tin vòng đời sự cố (NEW / ACKNOWLEDGED / RESOLVED, notes)
     const enriched = enrichAnomaliesWithIncidentState([...baseAnomalies, ...extraAnomalies]);
+
+    // Ưu tiên sự cố đã phân công / đã tiếp nhận / đã có ghi chú lên đầu danh sách để Làm mới không bị trôi sau top 50
+    enriched.sort((a, b) => {
+      const aTracked = Boolean(a.assigned_to || (a.incident_status && a.incident_status !== 'NEW') || (a.incident_notes && a.incident_notes.length > 0));
+      const bTracked = Boolean(b.assigned_to || (b.incident_status && b.incident_status !== 'NEW') || (b.incident_notes && b.incident_notes.length > 0));
+      if (aTracked !== bTracked) return aTracked ? -1 : 1;
+      if (aTracked && bTracked) {
+        const tDiff = new Date(b.updated_at || b.timestamp || 0) - new Date(a.updated_at || a.timestamp || 0);
+        if (tDiff !== 0) return tDiff;
+      }
+      return 0;
+    });
 
     return res.status(200).json({
       total: Math.max(result.total || 0, enriched.length),
@@ -547,13 +571,35 @@ app.patch('/api/v1/anomalies/:id/status', authenticateToken, (req, res) => {
     const { id } = req.params;
     const { status, note, priority, root_cause, action_taken, snapshot } = req.body;
     const updated = updateIncidentStatus(id, status, req.user, note, { priority, root_cause, action_taken, snapshot });
+    const actorName = req.user.displayName || req.user.username;
     io.emit('incident_updated', {
       incidentId: id,
       incident: updated,
-      actor: req.user.displayName || req.user.username,
+      actor: actorName,
       actorUsername: req.user.username,
       action: 'STATUS'
     });
+
+    const svcTag = snapshot?.service ? `[${snapshot.service}] ` : '';
+    if (status === 'ACKNOWLEDGED') {
+      const admins = getUsernamesByRole('admin', req.user.username);
+      createAndEmitNotifications(io, admins, {
+        type: 'INCIDENT_ACK',
+        title: `${actorName} đã tiếp nhận sự cố`,
+        body: `${svcTag}${snapshot?.message || `Mã sự cố #${id}`}`.slice(0, 140),
+        targetTab: 'anomalies',
+        metadata: { incidentId: id, service: snapshot?.service || null }
+      });
+    } else if (status === 'RESOLVED' && updated?.assignedTo && updated.assignedTo.toLowerCase() !== req.user.username.toLowerCase()) {
+      createAndEmitNotifications(io, [updated.assignedTo], {
+        type: 'INCIDENT_RESOLVED',
+        title: `${actorName} đã nghiệm thu sự cố`,
+        body: `${svcTag}${snapshot?.message || `Mã sự cố #${id}`}`.slice(0, 140),
+        targetTab: 'anomalies',
+        metadata: { incidentId: id, service: snapshot?.service || null }
+      });
+    }
+
     return res.status(200).json({ success: true, incident: updated });
   } catch (err) {
     const statusCode = /Chỉ Quản trị viên/i.test(err.message) ? 403 : 400;
@@ -571,14 +617,29 @@ app.post('/api/v1/anomalies/:id/notes', authenticateToken, (req, res) => {
     const { note, type = 'NOTE', snapshot } = req.body;
     const newNote = addIncidentNote(id, req.user, note, type, snapshot);
     const updated = getIncidentState(id);
+    const actorName = req.user.displayName || req.user.username;
     io.emit('incident_updated', {
       incidentId: id,
       incident: updated,
       note: newNote,
-      actor: req.user.displayName || req.user.username,
+      actor: actorName,
       actorUsername: req.user.username,
       action: 'NOTE'
     });
+
+    const recipients = new Set(getUsernamesByRole('admin', req.user.username));
+    if (updated?.assignedTo && updated.assignedTo.toLowerCase() !== String(req.user.username || '').toLowerCase()) {
+      recipients.add(updated.assignedTo);
+    }
+    const svcTag = snapshot?.service ? `[${snapshot.service}] ` : '';
+    createAndEmitNotifications(io, Array.from(recipients), {
+      type: 'INCIDENT_NOTE',
+      title: `${actorName} đã thêm ghi chú sự cố`,
+      body: `${svcTag}${String(note || '').trim()}`.slice(0, 140),
+      targetTab: 'anomalies',
+      metadata: { incidentId: id, service: snapshot?.service || null }
+    });
+
     return res.status(200).json({ success: true, note: newNote, incident: updated });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -610,6 +671,17 @@ app.patch('/api/v1/anomalies/:id/assignee', requireAdmin, (req, res) => {
         assignedBy: actorName,
         service: snapshot?.service || null,
         message: snapshot?.message || null
+      });
+      createAndEmitNotifications(io, [updated.assignedTo], {
+        type: 'INCIDENT_ASSIGNED',
+        title: `${actorName} đã phân công sự cố cho bạn`,
+        body: `${snapshot?.service ? `[${snapshot.service}] ` : ''}${snapshot?.message || `Mã sự cố #${id}`}`.slice(0, 140),
+        targetTab: 'anomalies',
+        metadata: {
+          incidentId: id,
+          filterAssignedToMe: true,
+          service: snapshot?.service || null
+        }
       });
       sendIncidentAssignedPush({ incidentId: id, assignee: updated.assignedTo, actorName }).catch(() => {});
     }
@@ -836,7 +908,7 @@ app.post('/api/v1/storage/retention/cleanup', requireAdmin, async (req, res) => 
  * AI Chatbot — Hỏi đáp tự do về giám sát hệ thống (Hỗ trợ Multimodal Vision)
  * Body: { messages: [{role, content}], systemContext?: string, image?: { base64, mimeType } }
  */
-app.post('/api/v1/ai/chat', aiLimiter, async (req, res) => {
+app.post('/api/v1/ai/chat', aiLimiter, optionalAuth, async (req, res) => {
   try {
     let { messages, query, systemContext, image } = req.body;
     if (!messages && query) {
@@ -845,7 +917,7 @@ app.post('/api/v1/ai/chat', aiLimiter, async (req, res) => {
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'Thiếu nội dung tin nhắn' });
     }
-    const result = await chatWithAI(messages, systemContext || '', image || null);
+    const result = await chatWithAI(messages, systemContext || '', image || null, req.user || null);
     return res.status(200).json({ reply: result.text, answer: result.text, provider: result.provider });
   } catch (err) {
     console.error('[AI Chat Error]:', err.message);
@@ -854,12 +926,12 @@ app.post('/api/v1/ai/chat', aiLimiter, async (req, res) => {
 });
 
 // Alias cho các client có thể còn gọi /api/v1/ai/query
-app.post('/api/v1/ai/query', aiLimiter, (req, res) => {
+app.post('/api/v1/ai/query', aiLimiter, optionalAuth, (req, res) => {
   let { messages, query, systemContext, image } = req.body;
   if (!messages && query) {
     messages = [{ role: 'user', content: query }];
   }
-  return chatWithAI(messages || [], systemContext || '', image || null)
+  return chatWithAI(messages || [], systemContext || '', image || null, req.user || null)
     .then(result => res.status(200).json({ reply: result.text, answer: result.text, provider: result.provider }))
     .catch(err => res.status(500).json({ error: err.message || 'Trợ lý AI không phản hồi' }));
 });
@@ -916,11 +988,72 @@ app.post('/api/v1/chat/messages', authenticateToken, (req, res) => {
 
     if (saved) {
       emitSreChatMessage(saved);
+      const senderU = req.user.username;
+      const senderDisplay = req.user.displayName || senderU;
+      const isDm = cleanRecipient.toUpperCase() !== 'ALL';
+      const recipients = isDm ? [cleanRecipient] : getUsernamesByRole(null, senderU);
+      const preview = (saved.noi_dung || 'Đã đính kèm thẻ log sự cố').slice(0, 120);
+      createAndEmitNotifications(io, recipients, {
+        type: 'SRE_CHAT',
+        title: isDm ? `Tin nhắn mới từ ${senderDisplay}` : `[Kênh SRE Chung] ${senderDisplay}`,
+        body: preview,
+        targetTab: 'sre-chat',
+        metadata: {
+          peer: isDm ? senderU : 'ALL',
+          sender: senderU
+        }
+      });
       return res.status(200).json(saved);
     }
     return res.status(500).json({ error: 'Không thể lưu tin nhắn vào cơ sở dữ liệu' });
   } catch (err) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── NOTIFICATION CENTER ENDPOINTS ────────────────────────────────────────────
+app.get('/api/v1/notifications', authenticateToken, (req, res) => {
+  try {
+    const result = listNotificationsForUser(req.user.username, req.query.limit || 50);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/v1/notifications/read-all', authenticateToken, (req, res) => {
+  try {
+    const updatedCount = markAllNotificationsRead(req.user.username);
+    return res.status(200).json({ success: true, updatedCount });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/v1/notifications/:id/read', authenticateToken, (req, res) => {
+  try {
+    const ok = markNotificationRead(req.params.id, req.user.username);
+    return res.status(200).json({ success: true, updated: ok });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/v1/notifications/:id', authenticateToken, (req, res) => {
+  try {
+    const ok = deleteNotificationById(req.params.id, req.user.username);
+    return res.status(200).json({ success: true, deleted: ok });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/v1/notifications', authenticateToken, (req, res) => {
+  try {
+    const deletedCount = clearAllNotifications(req.user.username);
+    return res.status(200).json({ success: true, deletedCount });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
 });
 

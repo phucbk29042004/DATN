@@ -290,6 +290,21 @@ export function getTrackedIncidentRecords() {
 }
 
 /**
+ * Điền bù snapshot log cho các bản ghi su_co cũ chưa có tom_tat_log
+ */
+export function backfillIncidentSnapshot(id, item) {
+  if (!id || !item) return;
+  const json = serializeSnapshot(item);
+  if (!json) return;
+  try {
+    db.prepare('UPDATE su_co SET tom_tat_log = ? WHERE id = ? AND (tom_tat_log IS NULL OR TRIM(tom_tat_log) = \'\')')
+      .run(json, id);
+  } catch {
+    // Bỏ qua lỗi không nghiêm trọng
+  }
+}
+
+/**
  * Gắn thêm thông tin vòng đời vào danh sách Anomaly từ OpenSearch
  * @param {Array<Object>} anomalies 
  */

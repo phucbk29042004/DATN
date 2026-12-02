@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { API_BASE, safeParseJson } from '../config.js';
 import { getLocaleCode, mapLevelLabel, mapRoleLabel } from '../i18n.js';
+import CustomSelect from './CustomSelect.jsx';
 
 function getToken() {
   return sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
@@ -58,6 +59,8 @@ export default function SreMessengerModal({
   socket,
   taggedLog,
   onClearTaggedLog,
+  initialPeer = null,
+  onClearInitialPeer,
   onInspectLog,
   isTabMode = false,
   usersRefreshKey = 0,
@@ -133,6 +136,18 @@ export default function SreMessengerModal({
     setLocalUnreadByPeer({});
     setMessages(readCachedMessages(myUsername, activePeer));
   }, [myUsername]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Điều hướng thẳng vào hội thoại khi click thông báo Chuông hoặc mở từ link ngoài
+  useEffect(() => {
+    if (!initialPeer) return;
+    const targetPeer = initialPeer === 'ALL' ? 'ALL' : initialPeer;
+    setActivePeer(targetPeer);
+    activePeerRef.current = targetPeer;
+    setMessages(readCachedMessages(myUsername, targetPeer));
+    onMarkPeerRead?.(targetPeer);
+    if (isMobileNarrow) setMobileShowThread(true);
+    onClearInitialPeer?.();
+  }, [initialPeer, myUsername, isMobileNarrow, onMarkPeerRead, onClearInitialPeer]);
 
   // Tải danh sách thành viên để nhắn tin 1-1
   const fetchChatUsers = useCallback(async () => {
@@ -748,22 +763,11 @@ export default function SreMessengerModal({
           )}
 
           {taggedLog && (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.35rem',
-                padding: '0.45rem 0.8rem',
-                background: 'rgba(245, 158, 11, 0.1)',
-                borderTop: '1px solid rgba(245, 158, 11, 0.3)',
-                fontSize: '0.75rem',
-                color: '#f59e0b'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden', flex: 1 }}>
+            <div className="sre-attach-banner">
+              <div className="sre-attach-top">
+                <div className="sre-attach-log-info">
                   <Paperclip size={13} style={{ flexShrink: 0 }} />
-                  <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
+                  <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
                     [{taggedLog.service || taggedLog.service_name || (isVi ? 'không rõ' : 'unknown')}] {taggedLog.message}
                   </span>
@@ -774,36 +778,29 @@ export default function SreMessengerModal({
                     onClearTaggedLog?.();
                     addToast?.(isVi ? 'Đã gỡ log đính kèm' : 'Removed attached log', 'info');
                   }}
-                  style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', padding: '2px' }}
+                  className="notif-row-btn danger"
+                  title={isVi ? 'Gỡ thẻ log đính kèm' : 'Detach log'}
                 >
-                  <X size={14} />
+                  <X size={13} />
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+              <div className="sre-attach-recipient-row">
+                <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {isVi ? 'Nơi nhận:' : 'Send to:'}
                 </span>
-                <select
+                <CustomSelect
+                  lang={lang}
                   value={activePeer}
-                  onChange={e => handleSelectConversation(e.target.value)}
-                  style={{
-                    fontSize: '0.72rem',
-                    padding: '0.18rem 0.45rem',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(245, 158, 11, 0.45)',
-                    background: 'var(--bg-card)',
-                    color: 'var(--text-primary)',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <option value="ALL">{isVi ? 'Kênh SRE Chung (Mọi người)' : 'General SRE Channel (All)'}</option>
-                  {chatUsers.map(u => (
-                    <option key={u.username} value={u.username}>
-                      {isVi ? `Nhắn riêng: ${u.displayName || u.username} (@${u.username})` : `Direct: ${u.displayName || u.username} (@${u.username})`}
-                    </option>
-                  ))}
-                </select>
+                  onChange={e => handleSelectPeer(e.target.value)}
+                  style={{ minWidth: '240px', flex: '0 1 320px' }}
+                  options={[
+                    { value: 'ALL', label: isVi ? 'Kênh SRE Chung (Mọi người)' : 'General SRE Channel (All)' },
+                    ...chatUsers.map(u => ({
+                      value: u.username,
+                      label: isVi ? `Nhắn riêng: ${u.displayName || u.username} (@${u.username})` : `Direct: ${u.displayName || u.username} (@${u.username})`
+                    }))
+                  ]}
+                />
               </div>
             </div>
           )}

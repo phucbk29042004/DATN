@@ -7,6 +7,9 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import db from '../database/sqlite.js';
+import { getAnomaliesByIds } from './opensearchQueries.js';
+import { backfillIncidentSnapshot } from './incidentService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -15,9 +18,9 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 
 const GROQ_MODELS = [...new Set([
+  'llama-3.1-8b-instant',
   process.env.GROQ_MODEL,
   'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
   'qwen/qwen3-32b'
 ].filter(Boolean))];
 
@@ -39,7 +42,8 @@ const GEMINI_MODELS = [...new Set([
   'gemini-3.5-flash-lite'
 ].filter(Boolean))];
 
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 8000;
+const VISION_TIMEOUT_MS = 15000;
 
 const SYSTEM_PROMPT = `Bạn là Trợ Lý Cá Nhân Phân Tích Log — chuyên gia giám sát hệ sinh thái phân tích log và AIOps của hệ thống LogPulse.
 
@@ -58,10 +62,10 @@ KIẾN THỨC NỀN TẢNG VỀ HỆ THỐNG ĐỒ ÁN (TRẢ LỜI ĐƯỢC M�
 5. CÁC TÍNH NĂNG KHÁC: Tra cứu log full-text tốc độ cao trên OpenSearch, Xuất báo cáo Excel (.xlsx), Chế độ bảo trì hệ thống (Maintenance Mode), Quản lý vòng đời sự cố (Lifecycle Tiếp nhận/Xử lý/Ghi chú).
 
 QUY TẮC BẮT BUỘC VỀ SỐ LIỆU VÀ QUYỀN HẠN:
-1. ĐỌC DỮ LIỆU THỰC TẾ: Khi người dùng hỏi về số lượng log, bất thường, tình trạng OpenSearch, bạn PHẢI đọc chính xác các con số trong phần [THÔNG TIN HỆ THỐNG VÀ THỐNG KÊ THỜI GIAN THỰC]. TUYỆT ĐỐI KHÔNG ĐƯỢC trả lời rằng 'không có dữ liệu' hay 'chưa có số liệu' nếu thông tin đã được cung cấp.
+1. ĐỌC DỮ LIỆU THỰC TẾ: Khi người dùng hỏi về số lượng log, bất thường, hoặc "log nào đã được gán cho ai / cho viewer", bạn PHẢI đọc trực tiếp phần [THÔNG TIN HỆ THỐNG VÀ THỐNG KÊ THỜI GIAN THỰC] và [DANH SÁCH SỰ CỐ ĐÃ PHÂN CÔNG THỰC TẾ]. Hãy nêu rõ đúng tên tài khoản (@username), dịch vụ, nội dung log, trạng thái (Mới/Tiếp nhận/Đã xử lý) và ghi chú gần nhất từ dữ liệu thật đó. TUYỆT ĐỐI KHÔNG trả lời chung chung về lý thuyết phân quyền nếu danh sách thực tế đã được cung cấp.
 2. PHÂN QUYỀN THEO ROLE:
-- Nếu Role là ADMIN: Hỗ trợ toàn bộ quyền quản trị, giải thích chuyên sâu mọi thành phần.
-- Nếu Role là VIEWER: Chỉ giải thích log lỗi và xem tổng quan. Nếu hỏi can thiệp hệ thống thì từ chối lịch sự.`;
+- Nếu Role là ADMIN: Hỗ trợ toàn bộ quyền quản trị, liệt kê đầy đủ log đã phân công cho từng thành viên và giải thích chuyên sâu mọi thành phần.
+- Nếu Role là VIEWER: Giải thích log lỗi, xem tổng quan và chỉ thông tin các sự cố được giao cho chính Viewer đó. Nếu hỏi can thiệp hệ thống thì từ chối lịch sự.`;
 
 function cleanOutput(text) {
   if (!text) return '';
@@ -147,9 +151,10 @@ async function callGemini(messages, image = null) {
   });
 
   let lastError = null;
+  const timeoutMs = image?.base64 ? VISION_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
   for (const model of GEMINI_MODELS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
       const res = await fetch(url, {
@@ -230,14 +235,100 @@ async function callAI(messages, image = null) {
 }
 
 /**
- * Chat tự do với AI — nhận mảng messages từ client + context hệ thống + ảnh đính kèm
+ * Đọc trực tiếp dữ liệu sự cố đã phân công / có tương tác từ SQLite + OpenSearch
+ * để AI Chatbot trả lời chính xác câu hỏi nghiệp vụ theo từng role.
+ */
+export async function buildLiveIncidentAiContext(user = null) {
+  try {
+    const users = db.prepare('SELECT ten_dang_nhap, ten_hien_thi, vai_tro FROM nguoi_dung').all();
+    const userMap = new Map(users.map(u => [String(u.ten_dang_nhap).toLowerCase(), u]));
+
+    const rows = db.prepare(`
+      SELECT * FROM su_co
+      WHERE (nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != '')
+         OR trang_thai IN ('ACKNOWLEDGED', 'RESOLVED')
+      ORDER BY ngay_cap_nhat DESC
+      LIMIT 25
+    `).all();
+
+    const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
+    const currentU = String(user?.username || '').trim().toLowerCase();
+
+    const visibleRows = isAdmin
+      ? rows
+      : currentU
+        ? rows.filter(r => r.nguoi_phu_trach && String(r.nguoi_phu_trach).toLowerCase() === currentU)
+        : [];
+
+    const missingIds = visibleRows.filter(r => !r.tom_tat_log).map(r => r.id);
+    let osFallbackMap = new Map();
+    if (missingIds.length > 0) {
+      try {
+        const fetched = await getAnomaliesByIds(missingIds);
+        for (const item of fetched) {
+          const itemId = String(item.id || item.hash_id || '');
+          if (itemId) {
+            osFallbackMap.set(itemId, item);
+            backfillIncidentSnapshot(itemId, item);
+          }
+        }
+      } catch {
+        // Bỏ qua nếu OpenSearch đang offline
+      }
+    }
+
+    const latestNoteStmt = db.prepare(
+      'SELECT tac_gia, noi_dung, thoi_gian_tao FROM ghi_chu_su_co WHERE su_co_id = ? ORDER BY thoi_gian_tao DESC LIMIT 1'
+    );
+
+    const statusLabel = { NEW: 'Mới', ACKNOWLEDGED: 'Tiếp nhận', RESOLVED: 'Đã xử lý' };
+    const lines = visibleRows.map(r => {
+      let snap = null;
+      if (r.tom_tat_log) {
+        try { snap = JSON.parse(r.tom_tat_log); } catch {}
+      }
+      if (!snap) snap = osFallbackMap.get(String(r.id)) || null;
+      const assigneeU = r.nguoi_phu_trach ? String(r.nguoi_phu_trach) : null;
+      const assigneeInfo = assigneeU ? userMap.get(assigneeU.toLowerCase()) : null;
+      const assigneeText = assigneeU
+        ? `@${assigneeU}${assigneeInfo?.ten_hien_thi ? ` (${assigneeInfo.ten_hien_thi})` : ''}`
+        : 'Chưa giao';
+      const lastNote = latestNoteStmt.get(r.id);
+      const service = snap?.service || snap?.service_name || 'system-incident';
+      const level = snap?.level || 'ERROR';
+      const msg = String(snap?.message || snap?.content || `Mã sự cố #${r.id}`).slice(0, 140);
+      const noteText = lastNote ? ` | Ghi chú gần nhất (${lastNote.tac_gia}): "${lastNote.noi_dung}"` : '';
+      return `- ID=${r.id} | Phụ trách: ${assigneeText} | Trạng thái: ${statusLabel[r.trang_thai] || r.trang_thai} | Mức: ${level} | Dịch vụ: [${service}] | Nội dung: "${msg}"${noteText}`;
+    });
+
+    const userListText = isAdmin
+      ? `Danh sách tài khoản hệ thống: ${users.map(u => `@${u.ten_dang_nhap} (${u.ten_hien_thi} - ${u.vai_tro})`).join(', ')}.`
+      : '';
+
+    return [
+      '[DANH SÁCH SỰ CỐ ĐÃ PHÂN CÔNG THỰC TẾ TRONG DATABASE]:',
+      userListText,
+      lines.length > 0
+        ? lines.join('\n')
+        : (isAdmin ? '- Hiện chưa có sự cố nào được phân công trong hệ thống.' : '- Hiện chưa có sự cố nào được phân công cho bạn.')
+    ].filter(Boolean).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Chat tự do với AI — nhận mảng messages từ client + context hệ thống + ảnh đính kèm + user xác thực
  * @param {Array} userMessages - [{role: 'user', content: '...'}, ...]
  * @param {string} systemContext - Tóm tắt KPI / anomaly gần nhất (tùy chọn)
  * @param {Object} image - { base64: string, mimeType: string } (tùy chọn)
+ * @param {Object} user - { username, role, displayName } (tùy chọn)
  */
-export async function chatWithAI(userMessages, systemContext = '', image = null) {
-  const contextNote = systemContext
-    ? `\n\nThông tin hệ thống hiện tại:\n${systemContext}`
+export async function chatWithAI(userMessages, systemContext = '', image = null, user = null) {
+  const liveDbContext = await buildLiveIncidentAiContext(user);
+  const combinedContext = [systemContext, liveDbContext].filter(Boolean).join('\n\n');
+  const contextNote = combinedContext
+    ? `\n\nThông tin hệ thống hiện tại:\n${combinedContext}`
     : '';
 
   const messages = [

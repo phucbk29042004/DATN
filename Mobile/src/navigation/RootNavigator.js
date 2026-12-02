@@ -13,7 +13,7 @@ import AppStackNavigator from './AppStackNavigator';
 import FloatingAiAssistant from '../components/FloatingAiAssistant';
 
 function GlobalNotificationBridge({ username }) {
-  const { recordIncomingChatPeer } = useAuth();
+  const { recordIncomingChatPeer, recordIncomingNotification } = useAuth();
   const seenIdsRef = useRef(new Set());
 
   useEffect(() => {
@@ -71,6 +71,11 @@ function GlobalNotificationBridge({ username }) {
           data: { type: 'incident_assigned', incidentId: payload.incidentId },
         });
       });
+
+      activeSocket.on('new_notification', (notif) => {
+        if (!isMounted || !notif?.id) return;
+        recordIncomingNotification(notif);
+      });
     })();
 
     return () => {
@@ -80,7 +85,7 @@ function GlobalNotificationBridge({ username }) {
         activeSocket = null;
       }
     };
-  }, [username, recordIncomingChatPeer]);
+  }, [username, recordIncomingChatPeer, recordIncomingNotification]);
 
   return null;
 }

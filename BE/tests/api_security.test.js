@@ -18,6 +18,7 @@ const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mi
 const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml } = await import('../search-api/alertService.js');
 const { buildTemplatesFromLogs, getTimelineConfig } = await import('../search-api/opensearchQueries.js');
+const { buildLiveIncidentAiContext } = await import('../search-api/aiService.js');
 
 let apiBaseUrl;
 let collectorServer;
@@ -535,6 +536,73 @@ test('OpenSearch track_total_hits, resolveExactTotal & Dynamic Timeline Interval
   assert.equal(extracted.total, 2);
   assert.equal(extracted.templates[0].count, 2);
   assert.ok(extracted.templates[0].template.includes('<IP>'));
+});
+
+test('Notification Center, Viewer Assigned Ack & Persistent Incident Snapshot across Reload', async () => {
+  const incId = `inc_notif_${Date.now()}`;
+  const assignRes = await reqJson(`${apiBaseUrl}/anomalies/${incId}/assignee`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      assignee: 'viewer',
+      snapshot: {
+        id: incId,
+        timestamp: new Date().toISOString(),
+        service: 'payment-api',
+        level: 'FATAL',
+        message: 'Database pool exhausted during checkout',
+        anomaly_score: 0.94
+      }
+    })
+  });
+  assert.equal(assignRes.status, 200);
+  assert.equal(assignRes.body.incident.assignedTo, 'viewer');
+
+  const viewerNotifs = await reqJson(`${apiBaseUrl}/notifications`, {
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(viewerNotifs.status, 200);
+  const assignNotif = viewerNotifs.body.notifications.find(n => n.type === 'INCIDENT_ASSIGNED' && n.metadata?.incidentId === incId);
+  assert.ok(assignNotif, 'Viewer phải nhận được thông báo phân công');
+  assert.ok(viewerNotifs.body.unreadCount >= 1);
+
+  const listAfterReload = await reqJson(`${apiBaseUrl}/anomalies?threshold=0.5&size=50`);
+  assert.equal(listAfterReload.status, 200);
+  const persisted = listAfterReload.body.anomalies.find(a => a.id === incId);
+  assert.ok(persisted, 'GET /anomalies phải giữ lại sự cố đã giao qua snapshot dù reload');
+  assert.equal(persisted.assigned_to, 'viewer');
+  assert.equal(listAfterReload.body.anomalies[0]?.id, incId, 'Sự cố mới gán phải được ưu tiên lên đầu danh sách sau khi làm mới');
+
+  const adminAiCtx = await buildLiveIncidentAiContext({ username: 'admin', role: 'admin' });
+  assert.ok(adminAiCtx.includes('@viewer'), 'AI context cho Admin phải chứa tài khoản @viewer được gán');
+  assert.ok(adminAiCtx.includes('payment-api'), 'AI context cho Admin phải chứa dịch vụ của log đã gán');
+
+  const viewerAck = await reqJson(`${apiBaseUrl}/anomalies/${incId}/status`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ status: 'ACKNOWLEDGED', note: 'Viewer tiếp nhận xử lý' })
+  });
+  assert.equal(viewerAck.status, 200);
+  assert.equal(viewerAck.body.incident.status, 'ACKNOWLEDGED');
+
+  const viewerResolveBlocked = await reqJson(`${apiBaseUrl}/anomalies/${incId}/status`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${viewerToken}` },
+    body: JSON.stringify({ status: 'RESOLVED', root_cause: 'Test', action_taken: 'Test' })
+  });
+  assert.equal(viewerResolveBlocked.status, 403);
+
+  const markRead = await reqJson(`${apiBaseUrl}/notifications/${assignNotif.id}/read`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(markRead.status, 200);
+
+  const delNotif = await reqJson(`${apiBaseUrl}/notifications/${assignNotif.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(delNotif.status, 200);
 });
 
 test('Rate Limiter: Trả HTTP 429 khi vượt ngưỡng đăng nhập liên tiếp', async () => {

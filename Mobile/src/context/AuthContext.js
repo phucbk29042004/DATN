@@ -15,6 +15,14 @@ const AuthContext = createContext({
   setActiveChatPeer: () => {},
   markChatPeerRead: () => {},
   recordIncomingChatPeer: () => {},
+  notifications: [],
+  unreadNotifCount: 0,
+  fetchNotifications: async () => {},
+  markNotificationRead: async () => {},
+  markAllNotificationsRead: async () => {},
+  deleteNotification: async () => {},
+  clearAllNotifications: async () => {},
+  recordIncomingNotification: () => {},
   login: async () => {},
   logout: async () => {},
   changePassword: async () => {},
@@ -26,9 +34,71 @@ export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [unreadByPeer, setUnreadByPeer] = useState({});
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const activeChatPeerRef = useRef(null);
 
   const totalUnreadChat = Object.values(unreadByPeer).reduce((sum, n) => sum + (Number(n) || 0), 0);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const data = await apiClient('/api/v1/notifications?limit=40');
+      setNotifications(data?.notifications || []);
+      setUnreadNotifCount(data?.unreadCount || 0);
+    } catch {
+      // Bỏ qua khi offline hoặc chưa đăng nhập
+    }
+  }, []);
+
+  const markNotificationRead = useCallback(async (id) => {
+    if (!id) return;
+    setNotifications((prev) => {
+      const target = prev.find((n) => n.id === id);
+      if (target && !target.read) {
+        setUnreadNotifCount((c) => Math.max(0, c - 1));
+      }
+      return prev.map((n) => (n.id === id ? { ...n, read: true } : n));
+    });
+    try {
+      await apiClient(`/api/v1/notifications/${id}/read`, { method: 'PATCH' });
+    } catch {}
+  }, []);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadNotifCount(0);
+    try {
+      await apiClient('/api/v1/notifications/read-all', { method: 'PATCH' });
+    } catch {}
+  }, []);
+
+  const deleteNotification = useCallback(async (id) => {
+    if (!id) return;
+    setNotifications((prev) => {
+      const target = prev.find((n) => n.id === id);
+      if (target && !target.read) {
+        setUnreadNotifCount((c) => Math.max(0, c - 1));
+      }
+      return prev.filter((n) => n.id !== id);
+    });
+    try {
+      await apiClient(`/api/v1/notifications/${id}`, { method: 'DELETE' });
+    } catch {}
+  }, []);
+
+  const clearAllNotifications = useCallback(async () => {
+    setNotifications([]);
+    setUnreadNotifCount(0);
+    try {
+      await apiClient('/api/v1/notifications', { method: 'DELETE' });
+    } catch {}
+  }, []);
+
+  const recordIncomingNotification = useCallback((notif) => {
+    if (!notif?.id) return;
+    setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)].slice(0, 40));
+    setUnreadNotifCount((c) => c + 1);
+  }, []);
 
   const setActiveChatPeer = useCallback((peerKey) => {
     activeChatPeerRef.current = peerKey || null;
@@ -92,6 +162,7 @@ export const AuthProvider = ({ children }) => {
           setCurrentUser(parsedUser);
           registerPushDeviceForUser(parsedUser?.username).catch(() => {});
           refreshProfile();
+          fetchNotifications();
         }
       } catch (err) {
         console.warn('Lỗi khôi phục phiên đăng nhập:', err);
@@ -99,7 +170,7 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [fetchNotifications]);
 
   const login = async (username, password) => {
     try {
@@ -117,6 +188,7 @@ export const AuthProvider = ({ children }) => {
       setUnreadByPeer({});
       activeChatPeerRef.current = null;
       setCurrentUser(data.user);
+      fetchNotifications();
       registerPushDeviceForUser(data.user.username).catch(() => {});
       return data.user;
     } catch (err) {
@@ -133,6 +205,8 @@ export const AuthProvider = ({ children }) => {
       console.warn('Lỗi khi đăng xuất:', err);
     } finally {
       setUnreadByPeer({});
+      setNotifications([]);
+      setUnreadNotifCount(0);
       activeChatPeerRef.current = null;
       setCurrentUser(null);
     }
@@ -157,6 +231,14 @@ export const AuthProvider = ({ children }) => {
         setActiveChatPeer,
         markChatPeerRead,
         recordIncomingChatPeer,
+        notifications,
+        unreadNotifCount,
+        fetchNotifications,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotification,
+        clearAllNotifications,
+        recordIncomingNotification,
         login,
         logout,
         changePassword,

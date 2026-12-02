@@ -140,12 +140,26 @@ export function initDatabase() {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- 11. Bảng Trung Tâm Thông Báo Nghiệp Vụ (Notification Center)
+    CREATE TABLE IF NOT EXISTS thong_bao (
+      id TEXT PRIMARY KEY,
+      nguoi_nhan TEXT NOT NULL,
+      loai TEXT NOT NULL,
+      tieu_de TEXT NOT NULL,
+      noi_dung TEXT NOT NULL,
+      tab_dich TEXT DEFAULT 'overview',
+      du_lieu_json TEXT,
+      da_doc INTEGER NOT NULL DEFAULT 0,
+      thoi_gian_tao DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_su_co_trang_thai ON su_co(trang_thai);
     CREATE INDEX IF NOT EXISTS idx_ghi_chu_su_co ON ghi_chu_su_co(su_co_id);
     CREATE INDEX IF NOT EXISTS idx_nhat_ky_thoi_gian ON nhat_ky_he_thong(thoi_gian);
     CREATE INDEX IF NOT EXISTS idx_tin_nhan_thoi_gian ON tin_nhan_noi_bo(thoi_gian);
     CREATE INDEX IF NOT EXISTS idx_log_du_phong_sync ON log_du_phong(da_dong_bo, thoi_gian_tao);
     CREATE INDEX IF NOT EXISTS idx_push_username ON thiet_bi_thong_bao(LOWER(username));
+    CREATE INDEX IF NOT EXISTS idx_thong_bao_user ON thong_bao(LOWER(nguoi_nhan), da_doc, thoi_gian_tao);
   `;
 
   db.exec(schema);
