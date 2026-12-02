@@ -126,17 +126,34 @@ export default function AdminSettingsModal({
             </div>
 
             {configState.discordEnabled && (
-              <div className="form-group">
-                <label className="form-label" style={{ fontSize: '0.82rem' }}>{t.configDiscordUrlLabel || 'Discord Webhook URL'}</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  style={{ width: '100%' }}
-                  placeholder="https://discord.com/api/webhooks/..."
-                  value={configState.discordWebhookUrl}
-                  onChange={e => setConfigState(p => ({ ...p, discordWebhookUrl: e.target.value }))}
-                  disabled={currentUser?.role === 'viewer'}
-                />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div className="form-group">
+                  <label className="form-label" style={{ fontSize: '0.82rem' }}>{t.configDiscordUrlLabel || 'Discord Webhook URL'}</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    style={{ width: '100%' }}
+                    placeholder="https://discord.com/api/webhooks/..."
+                    value={configState.discordWebhookUrl}
+                    onChange={e => setConfigState(p => ({ ...p, discordWebhookUrl: e.target.value }))}
+                    disabled={currentUser?.role === 'viewer'}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                    {isVi ? 'Giãn cách tối thiểu Discord (giây — tự nhân đôi khi lỗi liên tiếp)' : 'Minimum Discord cooldown (seconds — auto-backoff on bursts)'}
+                  </label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="3600"
+                    className="form-input"
+                    style={{ width: '100%', maxWidth: '220px' }}
+                    value={configState.discordCooldownSeconds ?? 60}
+                    onChange={e => setConfigState(p => ({ ...p, discordCooldownSeconds: Math.max(10, parseInt(e.target.value, 10) || 60) }))}
+                    disabled={currentUser?.role === 'viewer'}
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -199,6 +216,30 @@ export default function AdminSettingsModal({
                       disabled={currentUser?.role === 'viewer'}
                     />
                   </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                      {isVi ? 'Giãn cách tối thiểu Email (giây — tự giãn dần 1x→2x→4x)' : 'Minimum Email cooldown (seconds — auto-backoff)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="30"
+                      max="7200"
+                      className="form-input"
+                      style={{ width: '100%', maxWidth: '220px' }}
+                      value={configState.emailCooldownSeconds ?? 300}
+                      onChange={e => setConfigState(p => ({ ...p, emailCooldownSeconds: Math.max(30, parseInt(e.target.value, 10) || 300) }))}
+                      disabled={currentUser?.role === 'viewer'}
+                    />
+                  </div>
+                  <ToggleSwitch
+                    id="modal-email-fatal-only"
+                    checked={Boolean(configState.emailFatalOnly)}
+                    onChange={e => setConfigState(p => ({ ...p, emailFatalOnly: e.target.checked }))}
+                    disabled={currentUser?.role === 'viewer'}
+                    label={isVi ? 'Chỉ gửi Email cho mức Nghiêm trọng (FATAL)' : 'Send Email for FATAL level only'}
+                  />
                 </div>
               </div>
             )}

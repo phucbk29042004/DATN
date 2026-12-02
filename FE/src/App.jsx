@@ -19,6 +19,7 @@ import {
 import {
   translations,
   LEVEL_MAP,
+  getLocaleCode,
   formatDateTimeByLang,
   formatNumberByLang,
   mapLevelLabel,
@@ -667,25 +668,28 @@ export default function App() {
       });
       const data = await safeParseJson(res, isVi ? 'Không thể lưu ghi chú' : 'Failed to save note');
       if (res.ok) {
+        const mergeNotes = (prevNotes = []) => {
+          if (Array.isArray(data.incident?.notes)) return data.incident.notes;
+          if (!data.note) return prevNotes;
+          if (data.note.id && prevNotes.some(n => n?.id === data.note.id)) return prevNotes;
+          return [...prevNotes, data.note];
+        };
         setAnomalies(prev => {
           if (!prev) return prev;
           return {
             ...prev,
-            anomalies: prev.anomalies.map(a => {
-              if ((a.id || a.hash_id) === anomalyId) {
-                const currentNotes = a.incident_notes || [];
-                return { ...a, incident_notes: [...currentNotes, data.note] };
-              }
-              return a;
-            })
+            anomalies: prev.anomalies.map(a =>
+              (a.id || a.hash_id) === anomalyId
+                ? { ...a, incident_notes: mergeNotes(a.incident_notes || []) }
+                : a
+            )
           };
         });
-        if (noteModalAnomaly && (noteModalAnomaly.id || noteModalAnomaly.hash_id) === anomalyId) {
-          setNoteModalAnomaly(prev => ({
-            ...prev,
-            incident_notes: [...(prev.incident_notes || []), data.note]
-          }));
-        }
+        setNoteModalAnomaly(prev => (
+          prev && (prev.id || prev.hash_id) === anomalyId
+            ? { ...prev, incident_notes: mergeNotes(prev.incident_notes || []) }
+            : prev
+        ));
         addToast(isVi ? 'Đã thêm ghi chú điều tra sự cố' : 'Added incident investigation note', 'success');
       } else {
         throw new Error(data.error || (isVi ? 'Không thể lưu ghi chú' : 'Failed to save note'));
@@ -713,12 +717,15 @@ export default function App() {
     anomalyThreshold: 0.5,
     discordEnabled: true,
     discordWebhookUrl: '',
+    discordCooldownSeconds: 60,
     emailEnabled: false,
     smtpHost: 'smtp.gmail.com',
     smtpPort: 587,
     smtpUser: '',
     smtpPass: '',
     receiverEmail: '',
+    emailCooldownSeconds: 300,
+    emailFatalOnly: false,
     alertKeywords: ['FATAL', 'Out of Memory', 'Connection refused'],
     dailyDigestEnabled: true,
     retentionDays: 30,
@@ -1036,9 +1043,12 @@ export default function App() {
             if (!prev) return { total: 1, anomalies: [log] };
             const exists = prev.anomalies.some(a => (a.id && a.id === log.id) || (a.timestamp === log.timestamp && a.message === log.message));
             if (exists) return prev;
+            const isTracked = a => Boolean(a.assigned_to || (a.incident_status && a.incident_status !== 'NEW') || (a.incident_notes && a.incident_notes.length > 0));
+            const tracked = prev.anomalies.filter(isTracked);
+            const freshUntracked = [log, ...prev.anomalies.filter(a => !isTracked(a))].slice(0, 100);
             return {
               total: (prev.total || 0) + 1,
-              anomalies: [log, ...prev.anomalies].slice(0, 100)
+              anomalies: [...tracked, ...freshUntracked]
             };
           });
         }
@@ -2560,14 +2570,18 @@ export default function App() {
                           setPausedAnomaliesCount(0);
                           setAnomalies(prev => {
                             if (!prev) return { total: buffered.length, anomalies: buffered };
-                            const merged = [...buffered];
-                            for (const item of prev.anomalies) {
-                              const dup = merged.some(m => (m.id && m.id === item.id) || (m.timestamp === item.timestamp && m.message === item.message));
-                              if (!dup) merged.push(item);
+                            const isTracked = a => Boolean(a.assigned_to || (a.incident_status && a.incident_status !== 'NEW') || (a.incident_notes && a.incident_notes.length > 0));
+                            const tracked = prev.anomalies.filter(isTracked);
+                            const untrackedPool = [...buffered, ...prev.anomalies.filter(a => !isTracked(a))];
+                            const dedupUntracked = [];
+                            for (const item of untrackedPool) {
+                              const dup = [...tracked, ...dedupUntracked].some(m => (m.id && m.id === item.id) || (m.timestamp === item.timestamp && m.message === item.message));
+                              if (!dup) dedupUntracked.push(item);
+                              if (dedupUntracked.length >= 100) break;
                             }
                             return {
                               total: (prev.total || 0) + buffered.length,
-                              anomalies: merged.slice(0, 100)
+                              anomalies: [...tracked, ...dedupUntracked]
                             };
                           });
                         }

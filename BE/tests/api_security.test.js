@@ -16,7 +16,7 @@ const { redisConnection, redisPub, redisSub, rawLogsQueue } = await import('../q
 const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, getPushTokens } = await import('../database/sqlite.js');
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
 const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
-const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml } = await import('../search-api/alertService.js');
+const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml, normalizeDeduplicationPattern, checkDeduplication, getEffectiveCooldownMs, markChannelAlertSent, resetAlertBackoff } = await import('../search-api/alertService.js');
 const { buildTemplatesFromLogs, getTimelineConfig } = await import('../search-api/opensearchQueries.js');
 const { buildLiveIncidentAiContext } = await import('../search-api/aiService.js');
 
@@ -576,6 +576,17 @@ test('Notification Center, Viewer Assigned Ack & Persistent Incident Snapshot ac
   const adminAiCtx = await buildLiveIncidentAiContext({ username: 'admin', role: 'admin' });
   assert.ok(adminAiCtx.includes('@viewer'), 'AI context cho Admin phải chứa tài khoản @viewer được gán');
   assert.ok(adminAiCtx.includes('payment-api'), 'AI context cho Admin phải chứa dịch vụ của log đã gán');
+
+  // Kiểm tra Exponential Backoff & chuẩn hóa mẫu khử trùng chống spam Discord/Email
+  resetAlertBackoff();
+  const baseEmailMs = getEffectiveCooldownMs('email');
+  markChannelAlertSent('email');
+  assert.equal(getEffectiveCooldownMs('email'), Math.min(3600000, baseEmailMs * 2), 'Cooldown Email phải tự động nhân đôi khi gửi liên tiếp');
+  const d1 = checkDeduplication({ service: 'order-worker', message: 'Order #ORD-1001 failed from 10.0.0.1 in 120ms' });
+  const d2 = checkDeduplication({ service: 'order-worker', message: 'Order #ORD-9999 failed from 192.168.1.5 in 45ms' });
+  assert.equal(d1.isDuplicate, false);
+  assert.equal(d2.isDuplicate, true, 'Log cùng mẫu chỉ khác ID/IP phải được khử trùng');
+  assert.ok(normalizeDeduplicationPattern('Failed 10.0.0.2').includes('<IP>'));
 
   const viewerAck = await reqJson(`${apiBaseUrl}/anomalies/${incId}/status`, {
     method: 'PATCH',

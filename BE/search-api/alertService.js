@@ -13,12 +13,15 @@ export const alertConfig = {
   anomalyThreshold: 0.5,
   discordEnabled: true,
   discordWebhookUrl: '',
+  discordCooldownSeconds: 60,
   emailEnabled: false,
   smtpHost: 'smtp.gmail.com',
   smtpPort: 587,
   smtpUser: '',
   smtpPass: '',
   receiverEmail: '',
+  emailCooldownSeconds: 300,
+  emailFatalOnly: false,
   alertKeywords: ['FATAL', 'Out of Memory', 'Connection refused', 'Database connection failed']
 };
 
@@ -33,12 +36,15 @@ export function loadConfigFromSqlite() {
       if (row.khoa === 'anomalyThreshold') alertConfig.anomalyThreshold = parseFloat(row.gia_tri);
       else if (row.khoa === 'discordEnabled') alertConfig.discordEnabled = row.gia_tri === 'true';
       else if (row.khoa === 'discordWebhookUrl') alertConfig.discordWebhookUrl = row.gia_tri;
+      else if (row.khoa === 'discordCooldownSeconds') alertConfig.discordCooldownSeconds = Math.max(10, parseInt(row.gia_tri, 10) || 60);
       else if (row.khoa === 'emailEnabled') alertConfig.emailEnabled = row.gia_tri === 'true';
       else if (row.khoa === 'smtpHost') alertConfig.smtpHost = row.gia_tri;
       else if (row.khoa === 'smtpPort') alertConfig.smtpPort = parseInt(row.gia_tri, 10);
       else if (row.khoa === 'smtpUser') alertConfig.smtpUser = row.gia_tri;
       else if (row.khoa === 'smtpPass') alertConfig.smtpPass = row.gia_tri;
       else if (row.khoa === 'receiverEmail') alertConfig.receiverEmail = row.gia_tri;
+      else if (row.khoa === 'emailCooldownSeconds') alertConfig.emailCooldownSeconds = Math.max(30, parseInt(row.gia_tri, 10) || 300);
+      else if (row.khoa === 'emailFatalOnly') alertConfig.emailFatalOnly = row.gia_tri === 'true';
       else if (row.khoa === 'alertKeywords') {
         try {
           alertConfig.alertKeywords = JSON.parse(row.gia_tri);
@@ -87,16 +93,55 @@ export function saveConfigToSqlite(updates = {}) {
 
   tx();
   loadConfigFromSqlite();
+  resetAlertBackoff();
 }
 
 // Khởi chạy nạp cấu hình ban đầu
 loadConfigFromSqlite();
 
-// Cooldown tracking để chống spam (tối thiểu 10s cho Discord, 30s cho Email)
-let lastDiscordAlertTime = 0;
-let lastEmailAlertTime = 0;
-const DISCORD_COOLDOWN_MS = 10000;
-const EMAIL_COOLDOWN_MS = 30000;
+// Exponential Backoff + Cooldown tracking để tự động giãn tần suất gửi khi lỗi kéo dài
+const QUIET_RESET_MS = 10 * 60 * 1000; // Yên ổn 10 phút -> reset giãn cách về mức cơ bản
+const MAX_DISCORD_BACKOFF_MS = 30 * 60 * 1000; // Tối đa 30 phút
+const MAX_EMAIL_BACKOFF_MS = 60 * 60 * 1000;   // Tối đa 60 phút
+const alertThrottleState = {
+  discord: { lastSentAt: 0, backoffLevel: 0 },
+  email: { lastSentAt: 0, backoffLevel: 0 },
+  lastAnomalySeenAt: 0
+};
+
+export function resetAlertBackoff() {
+  alertThrottleState.discord = { lastSentAt: 0, backoffLevel: 0 };
+  alertThrottleState.email = { lastSentAt: 0, backoffLevel: 0 };
+  alertThrottleState.lastAnomalySeenAt = 0;
+}
+
+export function getEffectiveCooldownMs(channel) {
+  const isDiscord = channel === 'discord';
+  const baseSec = isDiscord
+    ? Math.max(10, Number(alertConfig.discordCooldownSeconds) || 60)
+    : Math.max(30, Number(alertConfig.emailCooldownSeconds) || 300);
+  const maxMs = isDiscord ? MAX_DISCORD_BACKOFF_MS : MAX_EMAIL_BACKOFF_MS;
+  const level = Math.min(4, alertThrottleState[channel]?.backoffLevel || 0);
+  return Math.min(maxMs, baseSec * 1000 * Math.pow(2, level));
+}
+
+function canSendChannelAlert(channel, now = Date.now()) {
+  if (alertThrottleState.lastAnomalySeenAt && (now - alertThrottleState.lastAnomalySeenAt) > QUIET_RESET_MS) {
+    alertThrottleState.discord.backoffLevel = 0;
+    alertThrottleState.email.backoffLevel = 0;
+  }
+  const st = alertThrottleState[channel];
+  if (!st || !st.lastSentAt) return true;
+  return (now - st.lastSentAt) >= getEffectiveCooldownMs(channel);
+}
+
+export function markChannelAlertSent(channel, now = Date.now()) {
+  const st = alertThrottleState[channel];
+  if (!st) return;
+  st.lastSentAt = now;
+  st.backoffLevel = Math.min(4, st.backoffLevel + 1);
+  alertThrottleState.lastAnomalySeenAt = now;
+}
 
 /**
  * Thiết lập chế độ bảo trì hệ thống (Maintenance Mode) lưu vào SQLite
@@ -154,24 +199,35 @@ export function getMaintenanceMode() {
   };
 }
 
-// Deduplication Store: service::message -> { count, lastAlertedAt }
-const deduplicationWindowMs = 60000; // 60s
+// Deduplication Store: service::normalized_pattern -> { count, lastAlertedAt }
+const deduplicationWindowMs = 180000; // 180s gom nhóm các log cùng mẫu
 const alertDeduplicationMap = new Map();
 
-function checkDeduplication(logEntry) {
+export function normalizeDeduplicationPattern(rawMessage) {
+  return String(rawMessage || '')
+    .replace(/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]+)?\b/g, '<IP>')
+    .replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi, '<UUID>')
+    .replace(/0x[0-9a-fA-F]+/g, '<HEX>')
+    .replace(/\d+/g, '<NUM>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+export function checkDeduplication(logEntry) {
   const now = Date.now();
   const svc = logEntry.service || logEntry.service_name || 'System';
-  const msgPrefix = (logEntry.message || logEntry.content || '').slice(0, 60);
-  const key = `${svc}::${msgPrefix}`;
+  const pattern = normalizeDeduplicationPattern(logEntry.message || logEntry.content || '');
+  const key = `${svc}::${pattern}`;
 
   const existing = alertDeduplicationMap.get(key);
   if (existing && (now - existing.lastAlertedAt < deduplicationWindowMs)) {
     existing.count += 1;
-    return { isDuplicate: true, occurrences: existing.count };
+    return { isDuplicate: true, occurrences: existing.count, key };
   }
 
   alertDeduplicationMap.set(key, { count: 1, lastAlertedAt: now });
-  return { isDuplicate: false, occurrences: 1 };
+  return { isDuplicate: false, occurrences: 1, key };
 }
 
 /**
@@ -183,7 +239,7 @@ export async function sendDiscordAlert(logEntry) {
   }
 
   const now = Date.now();
-  if (now - lastDiscordAlertTime < DISCORD_COOLDOWN_MS) {
+  if (!canSendChannelAlert('discord', now)) {
     return;
   }
 
@@ -228,8 +284,8 @@ export async function sendDiscordAlert(logEntry) {
     });
 
     if (res.ok) {
-      lastDiscordAlertTime = now;
-      console.log(`[Discord Alert] Đã gửi cảnh báo thành công qua Discord Webhook.`);
+      markChannelAlertSent('discord', now);
+      console.log(`[Discord Alert] Đã gửi cảnh báo thành công (giãn cách kế tiếp: ${Math.round(getEffectiveCooldownMs('discord') / 1000)}s).`);
     }
   } catch (err) {
     console.error('[Discord Alert Error]:', err.message);
@@ -379,8 +435,12 @@ export async function sendEmailAlert(logEntry) {
     return;
   }
 
+  if (alertConfig.emailFatalOnly && String(logEntry.level || '').toUpperCase() !== 'FATAL') {
+    return;
+  }
+
   const now = Date.now();
-  if (now - lastEmailAlertTime < EMAIL_COOLDOWN_MS) {
+  if (!canSendChannelAlert('email', now)) {
     return;
   }
 
@@ -409,8 +469,8 @@ export async function sendEmailAlert(logEntry) {
       html: htmlContent
     });
 
-    lastEmailAlertTime = now;
-    console.log(`[Email Alert] Đã gửi email cảnh báo tới: ${alertConfig.receiverEmail}`);
+    markChannelAlertSent('email', now);
+    console.log(`[Email Alert] Đã gửi email cảnh báo tới: ${alertConfig.receiverEmail} (giãn cách kế tiếp: ${Math.round(getEffectiveCooldownMs('email') / 1000)}s)`);
   } catch (err) {
     console.error('[Email Alert Error]:', err.message);
   }
@@ -427,6 +487,7 @@ export function dispatchAlerts(logEntry) {
 
   const score = logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0;
   if (logEntry.level === 'FATAL' || score >= alertConfig.anomalyThreshold) {
+    alertThrottleState.lastAnomalySeenAt = Date.now();
     const dedup = checkDeduplication(logEntry);
     if (dedup.isDuplicate) {
       return;

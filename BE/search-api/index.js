@@ -736,12 +736,15 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
     anomalyThreshold,
     discordEnabled,
     discordWebhookUrl,
+    discordCooldownSeconds,
     emailEnabled,
     smtpHost,
     smtpPort,
     smtpUser,
     smtpPass,
     receiverEmail,
+    emailCooldownSeconds,
+    emailFatalOnly,
     alertKeywords,
     dailyDigestEnabled,
     retentionDays,
@@ -751,6 +754,7 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
   if (anomalyThreshold !== undefined) alertConfig.anomalyThreshold = parseFloat(anomalyThreshold);
   if (discordEnabled !== undefined) alertConfig.discordEnabled = Boolean(discordEnabled);
   if (discordWebhookUrl !== undefined) alertConfig.discordWebhookUrl = String(discordWebhookUrl).trim();
+  if (discordCooldownSeconds !== undefined) alertConfig.discordCooldownSeconds = Math.max(10, parseInt(discordCooldownSeconds, 10) || 60);
   if (emailEnabled !== undefined) alertConfig.emailEnabled = Boolean(emailEnabled);
   if (smtpHost !== undefined) alertConfig.smtpHost = String(smtpHost).trim();
   if (smtpPort !== undefined) alertConfig.smtpPort = parseInt(smtpPort, 10);
@@ -760,6 +764,8 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
     : undefined;
   if (nextSmtpPass !== undefined) alertConfig.smtpPass = nextSmtpPass;
   if (receiverEmail !== undefined) alertConfig.receiverEmail = String(receiverEmail).trim();
+  if (emailCooldownSeconds !== undefined) alertConfig.emailCooldownSeconds = Math.max(30, parseInt(emailCooldownSeconds, 10) || 300);
+  if (emailFatalOnly !== undefined) alertConfig.emailFatalOnly = Boolean(emailFatalOnly);
   if (Array.isArray(alertKeywords)) alertConfig.alertKeywords = alertKeywords;
   
   if (dailyDigestEnabled !== undefined) cronConfig.dailyDigestEnabled = Boolean(dailyDigestEnabled);
@@ -778,12 +784,15 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
     anomalyThreshold,
     discordEnabled,
     discordWebhookUrl,
+    discordCooldownSeconds: alertConfig.discordCooldownSeconds,
     emailEnabled,
     smtpHost,
     smtpPort,
     smtpUser,
     ...(nextSmtpPass !== undefined ? { smtpPass: nextSmtpPass } : {}),
     receiverEmail,
+    emailCooldownSeconds: alertConfig.emailCooldownSeconds,
+    emailFatalOnly: alertConfig.emailFatalOnly,
     alertKeywords
   });
 

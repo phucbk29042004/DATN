@@ -2,6 +2,23 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [02/12/2026 16:23] — Sửa Lỗi Crash Heatmap Modal (`getLocaleCode`) & Trùng Ghi Chú Sự Cố (`BUG-01`, `BUG-02`)
+- **Loại**: Khắc phục lỗi Frontend phát hiện qua kiểm thử QA (`TEST_REPORT.md`)
+- **File**: `FE/src/App.jsx`, `tiendo.md`
+- **Mô tả**:
+  1. Bổ sung import `getLocaleCode` từ `./i18n.js` trong `FE/src/App.jsx` để tránh `ReferenceError` làm sập màn hình khi bấm xem chi tiết ô Bản đồ nhiệt có log lỗi.
+  2. Trong `handleAddNote` (`FE/src/App.jsx`), bổ sung helper `mergeNotes` ưu tiên `data.incident.notes` từ API hoặc khử trùng theo `note.id`, loại bỏ lỗi render trùng 2 dòng ghi chú và cảnh báo duplicate React key tại `IncidentNoteModal`.
+- **Kết quả**: `FE vite build` thành công (**2341 modules**, `6.95s`); xác minh live trình duyệt chưa hoàn tất do các service `:3000/:5000` đã dừng trước khi hoàn thành kiểm tra lại.
+
+### [02/12/2026 13:42] — Chống Mất Danh Sách Sự Cố Khi Chạy Lâu & Giãn Tần Suất Cảnh Báo Discord / Email (Web + BE + Mobile)
+- **Loại**: Khắc phục trôi state realtime & Tối ưu chống spam cảnh báo đa kênh
+- **File**: `FE/src/{App.jsx,components/AdminSettingsModal.jsx}`, `BE/search-api/{alertService,index}.js`, `BE/tests/api_security.test.js`, `Mobile/src/screens/profile/AdminSettingsScreen.js`, `tiendo.md`
+- **Mô tả**:
+  1. Web (`App.jsx`): Khi `socket.on('new_log')` hoặc `Tiếp tục` chèn log mới, tách riêng và bảo toàn toàn bộ các bản ghi đã có `assigned_to`, `incident_status !== 'NEW'` hoặc có ghi chú, chỉ giới hạn `.slice(0, 100)` trên phần log `NEW` chưa theo dõi.
+  2. Backend (`alertService.js`, `index.js`): Nâng cooldown cơ bản lên `60s` (Discord) và `300s` (Email), chuẩn hóa mẫu khử trùng `<IP>/<UUID>/<HEX>/<NUM>` trong `180s`, bổ sung **Exponential Backoff** (`1x→2x→4x→8x→16x`, tối đa 30p/60p) và tùy chọn `emailFatalOnly`.
+  3. Cài đặt Quản trị (`AdminSettingsModal.jsx`, `AdminSettingsScreen.js`): Bổ sung ô chỉnh giãn cách tối thiểu Discord/Email (giây) và công tắc `Chỉ gửi Email mức Nghiêm trọng (FATAL)`.
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`7.69s`), Mobile `esbuild` JSX 0 lỗi.
+
 ### [02/12/2026 13:13] — Ưu Tiên Log Đã Gán Khi Làm Mới, Tăng Tốc AI Chatbot Theo Dữ Liệu SQLite, Đồng Bộ Chiều Cao Chuông & Nút `Danh Sách Log Đã Gán` (Web + BE + Mobile)
 - **Loại**: Khắc phục luồng gán log/thông báo, tối ưu AI Chatbot & đồng bộ UX bộ lọc đa nền tảng
 - **File**: `BE/search-api/{incidentService,aiService,index}.js`, `BE/tests/api_security.test.js`, `FE/src/{i18n,index.css,App.jsx,components/AiAssistant.jsx}`, `Mobile/src/screens/{anomalies/AnomaliesScreen,home/DashboardScreen}.js`, `tiendo.md`
@@ -164,18 +181,3 @@
 - **File**: `.graphifyignore`, `graphify-out/graph.json`, `graphify-out/graph.html`, `graphify-out/GRAPH_REPORT.md`, `tiendo.md`
 - **Mô tả**: Tạo `.graphifyignore` loại trừ `*.md` và `**/*.md`, chạy `graphify update .` để cắt bỏ 177 node từ 10 file `.md` khỏi sơ đồ.
 - **Kết quả**: Đồ thị còn `597 nodes`, `1312 edges`, `25 communities`; kiểm tra `graph.json` và `graph.html` đạt 0 node `.md`.
-
-### [26/11/2026 14:22] — Chuẩn Hóa Giao Diện Mobile Theo `desgin.md` & Cơ Cấu Lại 5 Tab Phẳng
-- **Loại**: Cải tiến giao diện & Điều hướng Mobile (UI/Navigation Refactor, giữ nguyên codebase logic)
-- **File**: `Mobile/src/theme/colors.js`, `Mobile/src/navigation/MainTabNavigator.js`, `Mobile/src/navigation/AppStackNavigator.js`, `Mobile/src/screens/chat/SreChatScreen.js`, `Mobile/src/components/CustomTabBar.js`, `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/components/FloatingAiAssistant.js`, `Mobile/src/components/SvgLineChart.js`, `Mobile/src/components/KpiCard.js`, `Mobile/src/components/PipelineHealthCard.js`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `Mobile/src/screens/quickAction/QuickActionScreen.js`, `Mobile/src/screens/templates/DrainTemplatesScreen.js`, `Mobile/src/screens/auth/LoginScreen.js`, `Mobile/src/screens/profile/ProfileScreen.js`, `tiendo.md`
-- **Mô tả**:
-  1. Áp dụng bảng màu và quy chuẩn tối giản Apple (`desgin.md`): 1 accent `#0066cc` / `#0071e3`, nền `#ffffff`/`#f5f5f7`/`#272729`/`#000000`, bo góc `8/11/18/pill`, bỏ shadow/elevation card-tab và `LinearGradient` biểu đồ.
-  2. Giữ đúng 5 tab phẳng tại thanh điều hướng dưới (`Tổng quan`, `Sự cố`, `Tra cứu`, `Trao đổi`, `Tài khoản`) và chuyển `Templates` sang Stack mở từ thẻ `Mẫu Drain` trên Dashboard.
-  3. Loại bỏ các icon/nhãn mang màu sắc AI (`Zap`, `Cpu`, nhãn `Trợ Lý AI`) sang icon và nhãn kỹ thuật trung tính.
-- **Kết quả**: `esbuild` JSX transform toàn bộ 27 file `Mobile/src` đạt 0 lỗi, 0 icon AI/emoji/gradient tồn đọng.
-
-### [26/11/2026 12:53] — Gỡ Bỏ Nút Quick Login Trên Web & Mobile
-- **Loại**: Bảo mật & Chuẩn hóa UX đăng nhập (Auth UX Hardening)
-- **File**: `FE/src/components/LoginModal.jsx`, `Mobile/src/screens/auth/LoginScreen.js`, `tiendo.md`
-- **Mô tả**: Loại bỏ các nút điền nhanh tài khoản `admin`/`viewer` trên cả Web và Mobile, buộc người dùng tự nhập thông tin đăng nhập; cập nhật placeholder Mobile thành `"Nhập tên tài khoản"`.
-- **Kết quả**: `FE` `vite build` và `esbuild` kiểm tra Mobile JSX đạt 0 lỗi.

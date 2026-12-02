@@ -39,8 +39,11 @@ export default function AdminSettingsScreen({ navigation }) {
   const [newKeyword, setNewKeyword] = useState('');
   const [discordWebhookUrl, setDiscordWebhookUrl] = useState('');
   const [discordEnabled, setDiscordEnabled] = useState(false);
+  const [discordCooldownSeconds, setDiscordCooldownSeconds] = useState('60');
   const [receiverEmail, setReceiverEmail] = useState('');
   const [emailEnabled, setEmailEnabled] = useState(false);
+  const [emailCooldownSeconds, setEmailCooldownSeconds] = useState('300');
+  const [emailFatalOnly, setEmailFatalOnly] = useState(false);
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
   const [autoCleanupEnabled, setAutoCleanupEnabled] = useState(true);
   const [retentionDays, setRetentionDays] = useState('30');
@@ -54,8 +57,11 @@ export default function AdminSettingsScreen({ navigation }) {
           setAlertKeywords(Array.isArray(config.alertKeywords) ? config.alertKeywords : []);
           setDiscordWebhookUrl(config.discordWebhookUrl || '');
           setDiscordEnabled(!!config.discordEnabled);
+          setDiscordCooldownSeconds(config.discordCooldownSeconds ? String(config.discordCooldownSeconds) : '60');
           setReceiverEmail(config.receiverEmail || '');
           setEmailEnabled(!!config.emailEnabled);
+          setEmailCooldownSeconds(config.emailCooldownSeconds ? String(config.emailCooldownSeconds) : '300');
+          setEmailFatalOnly(!!config.emailFatalOnly);
           setDailyDigestEnabled(config.dailyDigestEnabled !== false);
           setAutoCleanupEnabled(config.autoCleanupEnabled !== false);
           setRetentionDays(config.retentionDays ? config.retentionDays.toString() : '30');
@@ -92,8 +98,11 @@ export default function AdminSettingsScreen({ navigation }) {
           alertKeywords,
           discordWebhookUrl,
           discordEnabled,
+          discordCooldownSeconds: Math.max(10, parseInt(discordCooldownSeconds, 10) || 60),
           receiverEmail,
           emailEnabled,
+          emailCooldownSeconds: Math.max(30, parseInt(emailCooldownSeconds, 10) || 300),
+          emailFatalOnly,
           dailyDigestEnabled,
           autoCleanupEnabled,
           retentionDays: parseInt(retentionDays, 10) || 30,
@@ -232,6 +241,17 @@ export default function AdminSettingsScreen({ navigation }) {
               onChangeText={setDiscordWebhookUrl}
               autoCapitalize="none"
             />
+            <Text style={[styles.label, { color: colors.textSecondary, marginTop: 10 }]}>
+              Giãn cách tối thiểu Discord (giây — tự tăng 1x→2x→4x):
+            </Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              placeholder="60"
+              placeholderTextColor={colors.textMuted}
+              value={discordCooldownSeconds}
+              onChangeText={setDiscordCooldownSeconds}
+              keyboardType="numeric"
+            />
           </View>
 
           {/* Email SMTP */}
@@ -258,6 +278,28 @@ export default function AdminSettingsScreen({ navigation }) {
               keyboardType="email-address"
               autoCapitalize="none"
             />
+            <Text style={[styles.label, { color: colors.textSecondary, marginTop: 10 }]}>
+              Giãn cách tối thiểu Email (giây — tự tăng 1x→2x→4x):
+            </Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle, color: colors.text }]}
+              placeholder="300"
+              placeholderTextColor={colors.textMuted}
+              value={emailCooldownSeconds}
+              onChangeText={setEmailCooldownSeconds}
+              keyboardType="numeric"
+            />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+              <Text style={[styles.label, { color: colors.text, flex: 1, marginBottom: 0 }]}>
+                Chỉ gửi Email mức Nghiêm trọng (FATAL)
+              </Text>
+              <Switch
+                value={emailFatalOnly}
+                onValueChange={setEmailFatalOnly}
+                trackColor={{ false: colors.borderSubtle, true: colors.primary }}
+                thumbColor="#ffffff"
+              />
+            </View>
           </View>
 
           {/* Daily Digest & Retention */}
