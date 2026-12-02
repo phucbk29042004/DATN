@@ -84,6 +84,30 @@ export default function AnomaliesScreen({ navigation }) {
   const [analyticsData, setAnalyticsData] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [selectedHeatmapCell, setSelectedHeatmapCell] = useState(null);
+  const [heatmapCellLogs, setHeatmapCellLogs] = useState([]);
+  const [heatmapCellLoading, setHeatmapCellLoading] = useState(false);
+
+  const openHeatmapCellDetail = async (date, hour, count) => {
+    if (count <= 0) return;
+    setSelectedHeatmapCell({ date, hour, count });
+    setHeatmapCellLogs([]);
+    setHeatmapCellLoading(true);
+    try {
+      const rangeMap = { '1h': 3600000, '6h': 21600000, '24h': 86400000, '7d': 604800000 };
+      const ms = rangeMap[analyticsTimeRange] || 86400000;
+      const fromIso = new Date(Date.now() - ms).toISOString();
+      const toIso = new Date().toISOString();
+      let endpoint = `/anomalies/heatmap/logs?date=${encodeURIComponent(date)}&hour=${hour}&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`;
+      if (analyticsService) endpoint += `&service=${encodeURIComponent(analyticsService)}`;
+      if (analyticsLevel) endpoint += `&level=${encodeURIComponent(analyticsLevel)}`;
+      const res = await apiClient(endpoint);
+      setHeatmapCellLogs(res?.logs || []);
+    } catch {
+      setHeatmapCellLogs([]);
+    } finally {
+      setHeatmapCellLoading(false);
+    }
+  };
 
   // ── Fetch Anomalies List ──
   const fetchAnomalies = useCallback(async () => {
@@ -147,8 +171,14 @@ export default function AnomaliesScreen({ navigation }) {
   };
 
   const handleUpdateStatus = async (id, newStatus, itemObj = null) => {
-    if (!isAdmin) {
-      Alert.alert('Không có quyền', 'Chỉ Quản trị viên mới được phép cập nhật trạng thái sự cố.');
+    const isAssignedViewer = Boolean(
+      currentUser?.username &&
+      itemObj?.assigned_to &&
+      String(itemObj.assigned_to).toLowerCase() === String(currentUser.username).toLowerCase()
+    );
+    const canViewerAck = isAssignedViewer && newStatus === 'ACKNOWLEDGED';
+    if (!isAdmin && !canViewerAck) {
+      Alert.alert('Không có quyền', 'Chỉ Quản trị viên hoặc người được phân công (khi tiếp nhận) mới được cập nhật trạng thái.');
       return;
     }
     if (newStatus === 'RESOLVED' && itemObj) {
@@ -161,6 +191,14 @@ export default function AnomaliesScreen({ navigation }) {
         body: JSON.stringify({
           status: newStatus,
           user: currentUser?.displayName || currentUser?.username || 'Người dùng',
+          snapshot: itemObj ? {
+            id: itemObj.id || itemObj.hash_id || null,
+            timestamp: itemObj.timestamp || null,
+            service: itemObj.service || itemObj.service_name || 'unknown-service',
+            level: itemObj.level || 'ERROR',
+            message: itemObj.message || itemObj.content || '',
+            anomaly_score: itemObj.anomaly_score ?? 0.5,
+          } : null,
         }),
       });
 
@@ -719,7 +757,7 @@ export default function AnomaliesScreen({ navigation }) {
                                 <TouchableOpacity
                                   key={h}
                                   style={[styles.heatmapCellCompact, { backgroundColor: bg }]}
-                                  onPress={() => setSelectedHeatmapCell({ date, hour: h, count })}
+                                  onPress={() => openHeatmapCellDetail(date, h, count)}
                                   disabled={count === 0}
                                   activeOpacity={0.7}
                                 >
@@ -850,18 +888,22 @@ export default function AnomaliesScreen({ navigation }) {
               </View>
 
               <ScrollView style={{ maxHeight: 300 }}>
-                {(() => {
+                {heatmapCellLoading ? (
+                  <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
+                ) : (() => {
                   if (!selectedHeatmapCell) return null;
-                  const matchingAnomalies = anomalies.filter(a => {
-                    if (!a.timestamp) return false;
-                    const d = new Date(a.timestamp);
-                    const pad = n => String(n).padStart(2, '0');
-                    const dateShort = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
-                    const dateFull = `${dateShort}/${d.getFullYear()}`;
-                    const dateIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-                    const target = selectedHeatmapCell.date;
-                    return (dateShort === target || dateFull === target || dateIso === target) && d.getHours() === selectedHeatmapCell.hour;
-                  });
+                  const matchingAnomalies = heatmapCellLogs.length > 0
+                    ? heatmapCellLogs
+                    : anomalies.filter(a => {
+                        if (!a.timestamp) return false;
+                        const d = new Date(a.timestamp);
+                        const pad = n => String(n).padStart(2, '0');
+                        const dateShort = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+                        const dateFull = `${dateShort}/${d.getFullYear()}`;
+                        const dateIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+                        const target = selectedHeatmapCell.date;
+                        return (dateShort === target || dateFull === target || dateIso === target) && d.getHours() === selectedHeatmapCell.hour;
+                      });
 
                   if (matchingAnomalies.length === 0) {
                     return (

@@ -168,6 +168,9 @@ function ensureSchemaMigrations() {
   if (!incidentCols.includes('nguoi_phu_trach')) {
     db.exec('ALTER TABLE su_co ADD COLUMN nguoi_phu_trach TEXT');
   }
+  if (!incidentCols.includes('tom_tat_log')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN tom_tat_log TEXT');
+  }
 
   const userCols = db.prepare('PRAGMA table_info(nguoi_dung)').all().map(c => c.name);
   if (!userCols.includes('avatar_url')) {

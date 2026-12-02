@@ -114,8 +114,8 @@ const TAB_INFO = {
         content: 'Bấm nút "AI Giải Thích" tại bất kỳ dòng log lỗi nào để Trợ lý AI phân tích nguyên nhân gốc và đề xuất biện pháp khắc phục tức thì.'
       },
       {
-        heading: 'Xuất Báo Cáo Excel & CSV Chuẩn',
-        content: 'Tải toàn bộ kết quả lọc ra tệp Excel (.xlsx) có sẵn bộ lọc tự động và CSV định dạng UTF-8.'
+        heading: 'Xuất Báo Cáo Excel Chuẩn',
+        content: 'Tải toàn bộ kết quả lọc ra tệp Excel (.xlsx) có sẵn bộ lọc tự động.'
       }
     ],
     sectionsEn: [
@@ -132,8 +132,8 @@ const TAB_INFO = {
         content: 'Click "AI Explain" on any error log row to get immediate root cause analysis and remediation guidance.'
       },
       {
-        heading: 'Excel & CSV Export',
-        content: 'Export filtered query results into formatted Excel (.xlsx) spreadsheets with Auto-Filter or UTF-8 CSV files.'
+        heading: 'Excel Export',
+        content: 'Export filtered query results into formatted Excel (.xlsx) spreadsheets with Auto-Filter.'
       }
     ]
   },

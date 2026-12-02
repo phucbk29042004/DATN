@@ -235,24 +235,6 @@ test('Drain Frozen Vocab: Luôn giữ nguyên số chiều vector cố định',
   assert.equal(unknownCount, 1);
 });
 
-test('Export CSV: Yêu cầu JWT (401) và trả CSV UTF-8 BOM khi có token', async () => {
-  const unauthRes = await fetch(`${apiBaseUrl}/export/csv?type=anomalies`);
-  assert.equal(unauthRes.status, 401);
-
-  const authRes = await fetch(`${apiBaseUrl}/export/csv?type=anomalies`, {
-    headers: { Authorization: `Bearer ${viewerToken}` }
-  });
-  assert.equal(authRes.status, 200);
-  const contentType = authRes.headers.get('content-type') || '';
-  assert.ok(contentType.includes('text/csv'));
-  const rawBytes = Buffer.from(await authRes.arrayBuffer());
-  assert.equal(rawBytes[0], 0xef);
-  assert.equal(rawBytes[1], 0xbb);
-  assert.equal(rawBytes[2], 0xbf);
-  const text = rawBytes.subarray(3).toString('utf8');
-  assert.ok(text.startsWith('Thời gian,Dịch vụ,Mức độ,Điểm bất thường,Nội dung'));
-});
-
 test('Pipeline Health: Trả về 0ms thay vì số giả lập cứng khi chưa có log xử lý', async () => {
   const res = await reqJson(`${apiBaseUrl}/pipeline/health`);
   assert.equal(res.status, 200);

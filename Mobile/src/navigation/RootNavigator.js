@@ -13,6 +13,7 @@ import AppStackNavigator from './AppStackNavigator';
 import FloatingAiAssistant from '../components/FloatingAiAssistant';
 
 function GlobalNotificationBridge({ username }) {
+  const { recordIncomingChatPeer } = useAuth();
   const seenIdsRef = useRef(new Set());
 
   useEffect(() => {
@@ -49,12 +50,15 @@ function GlobalNotificationBridge({ username }) {
         const isDm = recipient.toUpperCase() !== 'ALL';
         if (isDm && recipient.toLowerCase() !== username.toLowerCase()) return;
 
+        const peerKey = isDm ? sender : 'ALL';
+        recordIncomingChatPeer(peerKey);
+
         const senderDisplay = msg.ten_hien_thi || sender || 'SRE';
         const preview = (msg.noi_dung || 'Đã đính kèm thẻ log sự cố').slice(0, 120);
         showLocalNotification({
           title: isDm ? `Tin nhắn riêng từ ${senderDisplay}` : `[Kênh SRE] ${senderDisplay}`,
           body: preview,
-          data: { type: 'sre_chat', peer: isDm ? sender : 'ALL' },
+          data: { type: 'sre_chat', peer: peerKey },
         });
       });
 
@@ -76,7 +80,7 @@ function GlobalNotificationBridge({ username }) {
         activeSocket = null;
       }
     };
-  }, [username]);
+  }, [username, recordIncomingChatPeer]);
 
   return null;
 }

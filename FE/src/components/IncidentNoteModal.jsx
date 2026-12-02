@@ -230,22 +230,44 @@ export default function IncidentNoteModal({
                   ]}
                 />
               </div>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ padding: '0.35rem 0.85rem', fontSize: '0.78rem' }}
-                disabled={loading}
-                onClick={async () => {
-                  setLoading(true);
-                  try {
-                    await onAssignIncident(anomaly.id || anomaly.hash_id, selectedAssignee || null);
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
-              >
-                <Check size={13} /> {isVi ? 'Lưu Phân Công' : 'Save Assignment'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ padding: '0.35rem 0.85rem', fontSize: '0.78rem', opacity: (loading || !selectedAssignee || selectedAssignee === (anomaly.assigned_to || '')) ? 0.55 : 1 }}
+                  disabled={loading || !selectedAssignee || selectedAssignee === (anomaly.assigned_to || '')}
+                  onClick={async () => {
+                    setLoading(true);
+                    try {
+                      await onAssignIncident(anomaly.id || anomaly.hash_id, selectedAssignee, anomaly);
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                >
+                  <Check size={13} /> {isVi ? 'Lưu Phân Công' : 'Save Assignment'}
+                </button>
+                {anomaly.assigned_to && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.76rem' }}
+                    disabled={loading}
+                    title={isVi ? 'Gỡ phân công hiện tại' : 'Unassign current owner'}
+                    onClick={async () => {
+                      setLoading(true);
+                      try {
+                        await onAssignIncident(anomaly.id || anomaly.hash_id, null, anomaly);
+                        setSelectedAssignee('');
+                      } finally {
+                        setLoading(false);
+                      }
+                    }}
+                  >
+                    <X size={13} /> {isVi ? 'Gỡ' : 'Clear'}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -287,54 +309,70 @@ export default function IncidentNoteModal({
                 <div>
                   <span style={{ color: 'var(--text-muted)' }}>{isVi ? 'Thời gian: ' : 'Resolved at: '}</span>
                   <strong style={{ color: 'var(--text-primary)' }}>
-                    {anomaly.resolved_at ? new Date(anomaly.resolved_at).toLocaleTimeString(getLocaleCode(lang)) : '—'}
+                    {anomaly.resolved_at ? new Date(anomaly.resolved_at).toLocaleString(getLocaleCode(lang)) : '—'}
                   </strong>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ADMIN ACTION PANEL (Dành riêng cho Admin thao tác chuyển vòng đời) */}
-          {isAdmin && status !== 'RESOLVED' && !isResolving && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.8rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-color)', gap: '0.5rem' }}>
-              {status === 'NEW' ? (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{isVi ? 'Mức ưu tiên:' : 'Priority:'}</span>
-                    <CustomSelect
-                      lang={lang}
-                      className="select-filter"
-                      style={{ minWidth: '150px' }}
-                      value={selectedPriority}
-                      onChange={e => setSelectedPriority(e.target.value)}
-                      options={PRIORITIES.map(p => ({ value: p.id, label: isVi ? p.vi : p.en }))}
-                    />
-                  </div>
-                  <button
-                    className="btn-primary"
-                    style={{ padding: '0.35rem 0.9rem', fontSize: '0.78rem', backgroundColor: '#f59e0b' }}
-                    onClick={handleAcknowledge}
-                    disabled={loading}
-                  >
-                    <Eye size={13} /> {isVi ? 'Tiếp Nhận Sự Cố' : 'Acknowledge Incident'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                    {isVi ? 'Đã tiếp nhận bởi ' : 'Acknowledged by '}<strong>{anomaly.acknowledged_by || mapRoleLabel('admin', lang)}</strong>
-                  </span>
-                  <button
-                    className="btn-primary"
-                    style={{ padding: '0.35rem 0.9rem', fontSize: '0.78rem', backgroundColor: '#10b981' }}
-                    onClick={() => setIsResolving(true)}
-                  >
-                    <Check size={13} /> {isVi ? 'Hoàn Tất Xử Lý' : 'Resolve Incident'}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+          {/* ACTION PANEL (Admin thao tác toàn bộ; Người xem được giao được phép Tiếp nhận xử lý) */}
+          {(() => {
+            const isAssignedToMe = Boolean(
+              currentUser?.username &&
+              anomaly.assigned_to &&
+              String(currentUser.username).toLowerCase() === String(anomaly.assigned_to).toLowerCase()
+            );
+            const canAck = (isAdmin || isAssignedToMe) && status === 'NEW';
+            const canResolve = isAdmin && status !== 'RESOLVED';
+            if (status === 'RESOLVED' || isResolving || (!canAck && !canResolve && !isAssignedToMe)) return null;
+            return (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.8rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-color)', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {status === 'NEW' ? (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{isVi ? 'Mức ưu tiên:' : 'Priority:'}</span>
+                      <CustomSelect
+                        lang={lang}
+                        className="select-filter"
+                        style={{ minWidth: '150px' }}
+                        value={selectedPriority}
+                        onChange={e => setSelectedPriority(e.target.value)}
+                        options={PRIORITIES.map(p => ({ value: p.id, label: isVi ? p.vi : p.en }))}
+                      />
+                    </div>
+                    <button
+                      className="btn-primary"
+                      style={{ padding: '0.35rem 0.9rem', fontSize: '0.78rem', backgroundColor: '#f59e0b' }}
+                      onClick={handleAcknowledge}
+                      disabled={loading}
+                    >
+                      <Eye size={13} /> {isVi ? 'Tiếp Nhận Sự Cố' : 'Acknowledge Incident'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      {isVi ? 'Đã tiếp nhận bởi ' : 'Acknowledged by '}<strong>{anomaly.acknowledged_by || mapRoleLabel('admin', lang)}</strong>
+                    </span>
+                    {isAdmin ? (
+                      <button
+                        className="btn-primary"
+                        style={{ padding: '0.35rem 0.9rem', fontSize: '0.78rem', backgroundColor: '#10b981' }}
+                        onClick={() => setIsResolving(true)}
+                      >
+                        <Check size={13} /> {isVi ? 'Hoàn Tất Xử Lý' : 'Resolve Incident'}
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: '0.74rem', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                        {isVi ? 'Hãy cập nhật ghi chú tiến độ bên dưới để Quản trị viên nghiệm thu' : 'Add progress notes below for Admin review'}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           {/* FORM GIẢI QUYẾT SỰ CỐ (Admin điền Root Cause & Action Taken) */}
           {isResolving && (

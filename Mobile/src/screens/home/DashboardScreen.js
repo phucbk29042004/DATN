@@ -26,9 +26,7 @@ import {
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient, getAuthToken } from '../../api/client';
-import { getServerUrl } from '../../api/config';
-import io from 'socket.io-client';
+import { apiClient } from '../../api/client';
 import KpiCard from '../../components/KpiCard';
 import PipelineHealthCard from '../../components/PipelineHealthCard';
 
@@ -49,7 +47,7 @@ const HEALTH_LABELS_VI = {
 export default function DashboardScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { currentUser } = useAuth();
+  const { currentUser, totalUnreadChat } = useAuth();
   const { showToast } = useToast();
   const scrollViewRef = useRef(null);
 
@@ -60,36 +58,6 @@ export default function DashboardScreen({ navigation }) {
   const [recentLogs, setRecentLogs] = useState([]);
   const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
-  const [unreadChatCount, setUnreadChatCount] = useState(0);
-
-  useEffect(() => {
-    let socket;
-    let isMounted = true;
-    (async () => {
-      try {
-        const baseUrl = await getServerUrl();
-        const token = await getAuthToken();
-        if (!isMounted) return;
-        socket = io(baseUrl, {
-          transports: ['websocket', 'polling'],
-          timeout: 4000,
-          ...(token ? { auth: { token } } : {}),
-        });
-        socket.on('sre_chat_message', (msg) => {
-          const senderUsername = msg?.nguoi_gui || msg?.sender;
-          if (senderUsername !== currentUser?.username) {
-            setUnreadChatCount(prev => prev + 1);
-          }
-        });
-      } catch {
-        // Socket offline
-      }
-    })();
-    return () => {
-      isMounted = false;
-      if (socket) socket.disconnect();
-    };
-  }, [currentUser]);
 
   const fetchDashboardData = useCallback(async (isUserAction = false) => {
     try {
@@ -193,17 +161,14 @@ export default function DashboardScreen({ navigation }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TouchableOpacity
             style={[styles.reloadBtn, { backgroundColor: colors.primaryLight, borderColor: colors.borderSubtle, position: 'relative' }]}
-            onPress={() => {
-              setUnreadChatCount(0);
-              navigation.navigate('SreChat');
-            }}
+            onPress={() => navigation.navigate('SreChat')}
             activeOpacity={0.7}
           >
             <MessageSquare size={16} color={colors.link || colors.primary} />
-            {unreadChatCount > 0 && (
+            {totalUnreadChat > 0 && (
               <View style={styles.chatBadge}>
                 <Text style={styles.chatBadgeText}>
-                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                  {totalUnreadChat > 99 ? '99+' : totalUnreadChat}
                 </Text>
               </View>
             )}

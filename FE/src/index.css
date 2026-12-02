@@ -15,9 +15,9 @@
   --bg-table-header: #18181c;
   --bg-input: #18181c;
 
-  --border-color: rgba(255, 255, 255, 0.24);
-  --border-color-glow: rgba(255, 255, 255, 0.36);
-  --border-color-subtle: rgba(255, 255, 255, 0.14);
+  --border-color: rgba(255, 255, 255, 0.34);
+  --border-color-glow: rgba(255, 255, 255, 0.48);
+  --border-color-subtle: rgba(255, 255, 255, 0.22);
 
   --text-primary: #f4f4f5;
   --text-secondary: #a1a1aa;
@@ -51,9 +51,9 @@
   --bg-table-header: #f4f4f5;
   --bg-input: #f4f4f5;
 
-  --border-color: #94a3b8;
-  --border-color-glow: #64748b;
-  --border-color-subtle: #cbd5e1;
+  --border-color: #64748b;
+  --border-color-glow: #475569;
+  --border-color-subtle: #94a3b8;
 
   --text-primary: #09090b;
   --text-secondary: #52525b;
@@ -318,14 +318,14 @@ body {
 .nav-item.active {
   background: rgba(2, 132, 199, 0.2);
   color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  border: 1px solid rgba(56, 189, 248, 0.55);
   box-shadow: none !important;
 }
 
 [data-theme="light"] .nav-item.active {
   background: #e0f2fe;
   color: #0369a1;
-  border: 1px solid #bae6fd;
+  border: 1px solid #7dd3fc;
   box-shadow: none !important;
 }
 
@@ -477,7 +477,7 @@ body {
 
 [data-theme="light"] .toggle-btn {
   background: #f8fafc;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
   color: #1e293b;
 }
 
@@ -490,7 +490,7 @@ body {
 
 [data-theme="light"] .toggle-btn:hover:not(:disabled) {
   background: #e2e8f0;
-  border-color: #94a3b8;
+  border-color: #64748b;
   color: #0f172a;
 }
 
@@ -660,7 +660,7 @@ body {
 
 [data-theme="light"] .form-input {
   background: #ffffff;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
 }
 
 .search-icon {
@@ -1717,7 +1717,7 @@ body {
 }
 [data-theme="light"] .sre-tagged-log-card {
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #94a3b8;
   border-left: 3px solid #d97706;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
@@ -2113,7 +2113,7 @@ body {
 
 [data-theme="light"] .inline-filter-panel {
   background: #f8fafc;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
 }
 
 .inline-filter-grid {
@@ -2163,8 +2163,8 @@ body {
   text-align: left;
   padding: 0.78rem 1rem;
   white-space: nowrap;
-  border-right: 1px solid rgba(56, 189, 248, 0.2);
-  border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+  border-right: 1px solid rgba(56, 189, 248, 0.34);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.46);
 }
 
 .users-table thead th:last-child {
@@ -2174,8 +2174,8 @@ body {
 [data-theme="light"] .users-table thead th {
   background: #dbeafe;
   color: #0369a1;
-  border-right: 1px solid #bfdbfe;
-  border-bottom: 1px solid #93c5fd;
+  border-right: 1px solid #93c5fd;
+  border-bottom: 1px solid #60a5fa;
 }
 
 [data-theme="light"] .users-table thead th:last-child {
@@ -2291,7 +2291,7 @@ body {
   border-radius: 8px;
   font-size: 0.76rem;
   font-weight: 600;
-  border: 1px solid rgba(14, 165, 233, 0.35);
+  border: 1px solid rgba(14, 165, 233, 0.5);
   background: rgba(14, 165, 233, 0.1);
   color: #38bdf8;
   cursor: pointer;
@@ -2306,7 +2306,7 @@ body {
 
 [data-theme="light"] .quick-range-pill {
   background: #f0f9ff;
-  border-color: #bae6fd;
+  border-color: #7dd3fc;
   color: #0369a1;
 }
 

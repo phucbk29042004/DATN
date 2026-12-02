@@ -129,13 +129,42 @@ function parseDetailEntries(raw) {
 
 function getActionBadgeStyle(action) {
   const act = String(action || '').toUpperCase();
-  if (act.includes('DELETE') || act.includes('CLEANUP') || act.includes('FAIL')) {
+  if (
+    act.includes('DELETE') ||
+    act.includes('CLEANUP') ||
+    act.includes('FAIL') ||
+    act.includes('XÓA') ||
+    act.includes('DỌN DẸP') ||
+    act.includes('THẤT BẠI')
+  ) {
     return { bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626', border: 'rgba(239, 68, 68, 0.3)' };
   }
-  if (act.includes('CREATE') || act.includes('LOGIN') || act.includes('DIGEST') || act.includes('SUCCESS')) {
+  if (
+    act.includes('CREATE') ||
+    act.includes('LOGIN') ||
+    act.includes('DIGEST') ||
+    act.includes('SUCCESS') ||
+    act.includes('TẠO') ||
+    act.includes('ĐĂNG NHẬP') ||
+    act.includes('BÁO CÁO') ||
+    act.includes('THÀNH CÔNG')
+  ) {
     return { bg: 'rgba(16, 185, 129, 0.14)', color: '#059669', border: 'rgba(16, 185, 129, 0.3)' };
   }
-  if (act.includes('UPDATE') || act.includes('CONFIG') || act.includes('AVATAR') || act.includes('MAINTENANCE')) {
+  if (
+    act.includes('UPDATE') ||
+    act.includes('CONFIG') ||
+    act.includes('AVATAR') ||
+    act.includes('MAINTENANCE') ||
+    act.includes('CHANGE_PASSWORD') ||
+    act.includes('ASSIGN') ||
+    act.includes('ADD_INCIDENT') ||
+    act.includes('CẬP NHẬT') ||
+    act.includes('TẠM NGỪNG') ||
+    act.includes('ĐỔI MẬT KHẨU') ||
+    act.includes('PHÂN CÔNG') ||
+    act.includes('GHI CHÚ')
+  ) {
     return { bg: 'rgba(2, 132, 199, 0.14)', color: '#0284c7', border: 'rgba(2, 132, 199, 0.3)' };
   }
   return { bg: 'rgba(100, 116, 139, 0.14)', color: 'var(--text-secondary)', border: 'var(--border-color)' };
@@ -281,6 +310,7 @@ export default function CronTab({
       const haystack = [
         entry.ten_nguoi_dung,
         entry.hanh_dong,
+        mapAuditAction(entry.hanh_dong, lang),
         entry.doi_tuong,
         entry.chi_tiet,
         entry.dia_chi_ip,
@@ -291,7 +321,7 @@ export default function CronTab({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [auditLogs, appliedAuditSearch, filterAction, filterActor, filterFromDate, filterToDate]);
+  }, [auditLogs, appliedAuditSearch, filterAction, filterActor, filterFromDate, filterToDate, lang]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;

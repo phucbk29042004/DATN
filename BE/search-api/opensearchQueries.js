@@ -616,6 +616,111 @@ export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50 
 }
 
 /**
+ * Truy vấn bổ sung danh sách sự cố theo danh sách ID từ OpenSearch
+ * (phục vụ giữ nguyên các sự cố ĐÃ XỬ LÝ / ĐANG XỬ LÝ / ĐÃ PHÂN CÔNG sau khi reload)
+ */
+export async function getAnomaliesByIds(ids = []) {
+  const cleanIds = [...new Set((ids || []).map(x => String(x || '').trim()).filter(Boolean))];
+  if (cleanIds.length === 0) return [];
+
+  try {
+    const response = await opensearchClient.search({
+      index: INDEX_PATTERN,
+      track_total_hits: true,
+      body: {
+        query: { ids: { values: cleanIds } },
+        size: cleanIds.length
+      }
+    });
+    return (response?.body?.hits?.hits || []).map(h => ({ id: h._id, ...h._source }));
+  } catch {
+    const idSet = new Set(cleanIds);
+    const datasetMatches = getRealDatasetLogs().filter(l => idSet.has(String(l.id || '')));
+    const runtimeMatches = runtimeAnomaliesBuffer.filter(l => idSet.has(String(l.id || '')));
+    const map = new Map();
+    for (const item of [...runtimeMatches, ...datasetMatches]) {
+      if (item?.id) map.set(String(item.id), item);
+    }
+    return Array.from(map.values());
+  }
+}
+
+function matchesHeatmapCellDateHour(ts, targetDate, targetHour) {
+  if (!ts) return false;
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return false;
+  if (d.getHours() !== Number(targetHour)) return false;
+  const pad = n => String(n).padStart(2, '0');
+  const dateShort = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  const dateFull = `${dateShort}/${d.getFullYear()}`;
+  const dateIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dateLocaleVi = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  const target = String(targetDate || '').trim();
+  return target === dateShort || target === dateFull || target === dateIso || target === dateLocaleVi;
+}
+
+/**
+ * Lấy danh sách log lỗi chi tiết cho một ô trên Bản Đồ Nhiệt (date + hour)
+ */
+export async function getHeatmapCellLogs({ from, to, date, hour, service, level, size = 100 }) {
+  const targetHour = Number(hour);
+  const cleanLevels = level
+    ? [String(level).toUpperCase()]
+    : ['ERROR', 'FATAL'];
+
+  const filter = [
+    { range: { timestamp: { gte: from, lte: to } } },
+    { terms: { 'level.keyword': cleanLevels } }
+  ];
+  if (service) {
+    filter.push({
+      bool: {
+        should: [
+          { term: { 'service_name.keyword': service } },
+          { term: { 'service.keyword': service } },
+          { match_phrase: { service_name: service } },
+          { match_phrase: { service } }
+        ],
+        minimum_should_match: 1
+      }
+    });
+  }
+
+  try {
+    const response = await opensearchClient.search({
+      index: INDEX_PATTERN,
+      track_total_hits: true,
+      body: {
+        query: { bool: { filter } },
+        sort: [{ timestamp: { order: 'desc', unmapped_type: 'date' } }],
+        size: 500
+      }
+    });
+    const hits = (response?.body?.hits?.hits || []).map(h => ({ id: h._id, ...h._source }));
+    const matched = hits
+      .filter(item => matchesHeatmapCellDateHour(item.timestamp, date, targetHour))
+      .slice(0, size);
+    return { total: matched.length, logs: matched };
+  } catch {
+    const pool = [...runtimeAnomaliesBuffer, ...getRealDatasetLogs()];
+    const seen = new Set();
+    const matched = [];
+    for (const item of pool) {
+      const key = item.id || `${item.timestamp}_${item.message}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const itemLevel = String(item.level || '').toUpperCase();
+      if (!cleanLevels.includes(itemLevel)) continue;
+      if (service && (item.service || item.service_name) !== service) continue;
+      if (!matchesHeatmapCellDateHour(item.timestamp, date, targetHour)) continue;
+      matched.push(item);
+      if (matched.length >= size) break;
+    }
+    return { total: matched.length, logs: matched };
+  }
+}
+
+/**
  * Lấy danh sách các Drain template đã được khai phá
  */
 export async function getDrainTemplates({ size = 100 } = {}) {

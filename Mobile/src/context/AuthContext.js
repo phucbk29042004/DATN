@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient, setAuthToken } from '../api/client';
 import { registerPushDeviceForUser, unregisterPushDevice } from '../services/pushNotifications';
@@ -10,6 +10,11 @@ const AuthContext = createContext({
   isAuthenticated: false,
   isAdmin: false,
   loading: true,
+  unreadByPeer: {},
+  totalUnreadChat: 0,
+  setActiveChatPeer: () => {},
+  markChatPeerRead: () => {},
+  recordIncomingChatPeer: () => {},
   login: async () => {},
   logout: async () => {},
   changePassword: async () => {},
@@ -20,6 +25,36 @@ const AuthContext = createContext({
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [unreadByPeer, setUnreadByPeer] = useState({});
+  const activeChatPeerRef = useRef(null);
+
+  const totalUnreadChat = Object.values(unreadByPeer).reduce((sum, n) => sum + (Number(n) || 0), 0);
+
+  const setActiveChatPeer = useCallback((peerKey) => {
+    activeChatPeerRef.current = peerKey || null;
+  }, []);
+
+  const markChatPeerRead = useCallback((peerKey) => {
+    if (!peerKey) return;
+    setUnreadByPeer((prev) => {
+      const match = Object.keys(prev).find((k) => k.toLowerCase() === peerKey.toLowerCase());
+      if (!match) return prev;
+      const next = { ...prev };
+      delete next[match];
+      return next;
+    });
+  }, []);
+
+  const recordIncomingChatPeer = useCallback((peerKey) => {
+    if (!peerKey) return;
+    if (activeChatPeerRef.current && activeChatPeerRef.current.toLowerCase() === peerKey.toLowerCase()) {
+      return;
+    }
+    setUnreadByPeer((prev) => {
+      const existingKey = Object.keys(prev).find((k) => k.toLowerCase() === peerKey.toLowerCase()) || peerKey;
+      return { ...prev, [existingKey]: (prev[existingKey] || 0) + 1 };
+    });
+  }, []);
 
   const updateCurrentUser = async (partialOrUser) => {
     if (!partialOrUser) return null;
@@ -79,6 +114,8 @@ export const AuthProvider = ({ children }) => {
 
       await setAuthToken(data.token);
       await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+      setUnreadByPeer({});
+      activeChatPeerRef.current = null;
       setCurrentUser(data.user);
       registerPushDeviceForUser(data.user.username).catch(() => {});
       return data.user;
@@ -95,6 +132,8 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       console.warn('Lỗi khi đăng xuất:', err);
     } finally {
+      setUnreadByPeer({});
+      activeChatPeerRef.current = null;
       setCurrentUser(null);
     }
   };
@@ -113,6 +152,11 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated: !!currentUser,
         isAdmin: currentUser?.role === 'admin',
         loading,
+        unreadByPeer,
+        totalUnreadChat,
+        setActiveChatPeer,
+        markChatPeerRead,
+        recordIncomingChatPeer,
         login,
         logout,
         changePassword,

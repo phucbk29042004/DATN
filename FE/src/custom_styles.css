@@ -26,7 +26,7 @@ select.select-filter,
 [data-theme="light"] select.select-filter,
 [data-theme="light"] .form-group select {
   background-color: #ffffff;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
 }
 
@@ -196,13 +196,13 @@ select.select-filter option,
 
 [data-theme="light"] .modern-datepicker-popover {
   background: #ffffff;
-  border-color: #e2e8f0;
+  border-color: #94a3b8;
   box-shadow: 0 20px 35px -8px rgba(0, 0, 0, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.08);
 }
 
 [data-theme="dark"] .modern-datepicker-popover {
   background: #0f172a;
-  border-color: #334155;
+  border-color: #475569;
   box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.55), 0 10px 20px -5px rgba(0, 0, 0, 0.35);
 }
 
@@ -367,7 +367,7 @@ select.select-filter option,
 
 [data-theme="light"] .modern-datepicker-time-dropdown {
   background: #ffffff;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
 }
 
@@ -731,13 +731,13 @@ tr:hover .sticky-right-col {
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  border: 1px solid #30363d;
+  border: 1px solid #4b5563;
 }
 
 [data-theme="light"] .modal-json-box {
   background: #f8fafc;
   color: #0f172a;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #94a3b8;
 }
 
 /* Structured Text Cards (thay JSON thô trong các Modal chi tiết) */
@@ -756,7 +756,7 @@ tr:hover .sticky-right-col {
 
 [data-theme="light"] .modal-detail-card {
   background: #f8fafc;
-  border-color: #e2e8f0;
+  border-color: #cbd5e1;
 }
 
 .modal-detail-label {
@@ -789,7 +789,7 @@ tr:hover .sticky-right-col {
 
 [data-theme="light"] .modal-text-block {
   background: #f8fafc;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
   color: #0f172a;
 }
 
@@ -813,7 +813,7 @@ tr:hover .sticky-right-col {
 
 [data-theme="light"] .modal-kv-row {
   background: #f8fafc;
-  border-color: #e2e8f0;
+  border-color: #cbd5e1;
 }
 
 .modal-kv-key {
@@ -858,7 +858,7 @@ tr:hover .sticky-right-col {
 
 [data-theme="light"] .brand-monogram-logo {
   background: #f1f5f9;
-  border-color: #cbd5e1;
+  border-color: #94a3b8;
   color: #4f46e5;
 }
 

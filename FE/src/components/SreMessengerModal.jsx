@@ -61,6 +61,9 @@ export default function SreMessengerModal({
   onInspectLog,
   isTabMode = false,
   usersRefreshKey = 0,
+  unreadByPeer: externalUnreadByPeer = null,
+  onMarkPeerRead,
+  onActivePeerChange,
   lang = 'vi',
   addToast
 }) {
@@ -70,7 +73,8 @@ export default function SreMessengerModal({
   const [chatUsers, setChatUsers] = useState([]);
   const [peerSearch, setPeerSearch] = useState('');
   const [messages, setMessages] = useState(() => readCachedMessages(myUsername, 'ALL'));
-  const [unreadByPeer, setUnreadByPeer] = useState({});
+  const [localUnreadByPeer, setLocalUnreadByPeer] = useState({});
+  const unreadByPeer = externalUnreadByPeer || localUnreadByPeer;
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [sendError, setSendError] = useState(null);
@@ -107,12 +111,26 @@ export default function SreMessengerModal({
     }
   }, [messages, isOpen]);
 
+  // Đồng bộ hội thoại đang xem lên App để tracking badge chưa đọc theo từng người gửi
+  useEffect(() => {
+    const isThreadVisible = isOpen && (!isMobileNarrow || mobileShowThread);
+    if (isThreadVisible) {
+      onActivePeerChange?.(activePeer);
+      onMarkPeerRead?.(activePeer);
+    } else {
+      onActivePeerChange?.(null);
+    }
+    return () => {
+      onActivePeerChange?.(null);
+    };
+  }, [isOpen, activePeer, isMobileNarrow, mobileShowThread, onActivePeerChange, onMarkPeerRead]);
+
   // Reset hội thoại nếu đổi tài khoản sang chính activePeer hiện tại
   useEffect(() => {
     if (myUsername && activePeer !== 'ALL' && activePeer.toLowerCase() === myUsername.toLowerCase()) {
       setActivePeer('ALL');
     }
-    setUnreadByPeer({});
+    setLocalUnreadByPeer({});
     setMessages(readCachedMessages(myUsername, activePeer));
   }, [myUsername]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -210,8 +228,8 @@ export default function SreMessengerModal({
       const isCurrentThread = threadKey.toLowerCase() === activePeerRef.current.toLowerCase();
       if (isCurrentThread && isOpenRef.current) {
         setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
-      } else if (!myUsername || (msg.nguoi_gui || '').toLowerCase() !== myUsername.toLowerCase()) {
-        setUnreadByPeer(prev => {
+      } else if (!externalUnreadByPeer && (!myUsername || (msg.nguoi_gui || '').toLowerCase() !== myUsername.toLowerCase())) {
+        setLocalUnreadByPeer(prev => {
           const existingKey = Object.keys(prev).find(k => k.toLowerCase() === threadKey.toLowerCase()) || threadKey;
           return { ...prev, [existingKey]: (prev[existingKey] || 0) + 1 };
         });
@@ -228,12 +246,13 @@ export default function SreMessengerModal({
       socket.off('sre_chat_message', handleNewMessage);
       socket.off('sre_chat_error', handleSocketErr);
     };
-  }, [socket, myUsername]);
+  }, [socket, myUsername, externalUnreadByPeer]);
 
   const handleSelectPeer = (peerKey) => {
     setActivePeer(peerKey);
     setSendError(null);
-    setUnreadByPeer(prev => {
+    onMarkPeerRead?.(peerKey);
+    setLocalUnreadByPeer(prev => {
       const next = { ...prev };
       Object.keys(next).forEach(k => {
         if (k.toLowerCase() === peerKey.toLowerCase()) delete next[k];
@@ -732,32 +751,60 @@ export default function SreMessengerModal({
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0.4rem 0.8rem',
+                flexDirection: 'column',
+                gap: '0.35rem',
+                padding: '0.45rem 0.8rem',
                 background: 'rgba(245, 158, 11, 0.1)',
                 borderTop: '1px solid rgba(245, 158, 11, 0.3)',
                 fontSize: '0.75rem',
                 color: '#f59e0b'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
-                <Paperclip size={13} />
-                <span style={{ fontWeight: 600 }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px', color: 'var(--text-primary)' }}>
-                  [{taggedLog.service || taggedLog.service_name || (isVi ? 'không rõ' : 'unknown')}] {taggedLog.message}
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden', flex: 1 }}>
+                  <Paperclip size={13} style={{ flexShrink: 0 }} />
+                  <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{isVi ? 'Đang gắn kèm log:' : 'Attaching log:'}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
+                    [{taggedLog.service || taggedLog.service_name || (isVi ? 'không rõ' : 'unknown')}] {taggedLog.message}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearTaggedLog?.();
+                    addToast?.(isVi ? 'Đã gỡ log đính kèm' : 'Removed attached log', 'info');
+                  }}
+                  style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', padding: '2px' }}
+                >
+                  <X size={14} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClearTaggedLog?.();
-                  addToast?.(isVi ? 'Đã gỡ log đính kèm' : 'Removed attached log', 'info');
-                }}
-                style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', padding: '2px' }}
-              >
-                <X size={14} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.71rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  {isVi ? 'Nơi nhận:' : 'Send to:'}
+                </span>
+                <select
+                  value={activePeer}
+                  onChange={e => handleSelectConversation(e.target.value)}
+                  style={{
+                    fontSize: '0.72rem',
+                    padding: '0.18rem 0.45rem',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    background: 'var(--bg-card)',
+                    color: 'var(--text-primary)',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="ALL">{isVi ? 'Kênh SRE Chung (Mọi người)' : 'General SRE Channel (All)'}</option>
+                  {chatUsers.map(u => (
+                    <option key={u.username} value={u.username}>
+                      {isVi ? `Nhắn riêng: ${u.displayName || u.username} (@${u.username})` : `Direct: ${u.displayName || u.username} (@${u.username})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
 

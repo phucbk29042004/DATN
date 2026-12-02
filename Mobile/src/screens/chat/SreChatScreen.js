@@ -1,7 +1,9 @@
 import React from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import SreMessengerModal from '../../components/SreMessengerModal';
 
 export default function SreChatScreen() {
-  return <SreMessengerModal visible embedded />;
+  const isFocused = useIsFocused();
+  return <SreMessengerModal visible embedded isActive={isFocused} />;
 }
 

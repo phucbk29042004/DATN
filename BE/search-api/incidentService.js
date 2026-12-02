@@ -8,6 +8,33 @@ import db, { ghiNhatKyHeThong } from '../database/sqlite.js';
 const getIncidentStmt = db.prepare('SELECT * FROM su_co WHERE id = ?');
 const getNotesStmt = db.prepare('SELECT * FROM ghi_chu_su_co WHERE su_co_id = ? ORDER BY thoi_gian_tao ASC');
 
+function serializeSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  try {
+    return JSON.stringify({
+      id: snapshot.id || snapshot.hash_id || null,
+      timestamp: snapshot.timestamp || null,
+      service: snapshot.service || snapshot.service_name || 'unknown-service',
+      level: snapshot.level || 'ERROR',
+      message: snapshot.message || snapshot.content || '',
+      anomaly_score: snapshot.anomaly_score ?? 0.5,
+      detection_method: snapshot.detection_method || null
+    });
+  } catch {
+    return null;
+  }
+}
+
+function parseSnapshot(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Lấy trạng thái của 1 sự cố từ SQLite
  * @param {string} id 
@@ -73,6 +100,15 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
   }
 
   const existing = getIncidentStmt.get(id);
+  const role = String(user.role || '').toLowerCase();
+  if (role !== 'admin') {
+    const assignedTo = String(existing?.nguoi_phu_trach || '').trim().toLowerCase();
+    const actorUsername = String(user.username || '').trim().toLowerCase();
+    const canViewerAck = status === 'ACKNOWLEDGED' && assignedTo && actorUsername && assignedTo === actorUsername;
+    if (!canViewerAck) {
+      throw new Error('Chỉ Quản trị viên hoặc người được phân công (khi tiếp nhận) mới có quyền cập nhật trạng thái');
+    }
+  }
   if (existing && existing.trang_thai === 'RESOLVED' && status === 'NEW') {
     throw new Error('Không thể chuyển ngược sự cố ĐÃ XỬ LÝ về trạng thái MỚI');
   }
@@ -83,6 +119,7 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
   const priority = meta.priority || (existing ? existing.muc_do_uu_tien : 'P2');
   const root_cause = meta.root_cause !== undefined ? meta.root_cause : (existing ? existing.nguyen_nhan_goc : null);
   const action_taken = meta.action_taken !== undefined ? meta.action_taken : (existing ? existing.bien_phap_xu_ly : null);
+  const snapshotJson = serializeSnapshot(meta.snapshot) || (existing ? existing.tom_tat_log : null);
 
   if (status === 'RESOLVED') {
     if (!root_cause || !String(root_cause).trim() || !action_taken || !String(action_taken).trim()) {
@@ -109,8 +146,8 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
   const upsert = db.prepare(`
     INSERT INTO su_co (
       id, trang_thai, muc_do_uu_tien, nguyen_nhan_goc, bien_phap_xu_ly,
-      nguoi_tiep_nhan, thoi_gian_tiep_nhan, nguoi_xu_ly, thoi_gian_xu_ly, ngay_cap_nhat
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      nguoi_tiep_nhan, thoi_gian_tiep_nhan, nguoi_xu_ly, thoi_gian_xu_ly, ngay_cap_nhat, tom_tat_log
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       trang_thai = excluded.trang_thai,
       muc_do_uu_tien = excluded.muc_do_uu_tien,
@@ -120,10 +157,11 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
       thoi_gian_tiep_nhan = excluded.thoi_gian_tiep_nhan,
       nguoi_xu_ly = excluded.nguoi_xu_ly,
       thoi_gian_xu_ly = excluded.thoi_gian_xu_ly,
-      ngay_cap_nhat = excluded.ngay_cap_nhat
+      ngay_cap_nhat = excluded.ngay_cap_nhat,
+      tom_tat_log = COALESCE(excluded.tom_tat_log, su_co.tom_tat_log)
   `);
 
-  upsert.run(id, status, priority, root_cause, action_taken, acknowledgedBy, acknowledgedAt, resolvedBy, resolvedAt, now);
+  upsert.run(id, status, priority, root_cause, action_taken, acknowledgedBy, acknowledgedAt, resolvedBy, resolvedAt, now, snapshotJson);
 
   if (noteText && noteText.trim()) {
     const noteId = `note_${Date.now()}`;
@@ -145,7 +183,7 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
  * @param {string} noteText 
  * @param {string} [noteType] - 'NOTE' | 'INVESTIGATION' | 'RESOLUTION'
  */
-export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE') {
+export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE', snapshot = null) {
   if (!id) throw new Error('Thiếu mã sự cố');
   if (!noteText || !noteText.trim()) {
     throw new Error('Nội dung ghi chú không được để trống');
@@ -155,14 +193,16 @@ export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE')
   const now = new Date().toISOString();
   const userName = user.displayName || user.username || 'Người vận hành hệ thống';
   const noteId = `note_${Date.now()}`;
+  const snapshotJson = serializeSnapshot(snapshot);
 
   if (!existing) {
     db.prepare(`
-      INSERT INTO su_co (id, trang_thai, ngay_cap_nhat)
-      VALUES (?, ?, ?)
-    `).run(id, 'NEW', now);
+      INSERT INTO su_co (id, trang_thai, ngay_cap_nhat, tom_tat_log)
+      VALUES (?, ?, ?, ?)
+    `).run(id, 'NEW', now, snapshotJson);
   } else {
-    db.prepare('UPDATE su_co SET ngay_cap_nhat = ? WHERE id = ?').run(now, id);
+    db.prepare('UPDATE su_co SET ngay_cap_nhat = ?, tom_tat_log = COALESCE(?, tom_tat_log) WHERE id = ?')
+      .run(now, snapshotJson, id);
   }
 
   db.prepare(`
@@ -188,7 +228,7 @@ export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE')
  * @param {string|null} assigneeUsername
  * @param {Object} [actor]
  */
-export function assignIncident(id, assigneeUsername, actor = {}) {
+export function assignIncident(id, assigneeUsername, actor = {}, snapshot = null) {
   if (!id) throw new Error('Thiếu mã sự cố');
   const cleanAssignee = assigneeUsername ? String(assigneeUsername).trim() : '';
   let resolvedAssignee = null;
@@ -204,15 +244,16 @@ export function assignIncident(id, assigneeUsername, actor = {}) {
   const now = new Date().toISOString();
   const actorName = actor.displayName || actor.username || 'Admin';
   const existing = getIncidentStmt.get(id);
+  const snapshotJson = serializeSnapshot(snapshot);
 
   if (!existing) {
     db.prepare(`
-      INSERT INTO su_co (id, trang_thai, nguoi_phu_trach, ngay_cap_nhat)
-      VALUES (?, 'NEW', ?, ?)
-    `).run(id, resolvedAssignee, now);
+      INSERT INTO su_co (id, trang_thai, nguoi_phu_trach, ngay_cap_nhat, tom_tat_log)
+      VALUES (?, 'NEW', ?, ?, ?)
+    `).run(id, resolvedAssignee, now, snapshotJson);
   } else {
-    db.prepare('UPDATE su_co SET nguoi_phu_trach = ?, ngay_cap_nhat = ? WHERE id = ?')
-      .run(resolvedAssignee, now, id);
+    db.prepare('UPDATE su_co SET nguoi_phu_trach = ?, ngay_cap_nhat = ?, tom_tat_log = COALESCE(?, tom_tat_log) WHERE id = ?')
+      .run(resolvedAssignee, now, snapshotJson, id);
   }
 
   const noteId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
@@ -226,6 +267,26 @@ export function assignIncident(id, assigneeUsername, actor = {}) {
 
   ghiNhatKyHeThong(actorName, 'ASSIGN_INCIDENT', 'Incident', { id, assignee: resolvedAssignee });
   return getIncidentState(id);
+}
+
+/**
+ * Lấy danh sách các sự cố đã có tương tác (ACKNOWLEDGED, RESOLVED hoặc đã phân công)
+ * để đảm bảo không bị mất sau khi reload trang.
+ */
+export function getTrackedIncidentRecords() {
+  const rows = db.prepare(`
+    SELECT * FROM su_co
+    WHERE trang_thai IN ('ACKNOWLEDGED', 'RESOLVED')
+       OR (nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != '')
+    ORDER BY ngay_cap_nhat DESC
+    LIMIT 200
+  `).all();
+
+  return rows.map(row => ({
+    id: row.id,
+    snapshot: parseSnapshot(row.tom_tat_log),
+    updatedAt: row.ngay_cap_nhat
+  }));
 }
 
 /**
@@ -250,6 +311,7 @@ export function enrichAnomaliesWithIncidentState(anomalies) {
       acknowledged_at: incidentState.acknowledgedAt,
       resolved_by: incidentState.resolvedBy,
       resolved_at: incidentState.resolvedAt,
+      updated_at: incidentState.updatedAt || null,
       incident_notes: incidentState.notes || []
     };
   });

@@ -2,6 +2,36 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [02/12/2026 10:43] — Đồng Bộ Phân Công & Ghi Chú Sự Cố Realtime, Giữ `Đã Xử Lý` Khi Reload, Sửa Thời Gian Biên Bản, Đính Kèm Log Chat 1-1 & Dữ Liệu Heatmap (Web + BE + Mobile)
+- **Loại**: Khắc phục 5 lỗi luồng nghiệp vụ sự cố, bản đồ nhiệt & chat SRE đồng bộ đa nền tảng
+- **File**: `BE/database/sqlite.js`, `BE/search-api/{incidentService,opensearchQueries,index}.js`, `FE/src/{App,components/IncidentNoteModal,components/SreMessengerModal}.jsx`, `Mobile/src/screens/anomalies/{AnomaliesScreen,IncidentDetailScreen}.js`, `Mobile/src/components/{AnomalyCard,SreMessengerModal}.js`, `tiendo.md`
+- **Mô tả**:
+  1. Phân công & đồng bộ realtime: Khóa nút `Lưu Phân Công` khi chưa chọn/không đổi người phụ trách; phát Socket.IO `incident_updated` & `incident_assigned` đồng bộ ghi chú/trạng thái giữa Quản trị viên ↔ Người xem; cho phép Người xem được giao bấm **Tiếp nhận (`ACKNOWLEDGED`)** và lọc `Giao cho tôi`.
+  2. Giữ sự cố `Đã xử lý` (`RESOLVED`) sau F5: `GET /api/v1/anomalies` truy vấn bổ sung các ID đã lưu trong SQLite (`su_co.tom_tat_log` + OpenSearch `ids`) dù ngoài khung `1h`.
+  3. Sửa thời gian Biên bản nghiệm thu: Bổ sung `resolved_at` vào `handleUpdateAnomalyStatus` (`App.jsx`), format `toLocaleString` (`IncidentNoteModal.jsx`) và thêm dòng `Thời gian xử lý` trên Mobile (`IncidentDetailScreen.js`).
+  4. Chat SRE: Cho phép chọn nhanh `Kênh chung` hoặc gửi riêng từng người (`@username`) ngay trên thẻ log đính kèm (Web & Mobile).
+  5. Chi tiết Bản Đồ Nhiệt: Bổ sung `GET /api/v1/anomalies/heatmap/logs` và gọi API trực tiếp khi bấm ô Heatmap trên Web & Mobile.
+- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`7.29s`), Mobile `esbuild` JSX 4 file 0 lỗi.
+
+### [02/12/2026 09:48] — Gỡ Xuất CSV, Badge Tin Chưa Đọc Theo Người Gửi, Tăng Tông Viền & Chuẩn Hóa Văn Bản Audit Log
+- **Loại**: Nâng cấp trải nghiệm UI/UX, Chat & Dữ liệu Audit Log (Web + Backend + Mobile)
+- **File**: `FE/src/App.jsx`, `FE/src/i18n.js`, `FE/src/index.css`, `FE/src/custom_styles.css`, `FE/src/components/{AdminSettingsModal,CronTab,SreMessengerModal,TabHelpModal}.jsx`, `BE/search-api/index.js`, `BE/tests/api_security.test.js`, `Mobile/src/theme/colors.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/navigation/RootNavigator.js`, `Mobile/src/components/{CustomTabBar,SreMessengerModal}.js`, `Mobile/src/screens/chat/SreChatScreen.js`, `Mobile/src/screens/home/DashboardScreen.js`, `tiendo.md`
+- **Mô tả**:
+  1. Gỡ bỏ hoàn toàn tính năng xuất `.csv` trên Web (`App.jsx`, `AdminSettingsModal.jsx`, `TabHelpModal.jsx`, `i18n.js`), endpoint `/api/v1/export/csv` (`BE/search-api/index.js`) và test CSV tương ứng, giữ nguyên xuất Excel `.xlsx`.
+  2. Badge chưa đọc theo từng người gửi trong `Kênh trao đổi SRE` (`App.jsx`, `SreMessengerModal.jsx`, `AuthContext.js`, `RootNavigator.js`, `SreChatScreen.js`, `DashboardScreen.js`, `CustomTabBar.js`, `Mobile/SreMessengerModal.js`): lưu `unreadByPeer`, hiện số tin chưa đọc trên từng hội thoại và chỉ xóa khi mở đúng cuộc trò chuyện.
+  3. Tăng độ đậm viền tab, bảng, card, modal và input thêm 1 tông (`FE/src/index.css`, `FE/src/custom_styles.css`, `Mobile/src/theme/colors.js`).
+  4. Chuẩn hóa `hanh_dong` trong `/api/v1/audit/logs` (`BE/search-api/index.js`) trả về câu tiếng Việt (không trả mã `LOGIN_SUCCESS`), đồng bộ `mapAuditAction` (`FE/src/i18n.js`) và màu badge/tìm kiếm (`FE/src/components/CronTab.jsx`).
+- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules**, Mobile `esbuild` JSX 7 file 0 lỗi.
+
+### [01/12/2026 11:30] — Chuẩn Hóa Ngôn Ngữ Giao Diện & API Toàn Hệ Thống (Web + Backend + Mobile)
+- **Loại**: Chuẩn hóa ngôn ngữ Việt / Anh theo bảng thuật ngữ thống nhất
+- **File**: Nhóm Web (`FE/src/i18n.js`, `FE/src/App.jsx` và 14 component); Nhóm Backend (`BE/search-api/*`, `BE/tests/api_security.test.js`); Nhóm Mobile (`Mobile/src/*` 16 file), `tiendo.md`
+- **Mô tả**:
+  1. Web (`FE/src`): Chuẩn hóa toàn bộ `i18n.js`, `App.jsx` và 14 component sang hai chế độ VI/EN thuần khiết; định dạng ngày giờ & số theo locale `lang`, thêm tooltip giải thích `P1/P2/P3`, ẩn nhãn `ADMIN/VIEWER` thô.
+  2. Backend (`BE/search-api`): Làm sạch nội dung cảnh báo Discord/Email, Daily Digest và lỗi API sang tiếng Việt thuần; đổi tiêu đề cột CSV sang tiếng Việt kèm UTF-8 BOM (`BE/search-api/index.js`) và cập nhật kiểm thử tương ứng trong `BE/tests/api_security.test.js`.
+  3. Mobile (`Mobile/src`): Làm sạch toàn bộ 16 màn hình/component sang tiếng Việt thuần theo bảng thuật ngữ (Quản trị viên / Người xem, Thông tin / Chú ý / Lỗi / Nghiêm trọng, giữ nguyên `Log`, `Pipeline`, `Collector`, `Parser Worker`).
+- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.91s`), Mobile `esbuild` JSX 16 file 0 lỗi; đã commit riêng 3 nhóm Web / Backend / Mobile.
+
 ### [01/12/2026 10:23] — Bổ Sung Fallback Trích Xuất `Top Mẫu Log (Drain Mining)` Trong `Biểu Đồ Phân Tích`
 - **Loại**: Khắc phục dữ liệu trống card `Top Mẫu Log` khi thiếu field `.keyword` (`getAnomalyAnalytics`)
 - **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `browser_test_issues.md`, `tiendo.md`
@@ -147,60 +177,3 @@
   3. Sửa toàn diện Mobile SRE Chat (payload `content`/`logAttachment`, socket `sre_chat_message`, field tiếng Việt SQLite), khóa nút Viewer trên `AnomalyCard`, sửa lệch format ngày Heatmap Modal (Web + Mobile) và nối dữ liệu thật vào Mobile Pipeline Modal.
   4. Bổ sung bảng SQLite `log_du_phong`, đóng băng `drain_vocab.json`, train sinh `.pkl` thật (`ml:train-hdfs`/`ml:train-bgl`), bỏ hardcode `full_evaluation.js` và viết bộ test tự động `BE/tests/api_security.test.js`.
 - **Kết quả**: `BE` `npm test` đạt **7/7 pass**, `FE` `vite build` thành công (2340 modules), `node --check` & `esbuild` đạt 0 lỗi cú pháp.
-
-### [23/11/2026 09:37] — Tối Ưu Viền Border, Tách Tab SRE Messenger Có Badge, Sửa Lỗi Giờ, Duplicate Key & 413
-- **Loại**: Cải tiến giao diện & Sửa lỗi toàn diện (UI/UX Refactoring, SRE Tab & Bug Fixes)
-- **File**: FE/src/App.jsx, FE/src/custom_styles.css, FE/src/index.css, FE/src/components/CustomDateTimePicker.jsx, FE/src/components/SreMessengerModal.jsx, BE/search-api/index.js, Mobile/src/screens/home/DashboardScreen.js, Mobile/src/theme/colors.js
-- **Mô tả**:
-  1. Đậm viền border của card/table thêm 1 tông (--border-color) và thu gọn khoảng trắng (padding, gaps) trên cả Web và Mobile.
-  2. Tách Kênh Trao Đổi SRE thành Tab riêng trên Sidebar Navigation; xóa nút nổi FAB trùng lặp; tích hợp huy hiệu số tin chưa đọc (1, 2... như Messenger/Zalo) thời gian thực qua Socket.IO trên cả Web và Mobile.
-  3. Thay thế <select> native trong CustomDateTimePicker bằng Custom Dropdown giới hạn chiều cao (max-height 135px) có thanh cuộn, không bị bung dài toàn màn hình.
-  4. Chuẩn hóa key duy nhất (prefix-id-idx) trên tất cả bảng log, anomaly, search và template trong App.jsx, triệt tiêu cảnh báo duplicate key.
-  5. Nâng giới hạn body parser của search-api lên 50MB, khắc phục triệt để lỗi HTTP 413 khi tải ảnh lỗi cho Gemini Multimodal Vision.
-- **Kết quả**: Vite build 100% thành công (0 lỗi), Mobile Babel biên dịch đạt 100%, hệ thống đồng bộ toàn diện Web & Mobile.
-
-### [22/11/2026 16:21] — Đồng Bộ Toàn Bộ 3 Tính Năng Lên Ứng Dụng Di Động: SRE Messenger, Heatmap 24h & AI Vision
-- **Loại**: Đồng bộ tính năng đa nền tảng (Mobile App Feature Parity & Multimodal Upgrade)
-- **File**: `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/components/FloatingAiAssistant.js`, `tiendo.md`
-- **Mô tả**:
-  1. Xây dựng Modal SRE Messenger thời gian thực qua Socket.IO trên Mobile, hỗ trợ đính kèm thẻ log sự cố, tích hợp nút mở trên Header Dashboard và màn hình Chi Tiết Sự Cố.
-  2. Bổ sung tính năng chạm vào từng ô ma trận Heatmap 24h trên Mobile để mở Modal xem danh sách log lỗi trong khung giờ tương ứng.
-  3. Cài đặt `expo-image-picker`, tích hợp tính năng quét và phân tích ảnh lỗi (Multimodal Vision) vào Floating AI Assistant trên Mobile.
-- **Kết quả**: Babel biên dịch 100% thành công trên 5 file (0 lỗi), ứng dụng di động đạt tương thích tính năng 100% với Web Dashboard.
-
-### [22/11/2026 12:28] — Đồng Bộ Kích Thước Nút Select & Sửa Lỗi Z-Index Dropdown Đè Lên Card
-- **Loại**: Tối ưu giao diện & Sửa lỗi hiển thị UI (UI Consistency & Stacking Context Fix)
-- **File**: `FE/src/components/CustomSelect.jsx`, `FE/src/App.jsx`, `FE/src/custom_styles.css`, `tiendo.md`
-- **Mô tả**:
-  1. Gỡ bỏ `select-filter` gây đệm kép, chuẩn hóa `min-height: 40px`, `border-radius: 12px`, padding đồng bộ 100% giữa ô tìm kiếm, CustomSelect và DateTimePicker.
-  2. Bổ sung `zIndex: 100` khi `isOpen` cho `CustomSelect` và `position: relative, zIndex: 20` cho card bộ lọc, triệt tiêu lỗi dropdown menu bị che lấp bởi các thẻ KPI.
-  3. Tinh chỉnh `min-height: auto` cho khung đăng nhập, loại bỏ khoảng trắng thừa.
-- **Kết quả**: Vite build thành công 100% (5.76s, 0 lỗi), giao diện hiển thị đồng nhất và dropdown nổi chuẩn xác.
-
-### [22/11/2026 12:07] — Đồng Bộ Toàn Diện Tài Liệu Hệ Thống: kientruchethong.md, nghiepvu.md & README.md
-- **Loại**: Cập nhật tài liệu kiến trúc & nghiệp vụ (Documentation / System & Business Sync)
-- **File**: `kientruchethong.md`, `nghiepvu.md`, `README.md`, `tiendo.md`
-- **Mô tả**:
-  1. `kientruchethong.md`: Bổ sung Ingestion Fallback Engine và Drain Mining trên dữ liệu thật với Infinite Scroll 10 bản ghi.
-  2. `nghiepvu.md`: Cập nhật bảng RBAC, bổ sung Quy trình 10 SRE Messenger gắn thẻ log sự cố, AI Multimodal Vision và Heatmap 24h Modal.
-  3. `README.md`: Thêm CSDL SQLite Enterprise 8 bảng, SRE Messenger, Ingestion Fallback và trải nghiệm Gemini Vision vào bảng dịch vụ & tính năng nổi bật.
-- **Kết quả**: Cả 3 file tài liệu cốt lõi đã đồng bộ 100% với mã nguồn hiện hành của dự án.
-
-### [22/11/2026 11:33] — Sửa Lỗi ReferenceError MessageSquare & Bổ Sung Chuẩn Autocomplete Cho Form Đăng Nhập
-- **Loại**: Sửa lỗi giao diện & Chuẩn hóa DOM Form (Bug Fix & Accessibility / DOM Standards)
-- **File**: `FE/src/App.jsx`, `FE/src/components/LoginModal.jsx`, `FE/src/components/PasswordChangeModal.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Thêm `MessageSquare` vào danh sách import từ `lucide-react` trong `App.jsx`, khắc phục triệt để lỗi sập trang `ReferenceError: MessageSquare is not defined`.
-  2. Bổ sung `autoComplete="username"` và `autoComplete="current-password"` tại `LoginModal.jsx`, triệt tiêu cảnh báo DOM gợi ý của trình duyệt.
-  3. Thêm `autoComplete="current-password"` và `autoComplete="new-password"` cho các ô nhập tại `PasswordChangeModal.jsx`.
-- **Kết quả**: Vite build thành công 100% trong 8.94s (0 lỗi), giao diện mượt mà và form đạt chuẩn bảo mật W3C/DOM.
-
-### [22/11/2026 11:20] — Cập Nhật Toàn Diện File Đề Cương Chi Tiết (CapNhat.docx) Khớp 100% Tính Năng Dự Án
-- **Loại**: Cập nhật tài liệu đề cương tốt nghiệp & Bảo toàn định dạng (Academic Documentation & Zero-Style-Drift)
-- **File**: `DATN_DeCuongChiTiet_HuynhNgocPhuc_1150070035_CapNhat.docx`, `tiendo.md`
-- **Mô tả**:
-  1. Cập nhật mục tiêu, nhiệm vụ và sản phẩm dự kiến (P73, P81, P114, P116) bổ sung đầy đủ: Drain Mining trên dữ liệu thật, Infinite Scroll, CustomSelect Dark Mode, Ingestion Fallback, Heatmap 24h & Modal chi tiết lỗi, SRE Messenger và AI Copilot Multimodal Vision.
-  2. Bổ sung cấu trúc đề cương chi tiết (P133, P134, P136, P138, P139, P149, P150, P154) khớp chuẩn với CSDL SQLite 8 bảng, Socket.IO Realtime Engine, Google Gemini Multimodal Vision, đồng bộ Anomaly Events và Expo Mobile App.
-  3. Cập nhật Bảng kế hoạch 15 tuần (Table 0, Rows 10, 11, 12) phản ánh chính xác các module đã xây dựng.
-  4. Can thiệp trực tiếp thẻ XML `<w:t>` bảo toàn 100% font chữ Times New Roman, cỡ chữ, bảng biểu, lề trang và style nguyên bản.
-- **Kết quả**: File DOCX cập nhật hoàn hảo, không lệch bất kỳ định dạng nào, nội dung đồng bộ tuyệt đối với mã nguồn.

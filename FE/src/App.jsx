@@ -6,7 +6,7 @@ import {
   BarChart2, ShieldAlert, CheckCircle, Clock, Zap,
   Filter, Sun, Moon, Globe, Cpu, Menu, X,
   ChevronRight, ChevronDown, Home, TrendingUp, TrendingDown, RefreshCw, Calendar,
-  Settings, Download, Send, FileText, Eye, Shield, LogIn, LogOut,
+  Settings, Send, FileText, Eye, Shield, LogIn, LogOut,
   BellOff, Plus, Trash2, Check, KeyRound, ListFilter,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, HelpCircle, Play, Pause, FileSpreadsheet,
   BarChart3, CalendarClock, Server, MessageSquare, User, Users, UserCheck
@@ -211,12 +211,28 @@ export default function App() {
   const [displayedTemplatesCount, setDisplayedTemplatesCount] = useState(20);
 
   // ── SRE Messenger & Tagged Log ──
-  const [unreadSreCount, setUnreadSreCount] = useState(0);
+  const [unreadSreByPeer, setUnreadSreByPeer] = useState({});
+  const unreadSreCount = Object.values(unreadSreByPeer).reduce((sum, n) => sum + (Number(n) || 0), 0);
   const [taggedLogForChat, setTaggedLogForChat] = useState(null);
   const activeTabRef = useRef(activeTab);
+  const activeSrePeerRef = useRef(null);
   useEffect(() => {
     activeTabRef.current = activeTab;
+    if (activeTab !== 'sre-chat') {
+      activeSrePeerRef.current = null;
+    }
   }, [activeTab]);
+
+  const markSrePeerRead = useCallback((peerKey) => {
+    if (!peerKey) return;
+    setUnreadSreByPeer(prev => {
+      const matchKey = Object.keys(prev).find(k => k.toLowerCase() === peerKey.toLowerCase());
+      if (!matchKey) return prev;
+      const next = { ...prev };
+      delete next[matchKey];
+      return next;
+    });
+  }, []);
   const defaultSearchRef = useRef(true);
   useEffect(() => {
     defaultSearchRef.current = !searchQuery && searchLevel === 'ALL' && !searchFrom && !searchTo;
@@ -224,6 +240,22 @@ export default function App() {
 
   // ── Heatmap Modal & Selection ──
   const [selectedHeatmapCell, setSelectedHeatmapCell] = useState(null);
+  const [heatmapCellLogs, setHeatmapCellLogs] = useState([]);
+  const [heatmapCellLoading, setHeatmapCellLoading] = useState(false);
+  const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
+
+  const buildIncidentSnapshot = useCallback((item) => {
+    if (!item) return null;
+    return {
+      id: item.id || item.hash_id || null,
+      timestamp: item.timestamp || null,
+      service: item.service || item.service_name || 'unknown-service',
+      level: item.level || 'ERROR',
+      message: item.message || item.content || '',
+      anomaly_score: item.anomaly_score ?? 0.5,
+      detection_method: item.detection_method || null
+    };
+  }, []);
 
   // ── Selected Log for Modal Inspection ──
   const [selectedLog, setSelectedLog] = useState(null);
@@ -345,6 +377,9 @@ export default function App() {
 
   const handleUpdateAnomalyStatus = async (anomalyId, newStatus, meta = {}) => {
     const token = getAuthToken();
+    const targetItem =
+      (anomalies?.anomalies || []).find(a => (a.id || a.hash_id) === anomalyId) ||
+      (noteModalAnomaly && (noteModalAnomaly.id || noteModalAnomaly.hash_id) === anomalyId ? noteModalAnomaly : null);
     try {
       const res = await fetch(`${API_BASE}/anomalies/${anomalyId}/status`, {
         method: 'PATCH',
@@ -357,7 +392,8 @@ export default function App() {
           note: meta.note,
           priority: meta.priority,
           root_cause: meta.root_cause,
-          action_taken: meta.action_taken
+          action_taken: meta.action_taken,
+          snapshot: buildIncidentSnapshot(targetItem)
         })
       });
       const data = await safeParseJson(res, isVi ? 'Không thể cập nhật trạng thái sự cố' : 'Failed to update incident status');
@@ -376,7 +412,9 @@ export default function App() {
                   root_cause: data.incident?.root_cause || a.root_cause,
                   action_taken: data.incident?.action_taken || a.action_taken,
                   acknowledged_by: data.incident?.acknowledgedBy,
+                  acknowledged_at: data.incident?.acknowledgedAt,
                   resolved_by: data.incident?.resolvedBy,
+                  resolved_at: data.incident?.resolvedAt,
                   incident_notes: data.incident?.notes || a.incident_notes
                 };
               }
@@ -392,7 +430,9 @@ export default function App() {
             root_cause: data.incident?.root_cause || prev.root_cause,
             action_taken: data.incident?.action_taken || prev.action_taken,
             acknowledged_by: data.incident?.acknowledgedBy,
+            acknowledged_at: data.incident?.acknowledgedAt,
             resolved_by: data.incident?.resolvedBy,
+            resolved_at: data.incident?.resolvedAt,
             incident_notes: data.incident?.notes || prev.incident_notes
           }));
         }
@@ -410,8 +450,12 @@ export default function App() {
     }
   };
 
-  const handleAssignIncident = async (anomalyId, assignee) => {
+  const handleAssignIncident = async (anomalyId, assignee, itemOverride = null) => {
     const token = getAuthToken();
+    const targetItem =
+      itemOverride ||
+      (anomalies?.anomalies || []).find(a => (a.id || a.hash_id) === anomalyId) ||
+      (noteModalAnomaly && (noteModalAnomaly.id || noteModalAnomaly.hash_id) === anomalyId ? noteModalAnomaly : null);
     try {
       const res = await fetch(`${API_BASE}/anomalies/${anomalyId}/assignee`, {
         method: 'PATCH',
@@ -419,7 +463,10 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ assignee })
+        body: JSON.stringify({
+          assignee,
+          snapshot: buildIncidentSnapshot(targetItem)
+        })
       });
       const data = await safeParseJson(res, isVi ? 'Không thể giao xử lý sự cố' : 'Failed to assign incident');
       if (!res.ok) {
@@ -458,6 +505,9 @@ export default function App() {
 
   const handleAddIncidentNote = async (anomalyId, noteText, noteType = 'NOTE') => {
     const token = getAuthToken();
+    const targetItem =
+      (anomalies?.anomalies || []).find(a => (a.id || a.hash_id) === anomalyId) ||
+      (noteModalAnomaly && (noteModalAnomaly.id || noteModalAnomaly.hash_id) === anomalyId ? noteModalAnomaly : null);
     try {
       const res = await fetch(`${API_BASE}/anomalies/${anomalyId}/notes`, {
         method: 'POST',
@@ -465,7 +515,11 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ note: noteText, type: noteType })
+        body: JSON.stringify({
+          note: noteText,
+          type: noteType,
+          snapshot: buildIncidentSnapshot(targetItem)
+        })
       });
       const data = await safeParseJson(res, isVi ? 'Không thể lưu ghi chú' : 'Failed to save note');
       if (res.ok) {
@@ -505,7 +559,7 @@ export default function App() {
     setCurrentUser(null);
     setActiveTab('overview');
     setIsReportMenuOpen(true);
-    setUnreadSreCount(0);
+    setUnreadSreByPeer({});
     setIsAdminDropdownOpen(false);
     addToast(isVi ? 'Đã đăng xuất tài khoản' : 'Signed out successfully', 'info');
   };
@@ -720,31 +774,6 @@ export default function App() {
     }
   };
 
-  const handleExportCsv = async (type = 'anomalies') => {
-    const token = getAuthToken();
-    try {
-      const res = await fetch(`${API_BASE}/export/csv?type=${encodeURIComponent(type)}`, {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `logpulse_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      addToast(lang === 'vi' ? 'Đã xuất báo cáo CSV thành công' : 'Exported CSV report successfully', 'success');
-    } catch (err) {
-      addToast(lang === 'vi' ? `Lỗi xuất CSV: ${err.message}` : `CSV export failed: ${err.message}`, 'error');
-    }
-  };
-
   const handleGenerateSampleLogs = async () => {
     setIsGeneratingLogs(true);
     addToast(isVi ? 'Đang phát sinh 35 log mẫu vào pipeline...' : 'Pumping 35 sample logs to pipeline...', 'info');
@@ -891,13 +920,79 @@ export default function App() {
       });
     });
 
-    // Lắng nghe tin nhắn mới từ Kênh Trao Đổi SRE để hiển thị badge thông báo số tin chưa đọc
+    // Lắng nghe tin nhắn mới từ Kênh Trao Đổi SRE để hiển thị badge thông báo số tin chưa đọc theo từng người gửi/kênh
     socket.on('sre_chat_message', (msg) => {
-      const sender = String(msg?.nguoi_gui || '').toLowerCase();
-      const me = String(currentUser?.username || '').toLowerCase();
-      if (activeTabRef.current !== 'sre-chat' && (!me || sender !== me)) {
-        setUnreadSreCount(prev => prev + 1);
+      const sender = String(msg?.nguoi_gui || '').trim();
+      const me = String(currentUser?.username || '').trim();
+      if (me && sender.toLowerCase() === me.toLowerCase()) return;
+
+      const recipient = String(msg?.nguoi_nhan || 'ALL').trim();
+      const isDm = recipient.toUpperCase() !== 'ALL';
+      if (isDm && me && recipient.toLowerCase() !== me.toLowerCase()) return;
+
+      const threadKey = isDm ? (sender || recipient) : 'ALL';
+      const isViewingThisThread =
+        activeTabRef.current === 'sre-chat' &&
+        activeSrePeerRef.current &&
+        activeSrePeerRef.current.toLowerCase() === threadKey.toLowerCase();
+
+      if (!isViewingThisThread) {
+        setUnreadSreByPeer(prev => {
+          const existingKey = Object.keys(prev).find(k => k.toLowerCase() === threadKey.toLowerCase()) || threadKey;
+          return { ...prev, [existingKey]: (prev[existingKey] || 0) + 1 };
+        });
       }
+    });
+
+    socket.on('incident_updated', (payload) => {
+      const incId = payload?.incidentId;
+      const inc = payload?.incident;
+      if (!incId || !inc) return;
+      const patchIncident = (item) => ({
+        ...item,
+        incident_status: inc.status || item.incident_status,
+        incident_priority: inc.priority || item.incident_priority,
+        assigned_to: inc.assignedTo !== undefined ? inc.assignedTo : item.assigned_to,
+        root_cause: inc.root_cause !== undefined ? inc.root_cause : item.root_cause,
+        action_taken: inc.action_taken !== undefined ? inc.action_taken : item.action_taken,
+        acknowledged_by: inc.acknowledgedBy !== undefined ? inc.acknowledgedBy : item.acknowledged_by,
+        acknowledged_at: inc.acknowledgedAt !== undefined ? inc.acknowledgedAt : item.acknowledged_at,
+        resolved_by: inc.resolvedBy !== undefined ? inc.resolvedBy : item.resolved_by,
+        resolved_at: inc.resolvedAt !== undefined ? inc.resolvedAt : item.resolved_at,
+        incident_notes: Array.isArray(inc.notes) ? inc.notes : item.incident_notes
+      });
+
+      setAnomalies(prev => {
+        if (!prev?.anomalies) return prev;
+        return {
+          ...prev,
+          anomalies: prev.anomalies.map(a => ((a.id || a.hash_id) === incId ? patchIncident(a) : a))
+        };
+      });
+      setNoteModalAnomaly(prev => (prev && (prev.id || prev.hash_id) === incId ? patchIncident(prev) : prev));
+
+      const me = String(currentUser?.username || '').toLowerCase();
+      const actorU = String(payload?.actorUsername || '').toLowerCase();
+      if (payload?.action === 'NOTE' && payload?.note && actorU && actorU !== me) {
+        addToast(
+          isVi
+            ? `${payload.actor || actorU} vừa thêm ghi chú sự cố`
+            : `${payload.actor || actorU} added an incident note`,
+          'info'
+        );
+      }
+    });
+
+    socket.on('incident_assigned', (payload) => {
+      const me = String(currentUser?.username || '').toLowerCase();
+      if (!payload?.assignee || !me || String(payload.assignee).toLowerCase() !== me) return;
+      addToast(
+        isVi
+          ? `Bạn được ${payload.assignedBy || 'Quản trị viên'} giao phụ trách sự cố${payload.service ? ` [${payload.service}]` : ''}`
+          : `Assigned incident${payload.service ? ` [${payload.service}]` : ''} by ${payload.assignedBy || 'Admin'}`,
+        'warning'
+      );
+      fetchAnomalies();
     });
 
     return () => socket.disconnect();
@@ -1169,9 +1264,6 @@ export default function App() {
     if (id !== 'overview') {
       setIsReportMenuOpen(true);
     }
-    if (id === 'sre-chat') {
-      setUnreadSreCount(0);
-    }
     setSidebarOpen(false);
   };
 
@@ -1187,7 +1279,7 @@ export default function App() {
             setCurrentUser(user);
             setActiveTab('overview');
             setIsReportMenuOpen(true);
-            setUnreadSreCount(0);
+            setUnreadSreByPeer({});
             addToast(
               isVi
                 ? `Đăng nhập thành công! Xin chào ${user.displayName}`
@@ -2233,6 +2325,44 @@ export default function App() {
                       </button>
                     );
                   })}
+                  {currentUser?.username && (
+                    (() => {
+                      const myAssignedCount = (anomalies?.anomalies || []).filter(
+                        a => a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase() && (a.incident_status || 'NEW') !== 'RESOLVED'
+                      ).length;
+                      return (
+                        <button
+                          type="button"
+                          className="toggle-btn"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.28rem 0.75rem',
+                            fontSize: '0.78rem',
+                            fontWeight: assignedToMeOnly ? 700 : 500,
+                            borderRadius: '999px',
+                            borderColor: assignedToMeOnly ? '#3b82f6' : 'var(--border-color)',
+                            background: assignedToMeOnly ? 'rgba(59, 130, 246, 0.16)' : 'transparent',
+                            color: assignedToMeOnly ? '#3b82f6' : 'var(--text-secondary)',
+                            boxShadow: 'none'
+                          }}
+                          onClick={() => {
+                            setAssignedToMeOnly(prev => !prev);
+                            setVisibleAnomalyCount(10);
+                          }}
+                        >
+                          <UserCheck size={13} />
+                          <span>{isVi ? 'Giao cho tôi' : 'Assigned to me'}</span>
+                          {myAssignedCount > 0 && (
+                            <span style={{ background: '#3b82f6', color: '#fff', borderRadius: '999px', padding: '0 6px', fontSize: '0.68rem', fontWeight: 800 }}>
+                              {myAssignedCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })()
+                  )}
                 </div>
 
                 {anomalyLoading ? (
@@ -2241,9 +2371,14 @@ export default function App() {
                   </div>
                 ) : anomalies && anomalies.anomalies.length > 0 ? (
                   (() => {
-                    const filteredAnomalies = anomalies.anomalies.filter(
-                      a => anomalyStatusFilter === 'ALL' || (a.incident_status || 'NEW') === anomalyStatusFilter
-                    );
+                    const filteredAnomalies = anomalies.anomalies.filter(a => {
+                      if (anomalyStatusFilter !== 'ALL' && (a.incident_status || 'NEW') !== anomalyStatusFilter) return false;
+                      if (assignedToMeOnly) {
+                        const me = String(currentUser?.username || '').toLowerCase();
+                        if (!me || !a.assigned_to || a.assigned_to.toLowerCase() !== me) return false;
+                      }
+                      return true;
+                    });
                     return (
                       <div
                         className="table-container"
@@ -2319,9 +2454,9 @@ export default function App() {
                                         </span>
                                       )}
 
-                                      {/* Action Button (Admin only) */}
-                                      {status !== 'RESOLVED' && currentUser?.role === 'admin' && (
-                                        status === 'ACKNOWLEDGED' ? (
+                                      {/* Action Button (Admin hoặc Viewer được giao tiếp nhận xử lý) */}
+                                      {status !== 'RESOLVED' && (
+                                        status === 'ACKNOWLEDGED' && currentUser?.role === 'admin' ? (
                                           <button
                                             className="lifecycle-action-btn"
                                             style={{ color: '#10b981', borderColor: 'rgba(16,185,129,0.4)' }}
@@ -2330,7 +2465,10 @@ export default function App() {
                                           >
                                             <Check size={11} /> {t.btnResolve}
                                           </button>
-                                        ) : (
+                                        ) : status === 'NEW' && (
+                                          currentUser?.role === 'admin' ||
+                                          (currentUser?.username && a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase())
+                                        ) ? (
                                           <button
                                             className="lifecycle-action-btn"
                                             style={{ color: '#f59e0b', borderColor: 'rgba(245,158,11,0.4)' }}
@@ -2339,7 +2477,7 @@ export default function App() {
                                           >
                                             <Eye size={11} /> {t.btnAck}
                                           </button>
-                                        )
+                                        ) : null
                                       )}
 
                                       {/* Note Button */}
@@ -2769,9 +2907,29 @@ export default function App() {
                                       <div
                                         key={h}
                                         className="heatmap-cell"
-                                        onClick={() => {
+                                        onClick={async () => {
                                           if (count > 0) {
                                             setSelectedHeatmapCell({ date, hour: h, count });
+                                            setHeatmapCellLogs([]);
+                                            setHeatmapCellLoading(true);
+                                            try {
+                                              const rangeMap = { '1h': 3600000, '6h': 21600000, '24h': 86400000, '7d': 604800000 };
+                                              const ms = rangeMap[analyticsTimeRange] || 86400000;
+                                              const fromIso = new Date(Date.now() - ms).toISOString();
+                                              const toIso = new Date().toISOString();
+                                              let qUrl = `${API_BASE}/anomalies/heatmap/logs?date=${encodeURIComponent(date)}&hour=${h}&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`;
+                                              if (analyticsServiceFilter) qUrl += `&service=${encodeURIComponent(analyticsServiceFilter)}`;
+                                              if (analyticsLevelFilter) qUrl += `&level=${encodeURIComponent(analyticsLevelFilter)}`;
+                                              const resp = await fetch(qUrl);
+                                              if (resp.ok) {
+                                                const payload = await safeParseJson(resp);
+                                                setHeatmapCellLogs(payload?.logs || []);
+                                              }
+                                            } catch {
+                                              setHeatmapCellLogs([]);
+                                            } finally {
+                                              setHeatmapCellLoading(false);
+                                            }
                                           }
                                         }}
                                         style={{
@@ -3080,9 +3238,6 @@ export default function App() {
                         : `Results: ${formatNumberByLang(searchResults.total, lang)} logs`}
                     </span>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                      <button className="users-action-pill btn-tone-cyan" onClick={() => handleExportCsv('logs')}>
-                        <Download size={14} /> {isVi ? 'Xuất CSV (.csv)' : 'Export CSV'}
-                      </button>
                       <button className="users-action-pill btn-tone-teal" onClick={() => handleExportExcel('logs')}>
                         <FileSpreadsheet size={14} /> {isVi ? 'Xuất Excel (.xlsx)' : 'Export Excel'}
                       </button>
@@ -3495,6 +3650,11 @@ export default function App() {
                 onClearTaggedLog={() => setTaggedLogForChat(null)}
                 onInspectLog={log => setSelectedLog(log)}
                 usersRefreshKey={usersRefreshKey}
+                unreadByPeer={unreadSreByPeer}
+                onMarkPeerRead={markSrePeerRead}
+                onActivePeerChange={(peerKey) => {
+                  activeSrePeerRef.current = peerKey;
+                }}
                 lang={lang}
                 addToast={addToast}
               />
@@ -3656,7 +3816,6 @@ export default function App() {
                       onClick={() => {
                         setTaggedLogForChat(selectedLog);
                         setActiveTab('sre-chat');
-                        setUnreadSreCount(0);
                         setSelectedLog(null);
                         setShowRawLogJson(false);
                         addToast(isVi ? 'Đã đính kèm thẻ log vào Kênh Chat SRE' : 'Log attached to SRE Chat', 'success');
@@ -3697,25 +3856,31 @@ export default function App() {
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
                 {isVi ? 'Danh sách các sự cố lỗi ghi nhận trong khung giờ đã chọn từ hệ thống:' : 'Error incidents recorded in the selected hour:'}
               </p>
-              {(() => {
-                const cellLogs = (anomalies?.anomalies || []).filter(a => {
-                  if (!a.timestamp) return false;
-                  const d = new Date(a.timestamp);
-                  const pad = n => String(n).padStart(2, '0');
-                  const dateShort = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
-                  const dateFull = `${dateShort}/${d.getFullYear()}`;
-                  const dateIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-                  const target = selectedHeatmapCell.date;
-                  const hour = d.getHours();
-                  return (dateShort === target || dateFull === target || dateIso === target) && hour === selectedHeatmapCell.hour;
-                });
+              {heatmapCellLoading ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {[1, 2, 3].map(i => <Skeleton key={i} height="3rem" />)}
+                </div>
+              ) : (() => {
+                const cellLogs = heatmapCellLogs.length > 0
+                  ? heatmapCellLogs
+                  : (anomalies?.anomalies || []).filter(a => {
+                      if (!a.timestamp) return false;
+                      const d = new Date(a.timestamp);
+                      const pad = n => String(n).padStart(2, '0');
+                      const dateShort = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+                      const dateFull = `${dateShort}/${d.getFullYear()}`;
+                      const dateIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+                      const target = selectedHeatmapCell.date;
+                      const hour = d.getHours();
+                      return (dateShort === target || dateFull === target || dateIso === target) && hour === selectedHeatmapCell.hour;
+                    });
 
                 if (cellLogs.length === 0) {
                   return (
                     <div style={{ padding: '1rem', background: 'var(--bg-input)', borderRadius: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       {isVi
-                        ? 'Không tìm thấy bản ghi chi tiết trong bộ đệm gần nhất (đã được lưu trữ dài hạn tại OpenSearch).'
-                        : 'No detailed records found in the recent buffer (archived in OpenSearch).'}
+                        ? 'Không tìm thấy bản ghi chi tiết trong khung giờ này (có thể dữ liệu đã được xoay vòng trên OpenSearch).'
+                        : 'No detailed records found in this time window.'}
                     </div>
                   );
                 }
@@ -3736,13 +3901,20 @@ export default function App() {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
-                          <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>{log.service}</span>
-                          <span className="badge badge-error" style={{ fontSize: '0.65rem' }}>
-                            {LEVEL_MAP[lang]?.[(log.level || 'INFO').toUpperCase()] || log.level}
-                          </span>
+                          <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>{log.service || log.service_name || 'unknown-service'}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            {log.timestamp && (
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                                {new Date(log.timestamp).toLocaleTimeString(getLocaleCode(lang))}
+                              </span>
+                            )}
+                            <span className="badge badge-error" style={{ fontSize: '0.65rem' }}>
+                              {LEVEL_MAP[lang]?.[(log.level || 'ERROR').toUpperCase()] || log.level}
+                            </span>
+                          </div>
                         </div>
                         <div style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--text-primary)' }}>
-                          {log.message}
+                          {log.message || log.content}
                         </div>
                       </div>
                     ))}
@@ -3772,7 +3944,7 @@ export default function App() {
           setCurrentUser(u);
           setActiveTab('overview');
           setIsReportMenuOpen(true);
-          setUnreadSreCount(0);
+          setUnreadSreByPeer({});
           addToast(
             isVi
               ? `Chào mừng ${u.displayName} (${mapRoleLabel(u.role, lang)})`
@@ -3821,7 +3993,6 @@ export default function App() {
         isCleaningRetention={isCleaningRetention}
         currentUser={currentUser}
         formatVnDateTime={(ts) => formatDateTimeByLang(ts, lang)}
-        handleExportCsv={handleExportCsv}
         handleExportExcel={handleExportExcel}
       />
 

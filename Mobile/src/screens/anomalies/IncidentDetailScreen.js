@@ -115,11 +115,29 @@ export default function IncidentDetailScreen({ route, navigation }) {
 
   const handleAssignUser = async (assigneeUsername) => {
     if (updatingStatus) return;
+    if (assigneeUsername && anomaly.assigned_to && String(assigneeUsername).toLowerCase() === String(anomaly.assigned_to).toLowerCase()) {
+      setAssignModalOpen(false);
+      return;
+    }
+    if (!assigneeUsername && !anomaly.assigned_to) {
+      setAssignModalOpen(false);
+      return;
+    }
     setUpdatingStatus(true);
     try {
       const res = await apiClient(`/anomalies/${incidentId}/assignee`, {
         method: 'PATCH',
-        body: JSON.stringify({ assignee: assigneeUsername || null }),
+        body: JSON.stringify({
+          assignee: assigneeUsername || null,
+          snapshot: {
+            id: incidentId,
+            timestamp: anomaly.timestamp || null,
+            service: anomaly.service || anomaly.service_name || 'unknown-service',
+            level: anomaly.level || 'ERROR',
+            message: anomaly.message || anomaly.content || '',
+            anomaly_score: anomaly.anomaly_score ?? 0.5,
+          },
+        }),
       });
       const updated = res.incident || {};
       setAnomaly((prev) => ({
@@ -151,6 +169,14 @@ export default function IncidentDetailScreen({ route, navigation }) {
         body: JSON.stringify({
           note: newNoteText.trim(),
           type: isAdmin ? 'ADMIN_NOTE' : 'INVESTIGATION',
+          snapshot: {
+            id: incidentId,
+            timestamp: anomaly.timestamp || null,
+            service: anomaly.service || anomaly.service_name || 'unknown-service',
+            level: anomaly.level || 'ERROR',
+            message: anomaly.message || anomaly.content || '',
+            anomaly_score: anomaly.anomaly_score ?? 0.5,
+          },
         }),
       });
 
@@ -333,35 +359,53 @@ export default function IncidentDetailScreen({ route, navigation }) {
                 {anomaly.resolved_by || anomaly.acknowledged_by || 'Quản trị viên'}
               </Text>
             </View>
+            <View style={styles.reportRow}>
+              <Text style={[styles.reportLabel, { color: colors.textSecondary }]}>Thời gian xử lý:</Text>
+              <Text style={[styles.reportVal, { color: colors.text }]}>
+                {anomaly.resolved_at ? new Date(anomaly.resolved_at).toLocaleString('vi-VN') : '—'}
+              </Text>
+            </View>
           </View>
         )}
 
-        {/* ADMIN ACTION BUTTONS (Tiếp nhận / Giải quyết) */}
-        {isAdmin && status !== 'RESOLVED' && (
-          <View style={[styles.actionPanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {status === 'NEW' ? (
-              <TouchableOpacity
-                style={[styles.btnAction, { backgroundColor: '#f59e0b' }]}
-                onPress={handleAcknowledge}
-                disabled={updatingStatus}
-                activeOpacity={0.8}
-              >
-                <Eye size={15} color="#ffffff" />
-                <Text style={styles.btnActionText}>Tiếp Nhận Xử Lý Sự Cố</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[styles.btnAction, { backgroundColor: '#10b981' }]}
-                onPress={() => setResolveModalOpen(true)}
-                disabled={updatingStatus}
-                activeOpacity={0.8}
-              >
-                <Check size={15} color="#ffffff" />
-                <Text style={styles.btnActionText}>Hoàn Tất Biên Bản</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+        {/* ACTION BUTTONS (Admin thao tác toàn bộ; Người xem được phân công được Tiếp nhận) */}
+        {(() => {
+          const isAssignedViewer = Boolean(
+            currentUser?.username &&
+            anomaly.assigned_to &&
+            String(currentUser.username).toLowerCase() === String(anomaly.assigned_to).toLowerCase()
+          );
+          if (status === 'RESOLVED' || (!isAdmin && !isAssignedViewer)) return null;
+          return (
+            <View style={[styles.actionPanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {status === 'NEW' ? (
+                <TouchableOpacity
+                  style={[styles.btnAction, { backgroundColor: '#f59e0b' }]}
+                  onPress={handleAcknowledge}
+                  disabled={updatingStatus}
+                  activeOpacity={0.8}
+                >
+                  <Eye size={15} color="#ffffff" />
+                  <Text style={styles.btnActionText}>Tiếp Nhận Xử Lý Sự Cố</Text>
+                </TouchableOpacity>
+              ) : isAdmin ? (
+                <TouchableOpacity
+                  style={[styles.btnAction, { backgroundColor: '#10b981' }]}
+                  onPress={() => setResolveModalOpen(true)}
+                  disabled={updatingStatus}
+                  activeOpacity={0.8}
+                >
+                  <Check size={15} color="#ffffff" />
+                  <Text style={styles.btnActionText}>Hoàn Tất Biên Bản</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '600', textAlign: 'center', paddingVertical: 6 }}>
+                  Đã tiếp nhận — hãy thêm ghi chú tiến độ để Quản trị viên nghiệm thu
+                </Text>
+              )}
+            </View>
+          );
+        })()}
 
         {/* Admin Giao Việc Sự Cố */}
         {isAdmin && (
@@ -572,19 +616,21 @@ export default function IncidentDetailScreen({ route, navigation }) {
               <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
             ) : (
               <ScrollView style={{ maxHeight: 320, marginBottom: 16 }}>
-                <TouchableOpacity
-                  style={[
-                    styles.choicePill,
-                    {
-                      backgroundColor: !anomaly.assigned_to ? colors.primaryLight : colors.surfaceVariant,
-                      borderColor: !anomaly.assigned_to ? (colors.link || colors.primary) : colors.borderSubtle,
-                      marginBottom: 8,
-                    },
-                  ]}
-                  onPress={() => handleAssignUser(null)}
-                >
-                  <Text style={[styles.choiceText, { color: colors.text }]}>-- Chưa phân công (Gỡ giao việc) --</Text>
-                </TouchableOpacity>
+                {anomaly.assigned_to && (
+                  <TouchableOpacity
+                    style={[
+                      styles.choicePill,
+                      {
+                        backgroundColor: colors.surfaceVariant,
+                        borderColor: colors.borderSubtle,
+                        marginBottom: 8,
+                      },
+                    ]}
+                    onPress={() => handleAssignUser(null)}
+                  >
+                    <Text style={[styles.choiceText, { color: colors.danger || '#ef4444' }]}>-- Gỡ phân công hiện tại --</Text>
+                  </TouchableOpacity>
+                )}
                 {assignUsers.map((u) => {
                   const selected = anomaly.assigned_to && anomaly.assigned_to.toLowerCase() === u.username.toLowerCase();
                   return (

@@ -12,8 +12,10 @@ import {
   getLogStats,
   getKpiStats,
   getRecentAnomalies,
+  getAnomaliesByIds,
   getDrainTemplates,
   getAnomalyAnalytics,
+  getHeatmapCellLogs,
   incrementDynamicTotalLogs,
   recordRuntimeAnomaly
 } from './opensearchQueries.js';
@@ -22,7 +24,7 @@ import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaint
 import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken } from '../database/sqlite.js';
 import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
-import { updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
+import { getIncidentState, getTrackedIncidentRecords, updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
 import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs } from './cronService.js';
 import { sendChatPushNotification, sendIncidentAssignedPush } from './pushService.js';
 import { uploadAvatarToCloudinary } from './cloudinaryService.js';
@@ -492,11 +494,39 @@ app.get('/api/v1/anomalies', async (req, res) => {
       size: parseInt(size, 10)
     });
 
+    // Giữ lại các sự cố đã tiếp nhận / đã xử lý / đã phân công dù ngoài khung 1h hoặc top 50 mới nhất
+    const baseAnomalies = Array.isArray(result.anomalies) ? result.anomalies : [];
+    const seenIds = new Set(baseAnomalies.map(a => String(a.id || a.hash_id || a._id || '')).filter(Boolean));
+    const trackedRecords = getTrackedIncidentRecords();
+    const missingRecords = trackedRecords.filter(r => r.id && !seenIds.has(String(r.id)));
+
+    let extraAnomalies = [];
+    if (missingRecords.length > 0) {
+      const fetchedExtras = await getAnomaliesByIds(missingRecords.map(r => r.id));
+      const fetchedMap = new Map(fetchedExtras.map(item => [String(item.id || item.hash_id || item._id), item]));
+      for (const rec of missingRecords) {
+        const hit = fetchedMap.get(String(rec.id));
+        if (hit) {
+          extraAnomalies.push(hit);
+        } else if (rec.snapshot) {
+          extraAnomalies.push({
+            id: rec.id,
+            timestamp: rec.snapshot.timestamp || rec.updatedAt,
+            service: rec.snapshot.service || 'unknown-service',
+            level: rec.snapshot.level || 'ERROR',
+            message: rec.snapshot.message || '(Sự cố đã lưu)',
+            anomaly_score: rec.snapshot.anomaly_score ?? 0.5,
+            detection_method: rec.snapshot.detection_method || null
+          });
+        }
+      }
+    }
+
     // Bổ sung thông tin vòng đời sự cố (NEW / ACKNOWLEDGED / RESOLVED, notes)
-    const enriched = enrichAnomaliesWithIncidentState(result.anomalies);
+    const enriched = enrichAnomaliesWithIncidentState([...baseAnomalies, ...extraAnomalies]);
 
     return res.status(200).json({
-      total: result.total,
+      total: Math.max(result.total || 0, enriched.length),
       anomalies: enriched
     });
   } catch (error) {
@@ -509,15 +539,25 @@ app.get('/api/v1/anomalies', async (req, res) => {
 /**
  * Cập nhật trạng thái sự cố (NEW -> ACKNOWLEDGED -> RESOLVED)
  * PATCH /api/v1/anomalies/:id/status
+ * - Admin: thao tác mọi chuyển trạng thái
+ * - Viewer được phân công: được phép chuyển NEW -> ACKNOWLEDGED (Tiếp nhận xử lý)
  */
-app.patch('/api/v1/anomalies/:id/status', requireAdmin, (req, res) => {
+app.patch('/api/v1/anomalies/:id/status', authenticateToken, (req, res) => {
   try {
     const { id } = req.params;
-    const { status, note, priority, root_cause, action_taken } = req.body;
-    const updated = updateIncidentStatus(id, status, req.user, note, { priority, root_cause, action_taken });
+    const { status, note, priority, root_cause, action_taken, snapshot } = req.body;
+    const updated = updateIncidentStatus(id, status, req.user, note, { priority, root_cause, action_taken, snapshot });
+    io.emit('incident_updated', {
+      incidentId: id,
+      incident: updated,
+      actor: req.user.displayName || req.user.username,
+      actorUsername: req.user.username,
+      action: 'STATUS'
+    });
     return res.status(200).json({ success: true, incident: updated });
   } catch (err) {
-    return res.status(400).json({ error: err.message });
+    const statusCode = /Chỉ Quản trị viên/i.test(err.message) ? 403 : 400;
+    return res.status(statusCode).json({ error: err.message });
   }
 });
 
@@ -528,9 +568,18 @@ app.patch('/api/v1/anomalies/:id/status', requireAdmin, (req, res) => {
 app.post('/api/v1/anomalies/:id/notes', authenticateToken, (req, res) => {
   try {
     const { id } = req.params;
-    const { note, type = 'NOTE' } = req.body;
-    const newNote = addIncidentNote(id, req.user, note, type);
-    return res.status(200).json({ success: true, note: newNote });
+    const { note, type = 'NOTE', snapshot } = req.body;
+    const newNote = addIncidentNote(id, req.user, note, type, snapshot);
+    const updated = getIncidentState(id);
+    io.emit('incident_updated', {
+      incidentId: id,
+      incident: updated,
+      note: newNote,
+      actor: req.user.displayName || req.user.username,
+      actorUsername: req.user.username,
+      action: 'NOTE'
+    });
+    return res.status(200).json({ success: true, note: newNote, incident: updated });
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -544,13 +593,23 @@ app.patch('/api/v1/anomalies/:id/assignee', requireAdmin, (req, res) => {
   try {
     const { id } = req.params;
     const assignee = req.body?.assignee ?? req.body?.assigned_to ?? null;
-    const updated = assignIncident(id, assignee, req.user);
+    const snapshot = req.body?.snapshot || null;
+    const updated = assignIncident(id, assignee, req.user, snapshot);
+    const actorName = req.user.displayName || req.user.username;
+    io.emit('incident_updated', {
+      incidentId: id,
+      incident: updated,
+      actor: actorName,
+      actorUsername: req.user.username,
+      action: 'ASSIGNEE'
+    });
     if (updated?.assignedTo) {
-      const actorName = req.user.displayName || req.user.username;
       io.to(`user:${String(updated.assignedTo).toLowerCase()}`).emit('incident_assigned', {
         incidentId: id,
         assignee: updated.assignedTo,
-        assignedBy: actorName
+        assignedBy: actorName,
+        service: snapshot?.service || null,
+        message: snapshot?.message || null
       });
       sendIncidentAssignedPush({ incidentId: id, assignee: updated.assignedTo, actorName }).catch(() => {});
     }
@@ -688,13 +747,44 @@ function normalizeSqliteTimestamp(ts) {
   return s;
 }
 
+const AUDIT_ACTION_TEXT_VI = {
+  LOGIN_SUCCESS: 'Đăng nhập thành công',
+  LOGIN: 'Đăng nhập thành công',
+  LOGIN_FAILED: 'Đăng nhập thất bại',
+  CHANGE_PASSWORD: 'Đổi mật khẩu',
+  USER_CREATE: 'Tạo tài khoản',
+  USER_UPDATE: 'Cập nhật tài khoản',
+  USER_DELETE: 'Xóa tài khoản',
+  USER_AVATAR_UPDATE: 'Cập nhật ảnh đại diện',
+  UPDATE_AVATAR: 'Cập nhật ảnh đại diện',
+  UPDATE_CONFIG: 'Cập nhật cấu hình',
+  ENABLE_MAINTENANCE: 'Bật tạm ngừng cảnh báo',
+  DISABLE_MAINTENANCE: 'Tắt tạm ngừng cảnh báo',
+  UPDATE_INCIDENT_STATUS: 'Cập nhật trạng thái sự cố',
+  ADD_INCIDENT_NOTE: 'Thêm ghi chú sự cố',
+  ASSIGN_INCIDENT: 'Phân công xử lý sự cố',
+  RUN_RETENTION_CLEANUP: 'Chạy dọn dẹp log cũ',
+  TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày'
+};
+
+function formatAuditActionText(action) {
+  const raw = String(action || '').trim();
+  if (!raw) return '—';
+  const key = raw.toUpperCase();
+  return AUDIT_ACTION_TEXT_VI[key] || raw;
+}
+
 // ── ENTERPRISE AUDIT & CRON HISTORY ENDPOINTS ───────────────────────────────
 app.get('/api/v1/audit/logs', requireAdmin, (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit || '100', 10), 500);
     const logs = db.prepare('SELECT * FROM nhat_ky_he_thong ORDER BY id DESC LIMIT ?')
       .all(limit)
-      .map(l => ({ ...l, thoi_gian: normalizeSqliteTimestamp(l.thoi_gian) }));
+      .map(l => ({
+        ...l,
+        hanh_dong: formatAuditActionText(l.hanh_dong),
+        thoi_gian: normalizeSqliteTimestamp(l.thoi_gian)
+      }));
     return res.status(200).json({ total: logs.length, logs });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -739,42 +829,6 @@ app.post('/api/v1/storage/retention/cleanup', requireAdmin, async (req, res) => 
   const targetDays = days ? parseInt(days, 10) : cronConfig.retentionDays;
   const result = await runLogRetentionCleanup(targetDays);
   return res.status(200).json(result);
-});
-
-// ── GET /api/v1/export/csv ───────────────────────────────────────────────────
-app.get('/api/v1/export/csv', authenticateToken, async (req, res) => {
-  try {
-    const { from, to, type = 'anomalies' } = req.query;
-    const timeFrom = from || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const timeTo = to || new Date().toISOString();
-
-    let logs = [];
-    if (type === 'anomalies') {
-      const data = await getRecentAnomalies({ from: timeFrom, to: timeTo, threshold: alertConfig.anomalyThreshold, size: 200 });
-      logs = data.anomalies || [];
-    } else {
-      const data = await searchLogs({ from: timeFrom, to: timeTo, page: 1, size: 200 });
-      logs = data.logs || [];
-    }
-
-    // Biến đổi thành định dạng CSV
-    const headers = ['Thời gian', 'Dịch vụ', 'Mức độ', 'Điểm bất thường', 'Nội dung'];
-    const rows = logs.map(l => [
-      `"${new Date(l.timestamp || Date.now()).toLocaleString('vi-VN')}"`,
-      `"${(l.service || l.service_name || '').replace(/"/g, '""')}"`,
-      `"${(l.level || '').replace(/"/g, '""')}"`,
-      `"${((l.anomaly_score ?? 0) * 100).toFixed(0)}%"`,
-      `"${(l.message || l.content || '').replace(/"/g, '""')}"`
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename=logpulse_${type}_report.csv`);
-    return res.status(200).send(csvContent);
-  } catch (err) {
-    console.error('[Export CSV Error]:', err.message);
-    return res.status(500).json({ error: 'Không thể xuất báo cáo CSV' });
-  }
 });
 
 // ── POST /api/v1/ai/chat ─────────────────────────────────────────────────────
@@ -908,6 +962,39 @@ app.get('/api/v1/anomalies/analytics', async (req, res) => {
   } catch (error) {
     console.error('[Anomaly Analytics Error]:', error.message);
     return res.status(500).json({ error: 'Lỗi khi lấy dữ liệu phân tích bất thường' });
+  }
+});
+
+// ── GET /api/v1/anomalies/heatmap/logs ────────────────────────────────────────
+app.get('/api/v1/anomalies/heatmap/logs', async (req, res) => {
+  try {
+    const {
+      from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      to = new Date().toISOString(),
+      date,
+      hour,
+      service,
+      level,
+      size = 100
+    } = req.query;
+
+    if (!date || hour === undefined) {
+      return res.status(400).json({ error: 'Thiếu tham số ngày hoặc giờ của ô bản đồ nhiệt' });
+    }
+
+    const result = await getHeatmapCellLogs({
+      from,
+      to,
+      date,
+      hour: parseInt(hour, 10),
+      service,
+      level,
+      size: Math.min(parseInt(size, 10) || 100, 200)
+    });
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error('[Heatmap Cell Logs Error]:', error.message);
+    return res.status(500).json({ error: 'Lỗi khi tải chi tiết lỗi của khung giờ bản đồ nhiệt' });
   }
 });
 

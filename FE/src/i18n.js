@@ -103,40 +103,69 @@ export function mapCronStatus(status, lang = 'vi') {
 }
 
 export function mapAuditAction(action, lang = 'vi') {
-  const a = String(action || '').toUpperCase();
-  const map = {
-    vi: {
-      UPDATE_CONFIG: 'Cập nhật cấu hình',
-      ENABLE_MAINTENANCE: 'Bật tạm ngừng cảnh báo',
-      DISABLE_MAINTENANCE: 'Tắt tạm ngừng cảnh báo',
-      USER_CREATE: 'Tạo tài khoản',
-      USER_UPDATE: 'Cập nhật tài khoản',
-      USER_DELETE: 'Xóa tài khoản',
-      UPDATE_AVATAR: 'Cập nhật ảnh đại diện',
-      UPDATE_INCIDENT_STATUS: 'Cập nhật trạng thái sự cố',
-      ASSIGN_INCIDENT: 'Phân công xử lý sự cố',
-      ADD_INCIDENT_NOTE: 'Thêm ghi chú sự cố',
-      RUN_RETENTION_CLEANUP: 'Chạy dọn dẹp log cũ',
-      TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày',
-      LOGIN: 'Đăng nhập'
-    },
-    en: {
-      UPDATE_CONFIG: 'Update Configuration',
-      ENABLE_MAINTENANCE: 'Enable Maintenance Mode',
-      DISABLE_MAINTENANCE: 'Disable Maintenance Mode',
-      USER_CREATE: 'Create Account',
-      USER_UPDATE: 'Update Account',
-      USER_DELETE: 'Delete Account',
-      UPDATE_AVATAR: 'Update Avatar',
-      UPDATE_INCIDENT_STATUS: 'Update Incident Status',
-      ASSIGN_INCIDENT: 'Assign Incident',
-      ADD_INCIDENT_NOTE: 'Add Incident Note',
-      RUN_RETENTION_CLEANUP: 'Run Retention Cleanup',
-      TRIGGER_DAILY_DIGEST: 'Trigger Daily Digest',
-      LOGIN: 'Sign In'
-    }
+  const raw = String(action || '').trim();
+  const a = raw.toUpperCase();
+  const viMap = {
+    UPDATE_CONFIG: 'Cập nhật cấu hình',
+    ENABLE_MAINTENANCE: 'Bật tạm ngừng cảnh báo',
+    DISABLE_MAINTENANCE: 'Tắt tạm ngừng cảnh báo',
+    USER_CREATE: 'Tạo tài khoản',
+    USER_UPDATE: 'Cập nhật tài khoản',
+    USER_DELETE: 'Xóa tài khoản',
+    UPDATE_AVATAR: 'Cập nhật ảnh đại diện',
+    USER_AVATAR_UPDATE: 'Cập nhật ảnh đại diện',
+    UPDATE_INCIDENT_STATUS: 'Cập nhật trạng thái sự cố',
+    ASSIGN_INCIDENT: 'Phân công xử lý sự cố',
+    ADD_INCIDENT_NOTE: 'Thêm ghi chú sự cố',
+    RUN_RETENTION_CLEANUP: 'Chạy dọn dẹp log cũ',
+    TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày',
+    LOGIN: 'Đăng nhập thành công',
+    LOGIN_SUCCESS: 'Đăng nhập thành công',
+    LOGIN_FAILED: 'Đăng nhập thất bại',
+    CHANGE_PASSWORD: 'Đổi mật khẩu'
   };
-  return map[lang]?.[a] || action || '—';
+  const enMap = {
+    UPDATE_CONFIG: 'Update Configuration',
+    ENABLE_MAINTENANCE: 'Enable Maintenance Mode',
+    DISABLE_MAINTENANCE: 'Disable Maintenance Mode',
+    USER_CREATE: 'Create Account',
+    USER_UPDATE: 'Update Account',
+    USER_DELETE: 'Delete Account',
+    UPDATE_AVATAR: 'Update Avatar',
+    USER_AVATAR_UPDATE: 'Update Avatar',
+    UPDATE_INCIDENT_STATUS: 'Update Incident Status',
+    ASSIGN_INCIDENT: 'Assign Incident',
+    ADD_INCIDENT_NOTE: 'Add Incident Note',
+    RUN_RETENTION_CLEANUP: 'Run Retention Cleanup',
+    TRIGGER_DAILY_DIGEST: 'Trigger Daily Digest',
+    LOGIN: 'Sign In Successful',
+    LOGIN_SUCCESS: 'Sign In Successful',
+    LOGIN_FAILED: 'Sign In Failed',
+    CHANGE_PASSWORD: 'Change Password'
+  };
+  const viToKey = {
+    'cập nhật cấu hình': 'UPDATE_CONFIG',
+    'bật tạm ngừng cảnh báo': 'ENABLE_MAINTENANCE',
+    'tắt tạm ngừng cảnh báo': 'DISABLE_MAINTENANCE',
+    'tạo tài khoản': 'USER_CREATE',
+    'cập nhật tài khoản': 'USER_UPDATE',
+    'xóa tài khoản': 'USER_DELETE',
+    'cập nhật ảnh đại diện': 'USER_AVATAR_UPDATE',
+    'cập nhật trạng thái sự cố': 'UPDATE_INCIDENT_STATUS',
+    'phân công xử lý sự cố': 'ASSIGN_INCIDENT',
+    'thêm ghi chú sự cố': 'ADD_INCIDENT_NOTE',
+    'chạy dọn dẹp log cũ': 'RUN_RETENTION_CLEANUP',
+    'gửi báo cáo tổng hợp hằng ngày': 'TRIGGER_DAILY_DIGEST',
+    'đăng nhập': 'LOGIN',
+    'đăng nhập thành công': 'LOGIN_SUCCESS',
+    'đăng nhập thất bại': 'LOGIN_FAILED',
+    'đổi mật khẩu': 'CHANGE_PASSWORD'
+  };
+  const canonicalKey = viMap[a] ? a : viToKey[raw.toLowerCase()];
+  if (canonicalKey) {
+    return (lang === 'en' ? enMap[canonicalKey] : viMap[canonicalKey]) || raw || '—';
+  }
+  return raw || '—';
 }
 
 export function mapDetectionMethod(method, lang = 'vi') {
@@ -224,7 +253,6 @@ export const translations = {
 
     navSettings: "Cấu Hình & Cảnh Báo",
     headerTitleSettings: "Quản Lý Cấu Hình Quy Tắc & Cảnh Báo Đa Kênh",
-    btnExportCsv: "Xuất Báo Cáo CSV",
     modalLogDetailTitle: "Chi Tiết Dòng Log",
     configTitle: "Cấu Hình Hệ Thống & Cảnh Báo",
     configThresholdLabel: "Ngưỡng Điểm Bất Thường Kích Hoạt Cảnh Báo (0.0 - 1.0)",
@@ -362,7 +390,6 @@ export const translations = {
 
     navSettings: "Settings & Alerts",
     headerTitleSettings: "System Configuration & Multi-Channel Alert Rules",
-    btnExportCsv: "Export CSV Report",
     modalLogDetailTitle: "Log Inspection Detail",
     configTitle: "System Settings & Alerts",
     configThresholdLabel: "Anomaly Score Alert Trigger Threshold (0.0 - 1.0)",

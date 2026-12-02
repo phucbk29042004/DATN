@@ -74,6 +74,7 @@ function resolveThreadKey(msg, myUsername) {
 export default function SreMessengerModal({
   visible = true,
   embedded = false,
+  isActive = true,
   onClose,
   taggedLog,
   onClearTaggedLog,
@@ -81,7 +82,12 @@ export default function SreMessengerModal({
 }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { currentUser } = useAuth();
+  const {
+    currentUser,
+    unreadByPeer: globalUnreadByPeer,
+    markChatPeerRead,
+    setActiveChatPeer,
+  } = useAuth();
   const { showToast } = useToast();
   const myUsername = currentUser?.username || '';
   const activeBlue = colors.link || colors.primary;
@@ -91,7 +97,7 @@ export default function SreMessengerModal({
   const [activePeer, setActivePeer] = useState('ALL');
   const [chatUsers, setChatUsers] = useState([]);
   const [peerSearch, setPeerSearch] = useState('');
-  const [unreadByPeer, setUnreadByPeer] = useState({});
+  const unreadByPeer = globalUnreadByPeer || {};
 
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -103,6 +109,24 @@ export default function SreMessengerModal({
   const socketRef = useRef(null);
   const activePeerRef = useRef(activePeer);
   const viewModeRef = useRef(viewMode);
+  const isActiveRef = useRef(isActive);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
+
+  useEffect(() => {
+    const isThreadOpen = (visible || embedded) && isActive && viewMode === 'chat';
+    if (isThreadOpen) {
+      setActiveChatPeer(activePeer);
+      markChatPeerRead(activePeer);
+    } else {
+      setActiveChatPeer(null);
+    }
+    return () => {
+      setActiveChatPeer(null);
+    };
+  }, [visible, embedded, isActive, viewMode, activePeer, setActiveChatPeer, markChatPeerRead]);
 
   useEffect(() => {
     activePeerRef.current = activePeer;
@@ -190,17 +214,12 @@ export default function SreMessengerModal({
         }
 
         const isViewingThread =
+          isActiveRef.current &&
           viewModeRef.current === 'chat' &&
           threadKey.toLowerCase() === activePeerRef.current.toLowerCase();
 
         if (isViewingThread) {
           setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        } else if (!myUsername || (msg.nguoi_gui || '').toLowerCase() !== myUsername.toLowerCase()) {
-          setUnreadByPeer((prev) => {
-            const existingKey =
-              Object.keys(prev).find((k) => k.toLowerCase() === threadKey.toLowerCase()) || threadKey;
-            return { ...prev, [existingKey]: (prev[existingKey] || 0) + 1 };
-          });
         }
       });
 
@@ -228,13 +247,7 @@ export default function SreMessengerModal({
     setActivePeer(peerKey);
     activePeerRef.current = peerKey;
     setViewMode('chat');
-    setUnreadByPeer((prev) => {
-      const next = { ...prev };
-      Object.keys(next).forEach((k) => {
-        if (k.toLowerCase() === peerKey.toLowerCase()) delete next[k];
-      });
-      return next;
-    });
+    markChatPeerRead(peerKey);
     fetchMessages(peerKey);
   };
 
@@ -572,14 +585,51 @@ export default function SreMessengerModal({
           )}
 
           {activeTaggedLog && (
-            <View style={[styles.activeTagBanner, { backgroundColor: colors.surface, borderTopColor: colors.borderSubtle }]}>
-              <Paperclip size={13} color={activeBlue} />
-              <Text style={[styles.activeTagText, { color: colors.textSecondary }]} numberOfLines={1}>
-                Đính kèm log: <Text style={{ fontWeight: '600', color: activeBlue }}>{activeTaggedLog.service}</Text> - {activeTaggedLog.message || activeTaggedLog.template}
-              </Text>
-              <TouchableOpacity onPress={() => { setActiveTaggedLog(null); if (onClearTaggedLog) onClearTaggedLog(); }}>
-                <X size={15} color={colors.textMuted} />
-              </TouchableOpacity>
+            <View style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.borderSubtle }}>
+              <View style={[styles.activeTagBanner, { backgroundColor: colors.surface, borderTopWidth: 0 }]}>
+                <Paperclip size={13} color={activeBlue} />
+                <Text style={[styles.activeTagText, { color: colors.textSecondary }]} numberOfLines={1}>
+                  Đính kèm log: <Text style={{ fontWeight: '600', color: activeBlue }}>{activeTaggedLog.service || activeTaggedLog.service_name || 'Hệ thống'}</Text> - {activeTaggedLog.message || activeTaggedLog.template}
+                </Text>
+                <TouchableOpacity onPress={() => { setActiveTaggedLog(null); if (onClearTaggedLog) onClearTaggedLog(); }}>
+                  <X size={15} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8, gap: 6, alignItems: 'center' }}>
+                <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '600', marginRight: 2 }}>Gửi tới:</Text>
+                <TouchableOpacity
+                  onPress={() => handleOpenConversation('ALL')}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    backgroundColor: activePeer === 'ALL' ? activeBlue : colors.surfaceVariant,
+                    borderColor: activePeer === 'ALL' ? activeBlue : colors.borderSubtle,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: activePeer === 'ALL' ? '#fff' : colors.text }}>Kênh chung</Text>
+                </TouchableOpacity>
+                {chatUsers.map((u) => {
+                  const isSelected = activePeer.toLowerCase() === u.username.toLowerCase();
+                  return (
+                    <TouchableOpacity
+                      key={u.username}
+                      onPress={() => handleOpenConversation(u.username)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        backgroundColor: isSelected ? activeBlue : colors.surfaceVariant,
+                        borderColor: isSelected ? activeBlue : colors.borderSubtle,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: isSelected ? '#fff' : colors.text }}>@{u.username}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
             </View>
           )}
 
@@ -699,7 +749,7 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.22)',
   },
   taggedHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   taggedService: { fontSize: 11, fontWeight: '700', flex: 1 },

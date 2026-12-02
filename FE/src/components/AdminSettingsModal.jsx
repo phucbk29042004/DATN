@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Settings, X, Bell, Send, BellOff, ShieldAlert,
-  Calendar, Database, Plus, Trash2, RefreshCw, Eye, FileSpreadsheet, Download
+  Calendar, Database, Plus, Trash2, RefreshCw, Eye, FileSpreadsheet
 } from 'lucide-react';
 import { translations, formatDateTimeByLang } from '../i18n.js';
 
@@ -56,7 +56,6 @@ export default function AdminSettingsModal({
   isCleaningRetention,
   currentUser,
   formatVnDateTime,
-  handleExportCsv,
   handleExportExcel
 }) {
   if (!isOpen) return null;
@@ -431,45 +430,31 @@ export default function AdminSettingsModal({
             />
           </div>
 
-          {/* ── Kênh 7: Xuất Báo Cáo Dữ Liệu CSV & Excel ── */}
+          {/* ── Kênh 7: Xuất Báo Cáo Dữ Liệu Excel ── */}
           <div style={{ background: 'var(--bg-input)', padding: '1rem', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
               <FileSpreadsheet size={18} color="#10b981" />
               <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-                {isVi ? 'Xuất Báo Cáo Dữ Liệu (CSV & Excel)' : 'Export Data Reports (CSV & Excel)'}
+                {isVi ? 'Xuất Báo Cáo Dữ Liệu (Excel)' : 'Export Data Reports (Excel)'}
               </span>
             </div>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
               {isVi
-                ? 'Tải xuống tập tin báo cáo định dạng CSV (UTF-8) hoặc Excel (.xlsx) chứa danh sách log / sự kiện bất thường.'
-                : 'Download UTF-8 CSV or Excel (.xlsx) reports containing log records and anomaly events.'}
+                ? 'Tải xuống tập tin báo cáo định dạng Excel (.xlsx) chứa danh sách log / sự kiện bất thường.'
+                : 'Download Excel (.xlsx) reports containing log records and anomaly events.'}
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="users-action-pill btn-tone-cyan"
-                onClick={() => handleExportCsv && handleExportCsv('anomalies')}
-              >
-                <Download size={14} /> {isVi ? 'Xuất sự kiện bất thường (.csv)' : 'Export Anomaly Events (.csv)'}
-              </button>
-              <button
-                type="button"
-                className="users-action-pill btn-tone-cyan"
-                onClick={() => handleExportCsv && handleExportCsv('logs')}
-              >
-                <Download size={14} /> {isVi ? 'Xuất Log (.csv)' : 'Export Logs (.csv)'}
-              </button>
-              <button
-                type="button"
                 className="users-action-pill btn-tone-teal"
-                onClick={() => (handleExportExcel || handleExportCsv)?.('anomalies')}
+                onClick={() => handleExportExcel && handleExportExcel('anomalies')}
               >
                 <FileSpreadsheet size={14} /> {isVi ? 'Xuất sự kiện bất thường (.xlsx)' : 'Export Anomaly Events (.xlsx)'}
               </button>
               <button
                 type="button"
                 className="users-action-pill btn-tone-teal"
-                onClick={() => (handleExportExcel || handleExportCsv)?.('logs')}
+                onClick={() => handleExportExcel && handleExportExcel('logs')}
               >
                 <FileSpreadsheet size={14} /> {isVi ? 'Xuất Log (.xlsx)' : 'Export Logs (.xlsx)'}
               </button>

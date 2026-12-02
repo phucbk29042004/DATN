@@ -3,10 +3,12 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LayoutDashboard, AlertTriangle, Search, MessageSquare, User } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function CustomTabBar({ state, descriptors, navigation }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const { totalUnreadChat } = useAuth();
   const activeBlue = colors.link || colors.primary;
 
   return (
@@ -94,6 +96,11 @@ export default function CustomTabBar({ state, descriptors, navigation }) {
               ]}
             >
               {renderIcon(isFocused)}
+              {route.name === 'SreChat' && totalUnreadChat > 0 && (
+                <View style={styles.tabBadge}>
+                  <Text style={styles.tabBadgeText}>{totalUnreadChat > 99 ? '99+' : totalUnreadChat}</Text>
+                </View>
+              )}
             </View>
             <Text
               style={[
@@ -143,6 +150,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
+    position: 'relative',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#ef4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  tabBadgeText: {
+    color: '#ffffff',
+    fontSize: 9,
+    fontWeight: '800',
   },
   tabLabel: {
     fontSize: 10.5,

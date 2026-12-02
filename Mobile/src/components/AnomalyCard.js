@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { CheckCircle2, Clock, AlertCircle, Eye, Check, FileText } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 const LEVEL_LABELS_VI = {
   INFO: 'Thông tin',
@@ -12,6 +13,12 @@ const LEVEL_LABELS_VI = {
 
 export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onAddNote, onPress }) {
   const { colors } = useTheme();
+  const { currentUser } = useAuth();
+  const isAssignedToMe = Boolean(
+    currentUser?.username &&
+    item.assigned_to &&
+    String(currentUser.username).toLowerCase() === String(item.assigned_to).toLowerCase()
+  );
 
   const status = item.incident_status || 'NEW';
   const scorePercent = item.anomaly_score ? `${(item.anomaly_score * 100).toFixed(0)}%` : '0%';
@@ -112,8 +119,8 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
         {/* Status Badge */}
         {getStatusBadge()}
 
-        {/* Action Button (Chỉ Admin mới được phép Tiếp nhận / Xử lý) */}
-        {isAdmin && status === 'NEW' && (
+        {/* Action Button (Admin hoặc Viewer được phân công tiếp nhận) */}
+        {(isAdmin || isAssignedToMe) && status === 'NEW' && (
           <TouchableOpacity
             style={[styles.btnAction, { borderColor: colors.warning }]}
             onPress={() => onUpdateStatus(item.id || item.hash_id, 'ACKNOWLEDGED', item)}
