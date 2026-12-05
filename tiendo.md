@@ -2,6 +2,14 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [05/12/2026 12:09] — Sửa Lỗi Hụt Cảnh Báo Email, Chống Log Injection, Che Secret & Quét Log Chứa Mã Độc
+- **Loại**: Khắc phục lỗi cảnh báo Email & Bổ sung lớp bảo mật Log (Backend)
+- **File**: `BE/search-api/alertService.js`, `BE/parser/normalizer.js`, `BE/parser/index.js`, `BE/anomaly-engine/rule-based/detector.js`, `BE/tests/api_security.test.js`, `tiendo.md`
+- **Mô tả**:
+  1. Email Alert (`alertService.js`): Tách `checkDeduplication` độc lập theo kênh (`discord`/`email`) tránh Discord chặn chéo Email, đặt mốc reset backoff theo `lastSentAt` từng kênh và bổ sung timeout SMTP `10s–15s`.
+  2. Bảo mật Log (`normalizer.js`, `parser/index.js`, `detector.js`): Thêm `sanitizeLogEntry()` lọc ký tự điều khiển CRLF/ANSI chống Log Injection và che `Bearer token`/`password`/`api_key` thành `***REDACTED***`; thêm `detectMaliciousPayload()` quét XSS, SQLi, Command Injection, Log4Shell, Path Traversal với điểm cảnh báo `0.88–0.98`.
+- **Kết quả**: `BE npm test` đạt **16/16 pass** (`3.01s`).
+
 ### [02/12/2026 19:09] — Gửi Cảnh Báo Discord & Email Cho Cả Log Mức `ERROR` Và `FATAL`
 - **Loại**: Cập nhật điều kiện phát cảnh báo đa kênh (`BE/search-api/alertService.js`)
 - **File**: `BE/search-api/alertService.js`, `tiendo.md`
@@ -170,12 +178,3 @@
   2. Cấu trúc lại Sidebar thành 2 cấp (`Tổng quan` bên ngoài + `Báo cáo` bấm đóng/mở với mũi tên xuống `ChevronDown`, đặt `Quản lý tài khoản` đầu tiên), thêm Breadcrumb `Trang chủ > Báo cáo > ... (?)` trên Header và đổi đáy Sidebar thành nút `Đăng Xuất`.
   3. Design lại `UsersTab.jsx` theo layout tối giản (thanh công cụ 1 hàng, bảng header nhấn, avatar tròn 2 chữ cái, nút icon nhỏ, Infinite Scroll); gỡ bỏ hiệu ứng bóng/shimmer khỏi Toast, Skeleton, Header, Live Dot, Badge & mở rộng full chiều rộng cho Tab Kênh Trao Đổi SRE.
 - **Kết quả**: `FE vite build` đạt **2341 modules** (`10.46s`), `BE npm test` đạt **13/13 pass**.
-
-### [29/11/2026 20:05] — Tab Tài Khoản Infinite Scroll, Sửa Lỗi UI/Light Mode, JSON 404 & Thông Báo Đẩy Mobile Firebase
-- **Loại**: Nâng cấp UI/UX, Xử lý lỗi API/CORS-404 & Tích hợp Push Notification Mobile (`ui_tabs_contrast_404_fcm_plan.md`)
-- **File**: `.gitignore`, `BE/database/sqlite.js`, `BE/search-api/pushService.js`, `BE/search-api/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/config.js`, `FE/src/components/UsersTab.jsx`, `FE/src/components/AiAssistant.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/App.jsx`, `FE/src/index.css`, `Mobile/app.json`, `Mobile/package.json`, `Mobile/src/services/pushNotifications.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/navigation/RootNavigator.js`, `tiendo.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. Backend & Lỗi 404/JSON: Thêm catch-all JSON 404 cho `/api/*`, thêm `safeParseJson` trên Web FE chặn lỗi `Unexpected token '<'`; bổ sung bảng `thiet_bi_thong_bao` & `pushService.js` gửi FCM HTTP v1 (`datn-ec0c7`), ẩn key Service Account vào `.gitignore`.
-  2. Web UI/UX: Chuyển danh sách tài khoản thành Tab riêng `UsersTab.jsx` hỗ trợ **Cuộn vô hạn (Infinite Scroll)** `+12` dòng; sửa co dấu `>` 2 tab đầu (`flexShrink: 0`); đồng bộ chiều cao `38px` 2 nút RCA/SRE Chat; tối ưu tương phản thẻ Log Đính Kèm trong SRE Chat ở Light Mode.
-  3. Mobile Push (Expo Go + FCM): Cài `expo-notifications`, cấu hình `com.logpulse.mobile` + `google-services.json`, tích hợp `GlobalNotificationBridge` + `/push/register` & `/push/unregister` theo đúng tài khoản đăng nhập để chống chồng thông báo.
-- **Kết quả**: `BE npm test` đạt **13/13 pass**, `FE vite build` đạt **2341 modules**, `esbuild` kiểm tra JSX Mobile (3/3) 0 lỗi.

@@ -1,7 +1,7 @@
 import { Worker } from 'bullmq';
 import dotenv from 'dotenv';
 import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
-import { parseLog } from './normalizer.js';
+import { parseLog, sanitizeLogEntry } from './normalizer.js';
 import { bulkIndexLogs } from '../storage/opensearch.js';
 import { checkLogLineSingle, refreshDynamicKeywords } from '../anomaly-engine/rule-based/detector.js';
 import { runAnomalyDetection } from '../anomaly-engine/index.js';
@@ -89,25 +89,30 @@ export const logParserWorker = new Worker(
   async (job) => {
     const { receivedAt, payload } = job.data;
 
-    // 1. Chuẩn hóa Log về Standard Schema
-    const normalizedLog = parseLog(payload);
+    // 1. Chuẩn hóa Log về Standard Schema & làm sạch chống Log Injection / che secret
+    const parsedLog = parseLog(payload);
 
-    if (!normalizedLog) {
+    if (!parsedLog) {
       console.warn(`[Parser Worker] Skip job ${job.id}: Không thể parse payload`, payload);
       return;
     }
+
+    const normalizedLog = sanitizeLogEntry(parsedLog);
 
     // Gắn receivedAt từ Collector để tính toán độ trễ (latency) thời gian thực của pipeline
     if (receivedAt) {
       normalizedLog.receivedAt = receivedAt;
     }
 
-    // 2. Per-log Rule-based check (sync, nhanh) — gắn is_anomaly vào document trước khi lưu OpenSearch
+    // 2. Per-log Rule-based check (sync, nhanh) — quét từ khóa & payload mã độc trước khi lưu OpenSearch
     const ruleCheck = checkLogLineSingle(normalizedLog);
     if (ruleCheck.is_anomaly) {
       normalizedLog.is_anomaly = true;
       normalizedLog.rule_triggered = ruleCheck.keyword || null;
-      normalizedLog.anomaly_score = Math.max(normalizedLog.anomaly_score || 0, 0.85);
+      normalizedLog.anomaly_score = Math.max(normalizedLog.anomaly_score || 0, ruleCheck.score || 0.85);
+      if (ruleCheck.security_tag) {
+        normalizedLog.security_threat = ruleCheck.security_tag;
+      }
     }
 
     // 3. Đưa vào buffer — Bulk API sẽ ghi vào OpenSearch khi buffer đầy hoặc timer hết

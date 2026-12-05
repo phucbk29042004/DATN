@@ -6,6 +6,26 @@
  *  2. Xuất hiện từ khóa nghiêm trọng trong nội dung log message
  */
 
+// Danh sách mẫu payload tấn công / mã độc trong nội dung log
+const MALICIOUS_PATTERNS = [
+  { tag: 'SECURITY_LOG4SHELL', regex: /\$\{\s*jndi\s*:/i, score: 0.98 },
+  { tag: 'SECURITY_CMDI', regex: /(;\s*(?:rm\s+-rf|cat\s+\/etc\/passwd|wget\s+|curl\s+[^|]*\|\s*(?:sh|bash))|\|\s*(?:sh|bash)\b)/i, score: 0.95 },
+  { tag: 'SECURITY_XSS', regex: /<\s*script\b|javascript\s*:|\bon(?:error|load|click|mouseover)\s*=/i, score: 0.92 },
+  { tag: 'SECURITY_SQLI', regex: /(?:\bunion\b\s+(?:all\s+)?\bselect\b|\bor\b\s+1\s*=\s*1\b|['"]\s*or\s*['"]1['"]\s*=\s*['"]1|;\s*drop\s+table\b)/i, score: 0.92 },
+  { tag: 'SECURITY_PATH_TRAVERSAL', regex: /(?:\.\.\/|\.\.\\){2,}/i, score: 0.88 }
+];
+
+export function detectMaliciousPayload(message) {
+  const text = String(message || '');
+  if (!text) return { matched: false };
+  for (const rule of MALICIOUS_PATTERNS) {
+    if (rule.regex.test(text)) {
+      return { matched: true, tag: rule.tag, score: rule.score };
+    }
+  }
+  return { matched: false };
+}
+
 // Danh sách từ khóa nghiêm trọng mặc định cần phát hiện ngay lập tức
 const CRITICAL_KEYWORDS = [
   'fatal error',
@@ -76,8 +96,13 @@ export function detectRuleBased(logs, { errorThreshold = 10, windowMs = 60_000 }
 
   const effectiveKeywords = getEffectiveKeywords();
 
-  // --- Kiểm tra 1: Từ khóa nghiêm trọng (tĩnh + động từ Admin) ---
+  // --- Kiểm tra 1: Từ khóa nghiêm trọng (tĩnh + động từ Admin) & Mã độc ---
   for (const log of logs) {
+    const mal = detectMaliciousPayload(log.message);
+    if (mal.matched) {
+      stats.keywordMatches.push({ keyword: mal.tag, message: log.message, timestamp: log.timestamp });
+      reasons.push(`Phát hiện dấu hiệu mã độc/tấn công (${mal.tag}) trong log lúc ${log.timestamp}`);
+    }
     const msgLower = (log.message || '').toLowerCase();
     for (const kw of effectiveKeywords) {
       if (msgLower.includes(kw)) {
@@ -121,13 +146,17 @@ export function detectRuleBased(logs, { errorThreshold = 10, windowMs = 60_000 }
  * @returns {{ isAnomaly: boolean, keyword?: string }}
  */
 export function checkLogLineSingle(log) {
-  const msgLower = (log.message || '').toLowerCase();
+  const mal = detectMaliciousPayload(log?.message);
+  if (mal.matched) {
+    return { is_anomaly: true, keyword: mal.tag, security_tag: mal.tag, score: mal.score };
+  }
+  const msgLower = (log?.message || '').toLowerCase();
   for (const kw of getEffectiveKeywords()) {
     if (msgLower.includes(kw)) {
-      return { is_anomaly: true, keyword: kw };
+      return { is_anomaly: true, keyword: kw, score: 0.85 };
     }
   }
-  if (ALERT_LEVELS.has(log.level)) {
+  if (ALERT_LEVELS.has(log?.level)) {
     return { is_anomaly: false, level: log.level };
   }
   return { is_anomaly: false };

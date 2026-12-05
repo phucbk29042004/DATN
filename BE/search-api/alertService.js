@@ -113,6 +113,7 @@ export function resetAlertBackoff() {
   alertThrottleState.discord = { lastSentAt: 0, backoffLevel: 0 };
   alertThrottleState.email = { lastSentAt: 0, backoffLevel: 0 };
   alertThrottleState.lastAnomalySeenAt = 0;
+  alertDeduplicationMap.clear();
 }
 
 export function getEffectiveCooldownMs(channel) {
@@ -126,12 +127,11 @@ export function getEffectiveCooldownMs(channel) {
 }
 
 function canSendChannelAlert(channel, now = Date.now()) {
-  if (alertThrottleState.lastAnomalySeenAt && (now - alertThrottleState.lastAnomalySeenAt) > QUIET_RESET_MS) {
-    alertThrottleState.discord.backoffLevel = 0;
-    alertThrottleState.email.backoffLevel = 0;
-  }
   const st = alertThrottleState[channel];
   if (!st || !st.lastSentAt) return true;
+  if ((now - st.lastSentAt) > QUIET_RESET_MS) {
+    st.backoffLevel = 0;
+  }
   return (now - st.lastSentAt) >= getEffectiveCooldownMs(channel);
 }
 
@@ -214,11 +214,11 @@ export function normalizeDeduplicationPattern(rawMessage) {
     .slice(0, 80);
 }
 
-export function checkDeduplication(logEntry) {
+export function checkDeduplication(logEntry, channel = 'global') {
   const now = Date.now();
   const svc = logEntry.service || logEntry.service_name || 'System';
   const pattern = normalizeDeduplicationPattern(logEntry.message || logEntry.content || '');
-  const key = `${svc}::${pattern}`;
+  const key = `${channel}::${svc}::${pattern}`;
 
   const existing = alertDeduplicationMap.get(key);
   if (existing && (now - existing.lastAlertedAt < deduplicationWindowMs)) {
@@ -240,6 +240,11 @@ export async function sendDiscordAlert(logEntry) {
 
   const now = Date.now();
   if (!canSendChannelAlert('discord', now)) {
+    return;
+  }
+
+  const dedup = checkDeduplication(logEntry, 'discord');
+  if (dedup.isDuplicate) {
     return;
   }
 
@@ -444,6 +449,11 @@ export async function sendEmailAlert(logEntry) {
     return;
   }
 
+  const dedup = checkDeduplication(logEntry, 'email');
+  if (dedup.isDuplicate) {
+    return;
+  }
+
   const score = ((logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0) * 100).toFixed(0);
   const htmlContent = buildAlertEmailHtml(logEntry);
 
@@ -452,6 +462,9 @@ export async function sendEmailAlert(logEntry) {
       host: alertConfig.smtpHost,
       port: alertConfig.smtpPort,
       secure: alertConfig.smtpPort === 465,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
       auth: {
         user: alertConfig.smtpUser,
         pass: (alertConfig.smtpPass || '').replace(/\s+/g, '')
@@ -488,12 +501,6 @@ export function dispatchAlerts(logEntry) {
   const score = logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0;
   const level = String(logEntry.level || '').toUpperCase();
   if (level === 'FATAL' || level === 'ERROR' || score >= alertConfig.anomalyThreshold) {
-    alertThrottleState.lastAnomalySeenAt = Date.now();
-    const dedup = checkDeduplication(logEntry);
-    if (dedup.isDuplicate) {
-      return;
-    }
-
     Promise.allSettled([
       sendDiscordAlert(logEntry),
       sendEmailAlert(logEntry)

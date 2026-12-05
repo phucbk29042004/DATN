@@ -1,5 +1,60 @@
 import crypto from 'crypto';
 
+const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[a-zA-Z]/g;
+const CONTROL_CHARS_RE = /[\r\n\x00-\x08\x0b-\x1f\x7f]+/g;
+const BEARER_TOKEN_RE = /(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi;
+const BASIC_TOKEN_RE = /(Basic\s+)[A-Za-z0-9+/]+=*/gi;
+const SECRET_KV_RE = /\b(password|passwd|pwd|secret|api_key|apikey|access_token|refresh_token|token)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
+
+/**
+ * Làm sạch chuỗi log chống Log Injection (CRLF, ANSI, ký tự điều khiển) và che dữ liệu nhạy cảm.
+ */
+export function sanitizeLogMessage(input) {
+  if (input === null || input === undefined) return '';
+  let text = String(input);
+  const hadControlInjection = /[\r\n\x1b]/.test(text);
+  text = text
+    .replace(ANSI_ESCAPE_RE, '')
+    .replace(CONTROL_CHARS_RE, ' ')
+    .replace(BEARER_TOKEN_RE, '$1***REDACTED***')
+    .replace(BASIC_TOKEN_RE, '$1***REDACTED***')
+    .replace(SECRET_KV_RE, '$1$2***REDACTED***')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { text, hadControlInjection };
+}
+
+function sanitizeAttributes(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const cleaned = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string') {
+      cleaned[k] = sanitizeLogMessage(v).text;
+    } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      cleaned[k] = sanitizeAttributes(v);
+    } else {
+      cleaned[k] = v;
+    }
+  }
+  return cleaned;
+}
+
+/**
+ * Làm sạch toàn bộ bản ghi log trước khi phân tích bất thường & lưu vào OpenSearch.
+ */
+export function sanitizeLogEntry(logEntry) {
+  if (!logEntry || typeof logEntry !== 'object') return logEntry;
+  const msgResult = sanitizeLogMessage(logEntry.message || '');
+  const svcResult = sanitizeLogMessage(logEntry.service_name || logEntry.service || 'unknown-service');
+  return {
+    ...logEntry,
+    service_name: svcResult.text || 'unknown-service',
+    message: msgResult.text,
+    attributes: sanitizeAttributes(logEntry.attributes || {}),
+    ...(msgResult.hadControlInjection ? { security_sanitized: true } : {}),
+  };
+}
+
 /**
  * Lược đồ Log chuẩn hóa (Standard Log Schema)
  * @typedef {Object} StandardLog
