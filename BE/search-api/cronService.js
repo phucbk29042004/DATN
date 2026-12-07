@@ -5,8 +5,9 @@
 import cron from 'node-cron';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
-import { opensearchClient } from '../storage/opensearch.js';
-import { alertConfig, escapeHtml, renderOperationalEmailShell } from './alertService.js';
+import { opensearchClient, replayPendingFallbackLogs } from '../storage/opensearch.js';
+import { alertConfig, escapeHtml, renderOperationalEmailShell, sendEscalationAlert } from './alertService.js';
+import { checkAndEscalateOverdueIncidents } from './incidentService.js';
 import { ghiLichSuCron } from '../database/sqlite.js';
 
 dotenv.config();
@@ -23,6 +24,32 @@ export const cronConfig = {
 
 let digestJob = null;
 let cleanupJob = null;
+let fallbackReplayInterval = null;
+let slaEscalationInterval = null;
+let slaEscalationHook = null;
+
+export function setSlaEscalationHook(fn) {
+  slaEscalationHook = typeof fn === 'function' ? fn : null;
+}
+
+export async function runSlaEscalationCheck({ nowMs = Date.now() } = {}) {
+  if (!alertConfig.slaEscalationEnabled) return [];
+  const t0 = Date.now();
+  const escalated = await checkAndEscalateOverdueIncidents({
+    escalateMinutes: alertConfig.slaEscalationMinutes || 15,
+    nowMs,
+    onEscalate: async (rec) => {
+      await sendEscalationAlert(rec).catch(() => {});
+      if (slaEscalationHook) {
+        await slaEscalationHook(rec);
+      }
+    }
+  });
+  if (escalated.length > 0) {
+    ghiLichSuCron('SlaEscalationCheck', 'SUCCESS', Date.now() - t0, { escalatedCount: escalated.length });
+  }
+  return escalated;
+}
 
 /**
  * Thu thập dữ liệu thống kê tổng hợp trong 24 giờ qua
@@ -349,6 +376,25 @@ export function initCronJobs() {
     });
     console.log(`[Cron Service] Đã lên lịch Retention Auto-Cleanup: '${cronConfig.autoCleanupCron}' (Log cũ hơn ${cronConfig.retentionDays} ngày).`);
   }
+
+  // 3. Đồng bộ ngược log dự phòng SQLite -> OpenSearch mỗi 60 giây khi OpenSearch phục hồi
+  if (!fallbackReplayInterval && process.env.NODE_ENV !== 'test') {
+    fallbackReplayInterval = setInterval(async () => {
+      const t0 = Date.now();
+      const res = await replayPendingFallbackLogs({ limit: 100 });
+      if (res.replayed > 0) {
+        console.log(`[Fallback Replay] Đã đồng bộ lại ${res.replayed} bản ghi log dự phòng lên OpenSearch.`);
+        ghiLichSuCron('FallbackLogReplay', 'SUCCESS', Date.now() - t0, res);
+      }
+    }, 60_000);
+  }
+
+  // 4. Kiểm tra cảnh báo leo thang SLA định kỳ mỗi 60 giây
+  if (!slaEscalationInterval && process.env.NODE_ENV !== 'test') {
+    slaEscalationInterval = setInterval(() => {
+      runSlaEscalationCheck().catch(err => console.warn('[SLA Escalation Warning]:', err.message));
+    }, 60_000);
+  }
 }
 
 /**
@@ -362,6 +408,14 @@ export function stopCronJobs() {
   if (cleanupJob) {
     try { cleanupJob.stop(); } catch (e) {}
     cleanupJob = null;
+  }
+  if (fallbackReplayInterval) {
+    clearInterval(fallbackReplayInterval);
+    fallbackReplayInterval = null;
+  }
+  if (slaEscalationInterval) {
+    clearInterval(slaEscalationInterval);
+    slaEscalationInterval = null;
   }
 }
 

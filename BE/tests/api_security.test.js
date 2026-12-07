@@ -18,9 +18,13 @@ const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mi
 const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml, normalizeDeduplicationPattern, checkDeduplication, getEffectiveCooldownMs, markChannelAlertSent, resetAlertBackoff } = await import('../search-api/alertService.js');
 const { buildTemplatesFromLogs, getTimelineConfig } = await import('../search-api/opensearchQueries.js');
-const { buildLiveIncidentAiContext } = await import('../search-api/aiService.js');
-const { sanitizeLogEntry, parseLog } = await import('../parser/normalizer.js');
+const { buildLiveIncidentAiContext, sanitizeAiPayloadText } = await import('../search-api/aiService.js');
+const { sanitizeLogEntry, parseLog, normalizeEnvironment } = await import('../parser/normalizer.js');
 const { checkLogLineSingle, detectRuleBased } = await import('../anomaly-engine/rule-based/detector.js');
+const { computeHybridAnomalyScore } = await import('../anomaly-engine/index.js');
+const { replayPendingFallbackLogs } = await import('../storage/opensearch.js');
+const { layLogDuPhongChuaDongBo, BACKUP_DIR } = await import('../database/sqlite.js');
+const { correlateAnomalyToIncident, checkAndEscalateOverdueIncidents } = await import('../search-api/incidentService.js');
 
 let apiBaseUrl;
 let collectorServer;
@@ -675,4 +679,147 @@ test('Alert Channel Isolation & Log Security: Tách khử trùng Discord/Email, 
   const batchRule = detectRuleBased([{ timestamp: new Date().toISOString(), level: 'INFO', message: '${jndi:rmi://attacker/obj}' }]);
   assert.equal(batchRule.is_anomaly, true);
   assert.ok(batchRule.reasons.some(r => r.includes('SECURITY_LOG4SHELL')));
+});
+
+test('Hybrid Score, AI Secret Redaction & Fallback Log Replay Sync', async () => {
+  // 1. Công thức Hybrid 3-Tier Anomaly Score
+  assert.equal(computeHybridAnomalyScore({ ruleScore: 0.85, statScore: 0, mlScore: 0 }), 0.85);
+  assert.equal(computeHybridAnomalyScore({ ruleScore: 0.6, statScore: 0.8, mlScore: 0.8 }), 0.8);
+  assert.equal(computeHybridAnomalyScore({ ruleScore: 0.5, statScore: 0.9, mlScore: 0.95 }), 0.95);
+
+  // 2. Che secret trước khi gửi log lên AI Copilot
+  const aiSafe = sanitizeAiPayloadText('Error Bearer secretJwt999 password=MyDbPass! api_key=sk_live_abc');
+  assert.equal(aiSafe.includes('secretJwt999'), false);
+  assert.equal(aiSafe.includes('MyDbPass!'), false);
+  assert.equal(aiSafe.includes('sk_live_abc'), false);
+  assert.ok(aiSafe.includes('***REDACTED***'));
+
+  // 3. Đồng bộ ngược log dự phòng SQLite -> OpenSearch (Idempotent Replay)
+  luuLogDuPhong({
+    hash_id: 'replay_test_1',
+    timestamp: new Date().toISOString(),
+    service_name: 'worker-replay',
+    level: 'ERROR',
+    message: 'Queued while OpenSearch offline'
+  });
+  const pendingBefore = layLogDuPhongChuaDongBo(50).some(r => r.id === 'replay_test_1');
+  assert.equal(pendingBefore, true);
+
+  const mockClient = {
+    bulk: async ({ body }) => {
+      const items = [];
+      for (let i = 0; i < body.length; i += 2) {
+        items.push({ index: { _id: body[i].index._id, status: 201 } });
+      }
+      return { body: { items } };
+    }
+  };
+  const replayRes = await replayPendingFallbackLogs({ limit: 50, client: mockClient });
+  assert.ok(replayRes.replayed >= 1);
+  const pendingAfter = layLogDuPhongChuaDongBo(50).some(r => r.id === 'replay_test_1');
+  assert.equal(pendingAfter, false, 'Bản ghi sau khi replay thành công phải chuyển da_dong_bo = 1');
+});
+
+test('Priority 2 SRE: Đa môi trường (environment), Gom sự cố (Correlation), Leo thang SLA & Backup/Restore SQLite', async () => {
+  // 1. Environment validation & normalization
+  assert.equal(normalizeEnvironment('prod'), 'production');
+  assert.equal(normalizeEnvironment('stg'), 'staging');
+  assert.equal(normalizeEnvironment('dev'), 'development');
+  assert.equal(normalizeEnvironment('invalid_env', null), null);
+  assert.equal(
+    validateLogPayload({ timestamp: new Date().toISOString(), service: 'auth-api', level: 'ERROR', message: 'fail', environment: 'stg' }),
+    null
+  );
+  assert.ok(
+    validateLogPayload({ timestamp: new Date().toISOString(), service: 'auth-api', level: 'ERROR', message: 'fail', environment: 'mars' }),
+    'Collector phải từ chối environment không hợp lệ'
+  );
+  const parsedStg = parseLog({ timestamp: new Date().toISOString(), service: 'billing-api', level: 'ERROR', message: 'db down', env: 'staging' });
+  assert.equal(parsedStg.environment, 'staging');
+
+  // 2. Incident Correlation (Gom nhiều log cùng template trong cửa sổ 30 phút thành 1 sự cố)
+  const baseTs = new Date().toISOString();
+  const c1 = correlateAnomalyToIncident({
+    id: 'corr_log_1',
+    timestamp: baseTs,
+    environment: 'staging',
+    service: 'billing-api',
+    level: 'ERROR',
+    drain_template: 'Connection refused from <IP>',
+    message: 'Connection refused from 10.0.1.5'
+  }, { windowMinutes: 30 });
+  const c2 = correlateAnomalyToIncident({
+    id: 'corr_log_2',
+    timestamp: baseTs,
+    environment: 'staging',
+    service: 'billing-api',
+    level: 'ERROR',
+    drain_template: 'Connection refused from <IP>',
+    message: 'Connection refused from 10.0.1.9'
+  }, { windowMinutes: 30 });
+  const c3 = correlateAnomalyToIncident({
+    id: 'corr_log_3',
+    timestamp: baseTs,
+    environment: 'staging',
+    service: 'billing-api',
+    level: 'ERROR',
+    drain_template: 'Connection refused from <IP>',
+    message: 'Connection refused from 10.0.1.12'
+  }, { windowMinutes: 30 });
+
+  assert.equal(c1.incidentId, 'corr_log_1');
+  assert.equal(c2.incidentId, 'corr_log_1');
+  assert.equal(c3.incidentId, 'corr_log_1');
+  assert.equal(c3.state.occurrence_count, 3);
+  assert.deepEqual(c3.state.related_log_ids, ['corr_log_1', 'corr_log_2', 'corr_log_3']);
+
+  // 3. SLA Auto Escalation (NEW quá hạn 15 phút -> nâng P1 + escalated = 1 + ghi chú ESCALATION)
+  const oldIso = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+  db.prepare(`
+    INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, first_seen, last_seen, escalated)
+    VALUES ('sla_overdue_inc', 'NEW', 'P2', ?, ?, ?, 0)
+  `).run(oldIso, oldIso, oldIso);
+  const escalated = await checkAndEscalateOverdueIncidents({ escalateMinutes: 15 });
+  const slaHit = escalated.find(e => e.id === 'sla_overdue_inc');
+  assert.ok(slaHit, 'Sự cố NEW quá 15 phút phải bị leo thang SLA');
+  assert.equal(slaHit.incident.priority, 'P1');
+  assert.equal(slaHit.incident.escalated, true);
+  assert.ok(slaHit.incident.notes.some(n => n.type === 'ESCALATION'));
+
+  // 4. SQLite Backup & Restore + RBAC (Viewer bị chặn 403, Admin tạo backup & phục hồi dữ liệu)
+  const viewerBackupBlock = await reqJson(`${apiBaseUrl}/admin/backups`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
+  assert.equal(viewerBackupBlock.status, 403);
+
+  const createdBackup = await reqJson(`${apiBaseUrl}/admin/backups`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(createdBackup.status, 201);
+  const backupFile = createdBackup.body.backup?.filename;
+  assert.ok(backupFile && backupFile.endsWith('.sqlite'));
+
+  // Chỉnh sửa dữ liệu tạm sau backup rồi phục hồi lại để chứng minh Restore hoạt động
+  db.prepare(`UPDATE su_co SET muc_do_uu_tien = 'P3' WHERE id = 'sla_overdue_inc'`).run();
+  assert.equal(db.prepare(`SELECT muc_do_uu_tien FROM su_co WHERE id = 'sla_overdue_inc'`).get().muc_do_uu_tien, 'P3');
+
+  const restoreRes = await reqJson(`${apiBaseUrl}/admin/backups/${encodeURIComponent(backupFile)}/restore`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(restoreRes.status, 200);
+  assert.equal(db.prepare(`SELECT muc_do_uu_tien FROM su_co WHERE id = 'sla_overdue_inc'`).get().muc_do_uu_tien, 'P1');
+
+  // Dọn các file backup sinh ra trong tmpdir của unit test
+  try {
+    if (fs.existsSync(BACKUP_DIR)) {
+      for (const f of fs.readdirSync(BACKUP_DIR)) {
+        if (f.includes('sre_manual_') || f.includes('pre_restore_')) {
+          fs.unlinkSync(path.join(BACKUP_DIR, f));
+        }
+      }
+    }
+  } catch {}
 });

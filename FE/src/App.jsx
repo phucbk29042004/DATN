@@ -194,6 +194,7 @@ export default function App() {
   const [searchFrom, setSearchFrom] = useState('');
   const [searchTo, setSearchTo] = useState('');
   const [searchLevel, setSearchLevel] = useState('ALL');
+  const [searchEnv, setSearchEnv] = useState('ALL');
   const [searchResults, setSearchResults] = useState(null);
   const [searchLoading, setSearchLoading] = useState(false);
 
@@ -247,8 +248,8 @@ export default function App() {
   }, []);
   const defaultSearchRef = useRef(true);
   useEffect(() => {
-    defaultSearchRef.current = !searchQuery && searchLevel === 'ALL' && !searchFrom && !searchTo;
-  }, [searchQuery, searchLevel, searchFrom, searchTo]);
+    defaultSearchRef.current = !searchQuery && searchLevel === 'ALL' && searchEnv === 'ALL' && !searchFrom && !searchTo;
+  }, [searchQuery, searchLevel, searchEnv, searchFrom, searchTo]);
 
   // ── Heatmap Modal & Selection ──
   const [selectedHeatmapCell, setSelectedHeatmapCell] = useState(null);
@@ -726,6 +727,9 @@ export default function App() {
     receiverEmail: '',
     emailCooldownSeconds: 300,
     emailFatalOnly: false,
+    correlationWindowMinutes: 30,
+    slaEscalationEnabled: true,
+    slaEscalationMinutes: 15,
     alertKeywords: ['FATAL', 'Out of Memory', 'Connection refused'],
     dailyDigestEnabled: true,
     retentionDays: 30,
@@ -733,6 +737,9 @@ export default function App() {
   });
   const [isTriggeringDigest, setIsTriggeringDigest] = useState(false);
   const [isCleaningRetention, setIsCleaningRetention] = useState(false);
+  const [backupsList, setBackupsList] = useState([]);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState('');
 
   const handleTriggerDailyDigest = async () => {
     setIsTriggeringDigest(true);
@@ -754,6 +761,99 @@ export default function App() {
       addToast(err.message, 'error');
     } finally {
       setIsTriggeringDigest(false);
+    }
+  };
+
+  const fetchBackups = useCallback(async () => {
+    if (currentUser?.role !== 'admin') return;
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/backups`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await safeParseJson(res);
+        setBackupsList(Array.isArray(data?.backups) ? data.backups : []);
+      }
+    } catch {
+      // Backend offline
+    }
+  }, [currentUser?.role]);
+
+  useEffect(() => {
+    if (isAdminSettingsOpen && currentUser?.role === 'admin') {
+      fetchBackups();
+    }
+  }, [isAdminSettingsOpen, currentUser?.role, fetchBackups]);
+
+  const handleCreateBackup = async () => {
+    if (currentUser?.role !== 'admin') return;
+    setIsBackingUp(true);
+    const token = getAuthToken();
+    try {
+      const res = await fetch(`${API_BASE}/admin/backups`, {
+        method: 'POST',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      });
+      const data = await safeParseJson(res, isVi ? 'Không thể tạo bản sao lưu' : 'Failed to create backup');
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      addToast(isVi ? `Đã tạo bản sao lưu: ${data.backup?.filename}` : `Created backup: ${data.backup?.filename}`, 'success');
+      fetchBackups();
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleDownloadBackup = async (filename) => {
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/backups/${encodeURIComponent(filename)}/download`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      addToast(err.message || (isVi ? 'Không thể tải bản sao lưu' : 'Failed to download backup'), 'error');
+    }
+  };
+
+  const handleRestoreBackup = async (filename) => {
+    if (currentUser?.role !== 'admin') return;
+    const ok = window.confirm(
+      isVi
+        ? `Phục hồi dữ liệu SQLite từ "${filename}"? Hệ thống sẽ tự tạo bản dự phòng trước khi ghi đè.`
+        : `Restore SQLite data from "${filename}"? A pre-restore snapshot will be created automatically.`
+    );
+    if (!ok) return;
+    setIsRestoringBackup(filename);
+    const token = getAuthToken();
+    try {
+      const res = await fetch(`${API_BASE}/admin/backups/${encodeURIComponent(filename)}/restore`, {
+        method: 'POST',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      });
+      const data = await safeParseJson(res, isVi ? 'Không thể phục hồi CSDL' : 'Failed to restore database');
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      addToast(isVi ? `Đã phục hồi dữ liệu từ ${filename}` : `Restored from ${filename}`, 'success');
+      fetchBackups();
+      fetchAnomalies();
+      fetchConfig();
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setIsRestoringBackup('');
     }
   };
 
@@ -1334,6 +1434,7 @@ export default function App() {
       const params = new URLSearchParams({ size: 10, page: nextPage });
       if (searchQuery) params.set('q', searchQuery);
       if (searchLevel !== 'ALL') params.set('level', searchLevel);
+      if (searchEnv !== 'ALL') params.set('environment', searchEnv);
       if (searchFrom) params.set('from', new Date(searchFrom).toISOString());
       if (searchTo) params.set('to', new Date(searchTo).toISOString());
 
@@ -1364,7 +1465,7 @@ export default function App() {
     } finally {
       setSearchLoading(false);
     }
-  }, [searchQuery, searchLevel, searchFrom, searchTo, addToast, isVi, lang]);
+  }, [searchQuery, searchLevel, searchEnv, searchFrom, searchTo, addToast, isVi, lang]);
 
   const handleSearchRef = useRef();
   handleSearchRef.current = handleSearch;
@@ -2829,7 +2930,14 @@ export default function App() {
                                     <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
                                       {formatDateTimeByLang(a.timestamp, lang)}
                                     </td>
-                                    <td><span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{a.service || a.service_name || '—'}</span></td>
+                                    <td>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                        <span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{a.service || a.service_name || '—'}</span>
+                                        <span className="badge" style={{ fontSize: '0.62rem', padding: '0.08rem 0.32rem', background: (a.environment || 'production') === 'production' ? 'rgba(239,68,68,0.1)' : (a.environment === 'staging' ? 'rgba(245,158,11,0.12)' : 'rgba(59,130,246,0.12)'), color: (a.environment || 'production') === 'production' ? '#ef4444' : (a.environment === 'staging' ? '#f59e0b' : '#3b82f6') }}>
+                                          {(a.environment || 'production') === 'production' ? 'PROD' : (a.environment === 'staging' ? 'STG' : 'DEV')}
+                                        </span>
+                                      </div>
+                                    </td>
                                     <td><span className={`badge badge-${(a.level || 'info').toLowerCase()}`}>{LEVEL_MAP[lang]?.[(a.level || 'INFO').toUpperCase()] || a.level || 'INFO'}</span></td>
                                     <td className="log-message">{a.message || a.content || '—'}</td>
                                     <td>
@@ -2869,6 +2977,28 @@ export default function App() {
                                             }}
                                           >
                                             {a.incident_priority}
+                                          </span>
+                                        )}
+
+                                        {/* Incident Grouping Count Badge (xN) */}
+                                        {(a.occurrence_count || 1) > 1 && (
+                                          <span
+                                            className="badge"
+                                            title={isVi ? `Đã gom ${a.occurrence_count} log cùng mẫu lỗi` : `Grouped ${a.occurrence_count} matching logs`}
+                                            style={{ fontSize: '0.65rem', padding: '0.1rem 0.38rem', fontWeight: 700, background: 'rgba(14,165,233,0.14)', color: '#0284c7', border: '1px solid rgba(14,165,233,0.35)' }}
+                                          >
+                                            x{a.occurrence_count}
+                                          </span>
+                                        )}
+
+                                        {/* SLA Escalated Badge */}
+                                        {a.escalated && (
+                                          <span
+                                            className="badge"
+                                            title={isVi ? 'Sự cố đã tự động leo thang SLA lên P1' : 'SLA auto-escalated to P1'}
+                                            style={{ fontSize: '0.62rem', padding: '0.1rem 0.35rem', fontWeight: 700, background: 'rgba(220,38,38,0.15)', color: '#dc2626', border: '1px solid rgba(220,38,38,0.4)' }}
+                                          >
+                                            ESCALATED
                                           </span>
                                         )}
 
@@ -3522,6 +3652,22 @@ export default function App() {
                     />
                   </div>
                   <div className="form-group">
+                    <label htmlFor="search-env" className="form-label" style={{ fontSize: '0.8rem', marginBottom: '0.2rem' }}>{isVi ? 'Môi trường' : 'Environment'}</label>
+                    <CustomSelect
+                      id="search-env"
+                      lang={lang}
+                      style={{ width: '100%' }}
+                      value={searchEnv}
+                      onChange={e => setSearchEnv(e.target.value)}
+                      options={[
+                        { value: 'ALL', label: isVi ? 'Tất cả môi trường' : 'All environments' },
+                        { value: 'production', label: 'Production (PROD)' },
+                        { value: 'staging', label: 'Staging (STG)' },
+                        { value: 'development', label: 'Development (DEV)' }
+                      ]}
+                    />
+                  </div>
+                  <div className="form-group">
                     <label className="form-label" style={{ fontSize: '0.8rem', marginBottom: '0.2rem' }}>{t.searchFromLabel}</label>
                     <CustomDateTimePicker
                       value={searchFrom}
@@ -3634,6 +3780,7 @@ export default function App() {
                       onClick={() => {
                         setSearchQuery('');
                         setSearchLevel('ALL');
+                        setSearchEnv('ALL');
                         setSearchFrom('');
                         setSearchTo('');
                         addToast(isVi ? 'Đã đặt lại bộ lọc tìm kiếm' : 'Reset search filters', 'info');
@@ -3693,7 +3840,14 @@ export default function App() {
                                   <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
                                     {formatDateTimeByLang(log.timestamp, lang)}
                                   </td>
-                                  <td><span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{log.service || log.service_name || '—'}</span></td>
+                                  <td>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                      <span style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>{log.service || log.service_name || '—'}</span>
+                                      <span className="badge" style={{ fontSize: '0.62rem', padding: '0.08rem 0.3rem', background: (log.environment || 'production') === 'production' ? 'rgba(239,68,68,0.1)' : (log.environment === 'staging' ? 'rgba(245,158,11,0.12)' : 'rgba(59,130,246,0.12)'), color: (log.environment || 'production') === 'production' ? '#ef4444' : (log.environment === 'staging' ? '#f59e0b' : '#3b82f6') }}>
+                                        {(log.environment || 'production') === 'production' ? 'PROD' : (log.environment === 'staging' ? 'STG' : 'DEV')}
+                                      </span>
+                                    </div>
+                                  </td>
                                   <td><span className={`badge badge-${(log.level || 'info').toLowerCase()}`}>{LEVEL_MAP[lang]?.[(log.level || 'INFO').toUpperCase()] || log.level || 'INFO'}</span></td>
                                   <td className="log-message">{log.message || log.content || '—'}</td>
                                   <td>
@@ -4415,6 +4569,13 @@ export default function App() {
         currentUser={currentUser}
         formatVnDateTime={(ts) => formatDateTimeByLang(ts, lang)}
         handleExportExcel={handleExportExcel}
+        backupsList={backupsList}
+        isBackingUp={isBackingUp}
+        isRestoringBackup={isRestoringBackup}
+        handleCreateBackup={handleCreateBackup}
+        handleDownloadBackup={handleDownloadBackup}
+        handleRestoreBackup={handleRestoreBackup}
+        handleRefreshBackups={fetchBackups}
       />
 
       {/* ── PASSWORD CHANGE MODAL ────────────────────────────────────────────── */}

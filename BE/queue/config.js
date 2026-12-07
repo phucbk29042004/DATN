@@ -39,7 +39,7 @@ export const redisConnection = REDIS_URL
   ? new Redis(REDIS_URL, redisOptions) 
   : new Redis({ host: REDIS_HOST, port: REDIS_PORT, ...redisOptions });
 
-export const LOG_QUEUE_NAME = 'raw-logs-queue';
+export const LOG_QUEUE_NAME = process.env.LOG_QUEUE_NAME || 'raw-logs-queue';
 export const REALTIME_LOG_CHANNEL = 'realtime-log-channel';
 
 // Kết nối Redis riêng biệt phục vụ Pub/Sub (tránh xung đột với BullMQ connection)

@@ -3,6 +3,7 @@ import db from '../database/sqlite.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { normalizeEnvironment } from '../parser/normalizer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REAL_DATASET_PATH = path.resolve(__dirname, '../datasets/real_logs_dataset.json');
@@ -121,9 +122,21 @@ async function resolveExactTotal({ index = INDEX_PATTERN, query, hitsTotal, aggT
 
 // ── BỘ XỬ LÝ DỮ LIỆU THẬT DỰ PHÒNG (FALLBACK ENGINE KHI OPENSEARCH OFFLINE) ──
 
-function fallbackSearchLogs({ query, level, service, page = 1, size = 50 }) {
+function resolveEnvFilter(environment) {
+  if (!environment || String(environment).trim().toUpperCase() === 'ALL') return null;
+  return normalizeEnvironment(environment, null);
+}
+
+function matchesEnvironment(log, envFilter) {
+  if (!envFilter) return true;
+  const logEnv = normalizeEnvironment(log?.environment ?? log?.env, 'production') || 'production';
+  return logEnv === envFilter;
+}
+
+function fallbackSearchLogs({ query, level, service, environment, page = 1, size = 50 }) {
   const all = getRealDatasetLogs();
-  let filtered = all;
+  const envFilter = resolveEnvFilter(environment);
+  let filtered = all.filter(l => matchesEnvironment(l, envFilter));
 
   if (level && level !== 'ALL') {
     filtered = filtered.filter(l => (l.level || '').toUpperCase() === level.toUpperCase());
@@ -155,8 +168,9 @@ function fallbackSearchLogs({ query, level, service, page = 1, size = 50 }) {
   };
 }
 
-function fallbackLogStats({ from, to }) {
-  const logs = getRealDatasetLogs();
+function fallbackLogStats({ from, to, environment }) {
+  const envFilter = resolveEnvFilter(environment);
+  const logs = getRealDatasetLogs().filter(l => matchesEnvironment(l, envFilter));
   const levelCounts = {};
   const serviceCounts = {};
   const timeBuckets = {};
@@ -185,8 +199,9 @@ function fallbackLogStats({ from, to }) {
   };
 }
 
-function fallbackKpiStats() {
-  const logs = getRealDatasetLogs();
+function fallbackKpiStats({ environment } = {}) {
+  const envFilter = resolveEnvFilter(environment);
+  const logs = getRealDatasetLogs().filter(l => matchesEnvironment(l, envFilter));
   const anomalyCount = logs.filter(l => (l.anomaly_score || 0) >= 0.7).length;
   const fatalCount = logs.filter(l => l.level === 'FATAL').length;
   const templates = new Set(logs.map(l => l.drain_template_id).filter(Boolean));
@@ -200,14 +215,15 @@ function fallbackKpiStats() {
   };
 }
 
-function fallbackRecentAnomalies({ threshold = 0.5, size = 50 }) {
-  const logs = getRealDatasetLogs();
+function fallbackRecentAnomalies({ threshold = 0.5, size = 50, environment } = {}) {
+  const envFilter = resolveEnvFilter(environment);
+  const logs = getRealDatasetLogs().filter(l => matchesEnvironment(l, envFilter));
   const datasetAnomalies = logs.filter(l => (l.anomaly_score || 0) >= threshold);
 
   // Hợp nhất anomaly runtime với dataset thật (đảm bảo số lượng khớp với KPI)
   const combinedMap = new Map();
   for (const anom of runtimeAnomaliesBuffer) {
-    if ((anom.anomaly_score || 0) >= threshold) {
+    if ((anom.anomaly_score || 0) >= threshold && matchesEnvironment(anom, envFilter)) {
       combinedMap.set(anom.id || `${anom.timestamp}_${anom.message}`, anom);
     }
   }
@@ -409,8 +425,9 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
 /**
  * Truy vấn log với bộ lọc đầy đủ: full-text, level, service, time range, pagination
  */
-export async function searchLogs({ query, level, service, from, to, page, size }) {
+export async function searchLogs({ query, level, service, environment, from, to, page, size }) {
   const from_offset = (page - 1) * size;
+  const envFilter = resolveEnvFilter(environment);
 
   const filters = [
     { range: { timestamp: { gte: from, lte: to } } }
@@ -421,6 +438,9 @@ export async function searchLogs({ query, level, service, from, to, page, size }
   }
   if (service) {
     filters.push({ term: { 'service_name.keyword': service } });
+  }
+  if (envFilter) {
+    filters.push({ term: { 'environment.keyword': envFilter } });
   }
 
   const mustClauses = query
@@ -454,18 +474,21 @@ export async function searchLogs({ query, level, service, from, to, page, size }
     };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback dataset log thật HDFS/BGL
-    return fallbackSearchLogs({ query, level, service, page, size });
+    return fallbackSearchLogs({ query, level, service, environment, page, size });
   }
 }
 
 /**
  * Thống kê số log theo level và danh sách services trong time window
  */
-export async function getLogStats({ from, to }) {
+export async function getLogStats({ from, to, environment }) {
   const { interval, includeDate } = getTimelineConfig(from, to);
+  const envFilter = resolveEnvFilter(environment);
+  const filter = [{ range: { timestamp: { gte: from, lte: to } } }];
+  if (envFilter) filter.push({ term: { 'environment.keyword': envFilter } });
   const body = {
     track_total_hits: true,
-    query: { range: { timestamp: { gte: from, lte: to } } },
+    query: { bool: { filter } },
     size: 0,
     aggs: {
       total_logs: { value_count: { field: 'timestamp' } },
@@ -498,22 +521,25 @@ export async function getLogStats({ from, to }) {
     };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback dataset log thật HDFS/BGL
-    return fallbackLogStats({ from, to });
+    return fallbackLogStats({ from, to, environment });
   }
 }
 
 /**
  * Lấy 4 KPI metrics cho Dashboard Overview
  */
-export async function getKpiStats() {
+export async function getKpiStats({ environment } = {}) {
   const now = new Date().toISOString();
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const envFilter = resolveEnvFilter(environment);
 
   try {
+    const statsFilters = [{ range: { timestamp: { gte: twentyFourHoursAgo, lte: now } } }];
+    if (envFilter) statsFilters.push({ term: { 'environment.keyword': envFilter } });
     const statsBody = {
       track_total_hits: true,
-      query: { range: { timestamp: { gte: twentyFourHoursAgo, lte: now } } },
+      query: { bool: { filter: statsFilters } },
       size: 0,
       aggs: {
         total_logs: { value_count: { field: 'timestamp' } },
@@ -522,14 +548,16 @@ export async function getKpiStats() {
       }
     };
 
+    const anomalyFilters = [
+      { range: { timestamp: { gte: oneHourAgo, lte: now } } },
+      { range: { anomaly_score: { gt: 0.7 } } }
+    ];
+    if (envFilter) anomalyFilters.push({ term: { 'environment.keyword': envFilter } });
     const anomalyBody = {
       track_total_hits: true,
       query: {
         bool: {
-          filter: [
-            { range: { timestamp: { gte: oneHourAgo, lte: now } } },
-            { range: { anomaly_score: { gt: 0.7 } } }
-          ]
+          filter: anomalyFilters
         }
       },
       size: 0,
@@ -576,22 +604,25 @@ export async function getKpiStats() {
     };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback KPI thật
-    return fallbackKpiStats();
+    return fallbackKpiStats({ environment });
   }
 }
 
 /**
  * Lấy danh sách anomaly events gần nhất (anomaly_score > threshold)
  */
-export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50 }) {
+export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50, environment }) {
+  const envFilter = resolveEnvFilter(environment);
+  const filters = [
+    { range: { timestamp: { gte: from, lte: to } } },
+    { range: { anomaly_score: { gte: threshold } } }
+  ];
+  if (envFilter) filters.push({ term: { 'environment.keyword': envFilter } });
   const body = {
     track_total_hits: true,
     query: {
       bool: {
-        filter: [
-          { range: { timestamp: { gte: from, lte: to } } },
-          { range: { anomaly_score: { gte: threshold } } }
-        ]
+        filter: filters
       }
     },
     sort: [
@@ -611,7 +642,7 @@ export async function getRecentAnomalies({ from, to, threshold = 0.5, size = 50 
     };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback anomaly thật từ HDFS/BGL
-    return fallbackRecentAnomalies({ threshold, size });
+    return fallbackRecentAnomalies({ threshold, size, environment });
   }
 }
 

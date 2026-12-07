@@ -25,6 +25,10 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
   const serviceName = item.service || item.service_name || 'Hệ thống';
   const level = (item.level || 'INFO').toUpperCase();
   const levelLabel = LEVEL_LABELS_VI[level] || level;
+  const envRaw = String(item.environment || 'production').toLowerCase();
+  const envCode = envRaw === 'production' ? 'PROD' : (envRaw === 'staging' ? 'STG' : 'DEV');
+  const envColor = envCode === 'PROD' ? '#ef4444' : (envCode === 'STG' ? '#f59e0b' : '#3b82f6');
+  const occCount = item.occurrence_count || 1;
 
   const getStatusBadge = () => {
     if (status === 'RESOLVED') {
@@ -68,6 +72,19 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
               {levelLabel}
             </Text>
           </View>
+          <View style={[styles.levelBadge, { backgroundColor: `${envColor}18` }]}>
+            <Text style={[styles.levelText, { color: envColor }]}>{envCode}</Text>
+          </View>
+          {occCount > 1 && (
+            <View style={[styles.levelBadge, { backgroundColor: 'rgba(2, 132, 199, 0.14)' }]}>
+              <Text style={[styles.levelText, { color: '#0284c7' }]}>x{occCount}</Text>
+            </View>
+          )}
+          {item.escalated && (
+            <View style={[styles.priorityBadge, { backgroundColor: 'rgba(220, 38, 38, 0.16)', borderColor: '#dc2626' }]}>
+              <Text style={[styles.priorityText, { color: '#dc2626' }]}>ESCALATED</Text>
+            </View>
+          )}
           {(item.incident_priority || item.priority) && (
             <View style={[
               styles.priorityBadge,

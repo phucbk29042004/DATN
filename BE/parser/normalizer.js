@@ -6,19 +6,46 @@ const BEARER_TOKEN_RE = /(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi;
 const BASIC_TOKEN_RE = /(Basic\s+)[A-Za-z0-9+/]+=*/gi;
 const SECRET_KV_RE = /\b(password|passwd|pwd|secret|api_key|apikey|access_token|refresh_token|token)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
 
+const ENV_ALIASES = new Map([
+  ['prod', 'production'],
+  ['production', 'production'],
+  ['stg', 'staging'],
+  ['stage', 'staging'],
+  ['staging', 'staging'],
+  ['dev', 'development'],
+  ['development', 'development'],
+  ['local', 'development'],
+]);
+
+/**
+ * Chuẩn hóa tên môi trường về 1 trong 3 giá trị: production | staging | development.
+ */
+export function normalizeEnvironment(raw, fallback = 'production') {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const key = String(raw).trim().toLowerCase();
+  return ENV_ALIASES.get(key) || null;
+}
+
+export function maskSensitiveData(input) {
+  if (input === null || input === undefined) return '';
+  return String(input)
+    .replace(BEARER_TOKEN_RE, '$1***REDACTED***')
+    .replace(BASIC_TOKEN_RE, '$1***REDACTED***')
+    .replace(SECRET_KV_RE, '$1$2***REDACTED***');
+}
+
 /**
  * Làm sạch chuỗi log chống Log Injection (CRLF, ANSI, ký tự điều khiển) và che dữ liệu nhạy cảm.
  */
 export function sanitizeLogMessage(input) {
-  if (input === null || input === undefined) return '';
+  if (input === null || input === undefined) return { text: '', hadControlInjection: false };
   let text = String(input);
   const hadControlInjection = /[\r\n\x1b]/.test(text);
-  text = text
-    .replace(ANSI_ESCAPE_RE, '')
-    .replace(CONTROL_CHARS_RE, ' ')
-    .replace(BEARER_TOKEN_RE, '$1***REDACTED***')
-    .replace(BASIC_TOKEN_RE, '$1***REDACTED***')
-    .replace(SECRET_KV_RE, '$1$2***REDACTED***')
+  text = maskSensitiveData(
+    text
+      .replace(ANSI_ESCAPE_RE, '')
+      .replace(CONTROL_CHARS_RE, ' ')
+  )
     .replace(/\s+/g, ' ')
     .trim();
   return { text, hadControlInjection };
@@ -46,9 +73,11 @@ export function sanitizeLogEntry(logEntry) {
   if (!logEntry || typeof logEntry !== 'object') return logEntry;
   const msgResult = sanitizeLogMessage(logEntry.message || '');
   const svcResult = sanitizeLogMessage(logEntry.service_name || logEntry.service || 'unknown-service');
+  const normalizedEnv = normalizeEnvironment(logEntry.environment ?? logEntry.env, 'production') || 'production';
   return {
     ...logEntry,
     service_name: svcResult.text || 'unknown-service',
+    environment: normalizedEnv,
     message: msgResult.text,
     attributes: sanitizeAttributes(logEntry.attributes || {}),
     ...(msgResult.hadControlInjection ? { security_sanitized: true } : {}),
@@ -91,15 +120,17 @@ export function parseJsonLog(payload) {
   const serviceName = logObj.service || logObj.service_name || logObj.app || 'unknown-service';
   const level = (logObj.level || logObj.severity || 'INFO').toUpperCase();
   const message = logObj.message || logObj.msg || JSON.stringify(logObj);
-  
+  const environment = normalizeEnvironment(logObj.environment ?? logObj.env, 'production') || 'production';
+
   // Extract attributes
-  const { timestamp: ts, time, datetime, service, service_name, app, level: lvl, severity, message: msg, ...attributes } = logObj;
+  const { timestamp: ts, time, datetime, service, service_name, app, level: lvl, severity, message: msg, environment: rawEnv, env: rawEnvAlias, ...attributes } = logObj;
 
   const hashId = generateLogHashId(timestamp, serviceName, message);
 
   return {
     timestamp: new Date(timestamp).toISOString(),
     service_name: serviceName,
+    environment,
     level,
     message,
     attributes,
@@ -199,13 +230,15 @@ export function parseSyslog(rawLine, defaultService = 'syslog') {
 /**
  * Universal Log Parser Router
  */
-export function parseLog(payload, defaultService = 'unknown') {
+export function parseLog(payload, defaultService = 'unknown', defaultEnvironment = 'production') {
   if (!payload) return null;
 
   // Case 1: Payload là Object JSON
   if (typeof payload === 'object') {
     return parseJsonLog(payload);
   }
+
+  const normalizedEnv = normalizeEnvironment(defaultEnvironment, 'production') || 'production';
 
   // Case 2: Payload là String JSON
   if (typeof payload === 'string') {
@@ -217,17 +250,18 @@ export function parseLog(payload, defaultService = 'unknown') {
 
     // Try Nginx
     const parsedNginx = parseNginxLog(trimmed, defaultService);
-    if (parsedNginx) return parsedNginx;
+    if (parsedNginx) return { ...parsedNginx, environment: normalizedEnv };
 
     // Try Syslog
     const parsedSyslog = parseSyslog(trimmed, defaultService);
-    if (parsedSyslog) return parsedSyslog;
+    if (parsedSyslog) return { ...parsedSyslog, environment: normalizedEnv };
 
     // Fallback Unstructured Raw Log String
     const timestamp = new Date().toISOString();
     return {
       timestamp,
       service_name: defaultService,
+      environment: normalizedEnv,
       level: 'INFO',
       message: trimmed,
       attributes: {},

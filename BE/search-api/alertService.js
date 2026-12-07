@@ -22,6 +22,9 @@ export const alertConfig = {
   receiverEmail: '',
   emailCooldownSeconds: 300,
   emailFatalOnly: false,
+  correlationWindowMinutes: 30,
+  slaEscalationEnabled: true,
+  slaEscalationMinutes: 15,
   alertKeywords: ['FATAL', 'Out of Memory', 'Connection refused', 'Database connection failed']
 };
 
@@ -45,6 +48,9 @@ export function loadConfigFromSqlite() {
       else if (row.khoa === 'receiverEmail') alertConfig.receiverEmail = row.gia_tri;
       else if (row.khoa === 'emailCooldownSeconds') alertConfig.emailCooldownSeconds = Math.max(30, parseInt(row.gia_tri, 10) || 300);
       else if (row.khoa === 'emailFatalOnly') alertConfig.emailFatalOnly = row.gia_tri === 'true';
+      else if (row.khoa === 'correlationWindowMinutes') alertConfig.correlationWindowMinutes = Math.max(1, parseInt(row.gia_tri, 10) || 30);
+      else if (row.khoa === 'slaEscalationEnabled') alertConfig.slaEscalationEnabled = row.gia_tri !== 'false';
+      else if (row.khoa === 'slaEscalationMinutes') alertConfig.slaEscalationMinutes = Math.max(1, parseInt(row.gia_tri, 10) || 15);
       else if (row.khoa === 'alertKeywords') {
         try {
           alertConfig.alertKeywords = JSON.parse(row.gia_tri);
@@ -506,4 +512,81 @@ export function dispatchAlerts(logEntry) {
       sendEmailAlert(logEntry)
     ]).catch(err => console.error('[Dispatch Alerts Warning]:', err.message));
   }
+}
+
+/**
+ * Gửi cảnh báo leo thang SLA (khi sự cố NEW quá hạn tiếp nhận được nâng lên P1)
+ */
+export async function sendEscalationAlert(escalatedRecord) {
+  const currentMaint = getMaintenanceMode();
+  if (currentMaint.enabled || !escalatedRecord) return { sent: false, reason: 'maintenance_or_empty' };
+
+  const snap = escalatedRecord.snapshot || {};
+  const serviceName = snap.service || 'system-incident';
+  const envName = snap.environment || 'production';
+  const msg = snap.message || `Mã sự cố #${escalatedRecord.id}`;
+  const ageMin = escalatedRecord.ageMinutes ?? alertConfig.slaEscalationMinutes;
+  const results = { discord: false, email: false };
+
+  if (alertConfig.discordEnabled && alertConfig.discordWebhookUrl) {
+    try {
+      const embed = {
+        title: `[SLA ESCALATION - P1] Sự cố quá hạn tiếp nhận tại ${serviceName}`,
+        description: `Sự cố chưa được xác nhận sau ${ageMin} phút và đã tự động nâng lên mức ưu tiên **P1**.`,
+        color: 14423100,
+        fields: [
+          { name: 'Mã sự cố', value: `\`${escalatedRecord.id}\``, inline: true },
+          { name: 'Môi trường', value: `\`${envName}\``, inline: true },
+          { name: 'Phụ trách', value: `\`${escalatedRecord.assignedTo || 'Chưa phân công'}\``, inline: true },
+          { name: 'Nội dung Log', value: `\`\`\`${String(msg).slice(0, 500)}\`\`\``, inline: false }
+        ],
+        footer: { text: 'LogPulse SLA Watcher • Leo thang tự động' },
+        timestamp: new Date().toISOString()
+      };
+      const res = await fetch(alertConfig.discordWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'LogPulse SLA Watcher', embeds: [embed] })
+      });
+      results.discord = res.ok;
+    } catch (err) {
+      console.error('[SLA Discord Error]:', err.message);
+    }
+  }
+
+  if (alertConfig.emailEnabled && alertConfig.smtpUser && alertConfig.smtpPass && alertConfig.receiverEmail) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: alertConfig.smtpHost,
+        port: alertConfig.smtpPort,
+        secure: alertConfig.smtpPort === 465,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+        auth: {
+          user: alertConfig.smtpUser,
+          pass: (alertConfig.smtpPass || '').replace(/\s+/g, '')
+        }
+      });
+      const bodyHtml = `<p style="margin:0 0 12px 0;color:#b91c1c;font-weight:700;">Sự cố <strong>#${escapeHtml(escalatedRecord.id)}</strong> (${escapeHtml(envName)}) quá hạn tiếp nhận <strong>${ageMin} phút</strong> và đã leo thang lên <strong>P1</strong>.</p><div style="background:#f8fafc;border:1px solid #cbd5e1;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;">${escapeHtml(msg)}</div>`;
+      const htmlContent = renderOperationalEmailShell({
+        title: `[SLA ESCALATION - P1] ${serviceName}`,
+        subtitle: `Cảnh báo leo thang tự động • Môi trường ${envName}`,
+        accentColor: '#dc2626',
+        bodyHtml,
+        footerText: 'LogPulse SLA Watcher • Vui lòng tiếp nhận và xử lý ngay trên Dashboard.'
+      });
+      await transporter.sendMail({
+        from: `"LogPulse SLA Watcher" <${alertConfig.smtpUser}>`,
+        to: alertConfig.receiverEmail,
+        subject: `[SLA ESCALATION P1] ${serviceName} (${envName}) quá hạn ${ageMin}p`,
+        html: htmlContent
+      });
+      results.email = true;
+    } catch (err) {
+      console.error('[SLA Email Error]:', err.message);
+    }
+  }
+
+  return results;
 }

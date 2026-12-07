@@ -116,6 +116,18 @@ async function callMlPredict(vector) {
 }
 
 /**
+ * Tính điểm bất thường tổng hợp 3 tầng:
+ *   S_hybrid = min(1, max(S_rule, 0.35*S_rule + 0.25*S_stat + 0.40*S_ml, S_ml))
+ */
+export function computeHybridAnomalyScore({ ruleScore = 0, statScore = 0, mlScore = 0 } = {}) {
+  const r = Math.max(0, Math.min(1, Number(ruleScore) || 0));
+  const s = Math.max(0, Math.min(1, Number(statScore) || 0));
+  const m = Math.max(0, Math.min(1, Number(mlScore) || 0));
+  const weighted = 0.35 * r + 0.25 * s + 0.40 * m;
+  return Number(Math.min(1, Math.max(r, weighted, m)).toFixed(4));
+}
+
+/**
  * Chạy phân tích bất thường đầy đủ 3 tầng trên một tập logs.
  *
  * @param {Array<Object>} logs         - Danh sách log đã chuẩn hóa (Standard Schema)

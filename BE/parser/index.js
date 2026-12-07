@@ -4,7 +4,7 @@ import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL } from 
 import { parseLog, sanitizeLogEntry } from './normalizer.js';
 import { bulkIndexLogs } from '../storage/opensearch.js';
 import { checkLogLineSingle, refreshDynamicKeywords } from '../anomaly-engine/rule-based/detector.js';
-import { runAnomalyDetection } from '../anomaly-engine/index.js';
+import { runAnomalyDetection, computeHybridAnomalyScore } from '../anomaly-engine/index.js';
 
 dotenv.config();
 
@@ -34,6 +34,7 @@ async function flushBuffer() {
     const result = await runAnomalyDetection(batch);
     if (result?.is_anomaly) {
       const mlScore = result.detections?.template_mining?.ml_prediction?.anomaly_score || 0;
+      const statScore = result.detections?.statistical?.is_anomaly ? 0.75 : 0;
       const tierFlags = [
         result.detections?.rule_based?.is_anomaly ? 'rule' : null,
         result.detections?.statistical?.is_anomaly ? 'z-score' : null,
@@ -41,10 +42,20 @@ async function flushBuffer() {
       ].filter(Boolean);
 
       for (const log of batch) {
+        const lineRuleScore = log.is_anomaly
+          ? Math.max(log.anomaly_score || 0, 0.85)
+          : (log.level === 'FATAL' ? 0.8 : (log.level === 'ERROR' ? 0.65 : 0));
         const isLineSuspect = log.is_anomaly || log.level === 'ERROR' || log.level === 'FATAL' || tierFlags.includes('ml');
         if (isLineSuspect) {
           log.is_anomaly = true;
-          log.anomaly_score = Math.max(log.anomaly_score || 0, mlScore, tierFlags.includes('rule') ? 0.85 : 0.75);
+          log.anomaly_score = Math.max(
+            log.anomaly_score || 0,
+            computeHybridAnomalyScore({
+              ruleScore: lineRuleScore,
+              statScore,
+              mlScore: tierFlags.includes('ml') ? Math.max(mlScore, 0.75) : mlScore
+            })
+          );
           log.detection_tiers = tierFlags;
         }
       }

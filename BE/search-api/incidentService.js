@@ -4,9 +4,34 @@
  * ghi chú điều tra (Investigation Notes) và lưu trữ bền vững trong SQLite.
  */
 import db, { ghiNhatKyHeThong } from '../database/sqlite.js';
+import { normalizeEnvironment } from '../parser/normalizer.js';
 
 const getIncidentStmt = db.prepare('SELECT * FROM su_co WHERE id = ?');
 const getNotesStmt = db.prepare('SELECT * FROM ghi_chu_su_co WHERE su_co_id = ? ORDER BY thoi_gian_tao ASC');
+
+function parseRelatedIds(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function buildIncidentGroupKey(log = {}) {
+  const env = normalizeEnvironment(log.environment ?? log.env, 'production') || 'production';
+  const svc = String(log.service || log.service_name || 'unknown-service').trim().toLowerCase();
+  const rawPattern = String(log.drain_template || log.message || log.content || 'unknown')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<IP>')
+    .replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi, '<UUID>')
+    .replace(/\b\d+\b/g, '<*>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .slice(0, 140);
+  return `${env}::${svc}::${rawPattern}`;
+}
 
 function serializeSnapshot(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return null;
@@ -15,6 +40,7 @@ function serializeSnapshot(snapshot) {
       id: snapshot.id || snapshot.hash_id || null,
       timestamp: snapshot.timestamp || null,
       service: snapshot.service || snapshot.service_name || 'unknown-service',
+      environment: normalizeEnvironment(snapshot.environment ?? snapshot.env, 'production') || 'production',
       level: snapshot.level || 'ERROR',
       message: snapshot.message || snapshot.content || '',
       anomaly_score: snapshot.anomaly_score ?? 0.5,
@@ -65,6 +91,13 @@ export function getIncidentState(id) {
       acknowledgedAt: null,
       resolvedBy: null,
       resolvedAt: null,
+      group_key: null,
+      occurrence_count: 1,
+      related_log_ids: id ? [id] : [],
+      first_seen: null,
+      last_seen: null,
+      escalated: false,
+      escalated_at: null,
       notes: formattedNotes
     };
   }
@@ -80,6 +113,13 @@ export function getIncidentState(id) {
     resolvedBy: incident.nguoi_xu_ly,
     resolvedAt: incident.thoi_gian_xu_ly,
     updatedAt: incident.ngay_cap_nhat,
+    group_key: incident.group_key || null,
+    occurrence_count: incident.occurrence_count || 1,
+    related_log_ids: parseRelatedIds(incident.related_log_ids),
+    first_seen: incident.first_seen || null,
+    last_seen: incident.last_seen || null,
+    escalated: Boolean(incident.escalated),
+    escalated_at: incident.escalated_at || null,
     notes: formattedNotes
   };
 }
@@ -305,18 +345,174 @@ export function backfillIncidentSnapshot(id, item) {
 }
 
 /**
+ * Gom nhiều bản ghi log bất thường cùng (environment, service, drain_template) trong cửa sổ thời gian
+ * vào cùng 1 sự cố duy nhất trong bảng su_co.
+ */
+export function correlateAnomalyToIncident(logEntry = {}, { windowMinutes = 30 } = {}) {
+  const logId = String(logEntry?.id || logEntry?.hash_id || logEntry?._id || '').trim();
+  if (!logId) return null;
+
+  const groupKey = buildIncidentGroupKey(logEntry);
+  const nowIso = new Date().toISOString();
+  const seenIso = logEntry.timestamp ? new Date(logEntry.timestamp).toISOString() : nowIso;
+  const seenMs = Number.isNaN(Date.parse(seenIso)) ? Date.now() : Date.parse(seenIso);
+  const windowMs = Math.max(1, parseInt(windowMinutes, 10) || 30) * 60 * 1000;
+
+  const existingByGroup = db.prepare(`
+    SELECT * FROM su_co
+    WHERE group_key = ? AND trang_thai IN ('NEW', 'ACKNOWLEDGED')
+    ORDER BY COALESCE(last_seen, ngay_cap_nhat) DESC
+    LIMIT 1
+  `).get(groupKey);
+
+  if (existingByGroup) {
+    const refMs = Date.parse(existingByGroup.last_seen || existingByGroup.ngay_cap_nhat || '') || 0;
+    if (seenMs - refMs <= windowMs) {
+      const related = parseRelatedIds(existingByGroup.related_log_ids);
+      if (existingByGroup.id === logId || related.includes(logId)) {
+        return { incidentId: existingByGroup.id, grouped: true, state: getIncidentState(existingByGroup.id) };
+      }
+      const updatedRelated = [...related, logId].slice(-50);
+      db.prepare(`
+        UPDATE su_co
+        SET occurrence_count = COALESCE(occurrence_count, 1) + 1,
+            related_log_ids = ?,
+            last_seen = ?,
+            ngay_cap_nhat = ?
+        WHERE id = ?
+      `).run(JSON.stringify(updatedRelated), seenIso, nowIso, existingByGroup.id);
+      return { incidentId: existingByGroup.id, grouped: true, state: getIncidentState(existingByGroup.id) };
+    }
+  }
+
+  const existingById = getIncidentStmt.get(logId);
+  const snapshotJson = serializeSnapshot(logEntry);
+  if (existingById) {
+    if (!existingById.group_key) {
+      db.prepare(`
+        UPDATE su_co
+        SET group_key = ?,
+            occurrence_count = COALESCE(occurrence_count, 1),
+            related_log_ids = COALESCE(related_log_ids, ?),
+            first_seen = COALESCE(first_seen, ?),
+            last_seen = COALESCE(last_seen, ?),
+            tom_tat_log = COALESCE(tom_tat_log, ?)
+        WHERE id = ?
+      `).run(groupKey, JSON.stringify([logId]), seenIso, seenIso, snapshotJson, logId);
+    }
+    return { incidentId: logId, grouped: false, state: getIncidentState(logId) };
+  }
+
+  const level = String(logEntry.level || '').toUpperCase();
+  const priority = level === 'FATAL' ? 'P1' : 'P2';
+  db.prepare(`
+    INSERT INTO su_co (
+      id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, tom_tat_log,
+      group_key, occurrence_count, related_log_ids, first_seen, last_seen, escalated
+    ) VALUES (?, 'NEW', ?, ?, ?, ?, 1, ?, ?, ?, 0)
+  `).run(logId, priority, nowIso, snapshotJson, groupKey, JSON.stringify([logId]), seenIso, seenIso);
+
+  return { incidentId: logId, grouped: false, state: getIncidentState(logId) };
+}
+
+/**
+ * Kiểm tra và tự động leo thang SLA lên P1 cho các sự cố NEW chưa được tiếp nhận quá hạn.
+ */
+export async function checkAndEscalateOverdueIncidents({ escalateMinutes = 15, nowMs = Date.now(), onEscalate = null } = {}) {
+  const thresholdMin = Math.max(1, parseInt(escalateMinutes, 10) || 15);
+  const cutoffMs = thresholdMin * 60 * 1000;
+
+  const openNewRows = db.prepare(`
+    SELECT * FROM su_co
+    WHERE trang_thai = 'NEW' AND COALESCE(escalated, 0) = 0
+  `).all();
+
+  const escalatedList = [];
+  for (const row of openNewRows) {
+    const createdMs = Date.parse(row.first_seen || row.ngay_cap_nhat || '') || 0;
+    if (!createdMs || nowMs - createdMs < cutoffMs) continue;
+
+    const nowIso = new Date(nowMs).toISOString();
+    const ageMinutes = Math.round((nowMs - createdMs) / 60000);
+    db.prepare(`
+      UPDATE su_co
+      SET muc_do_uu_tien = 'P1',
+          escalated = 1,
+          escalated_at = ?,
+          ngay_cap_nhat = ?
+      WHERE id = ?
+    `).run(nowIso, nowIso, row.id);
+
+    const noteId = `note_sla_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const noteText = `[SLA Escalation] Tự động nâng mức ưu tiên lên P1 do chưa có người tiếp nhận sau ${ageMinutes} phút (ngưỡng ${thresholdMin} phút).`;
+    db.prepare(`
+      INSERT INTO ghi_chu_su_co (id, su_co_id, tac_gia, vai_tro, loai_ghi_chu, noi_dung, thoi_gian_tao)
+      VALUES (?, ?, 'SLA-Watcher', 'system', 'ESCALATION', ?, ?)
+    `).run(noteId, row.id, noteText, nowIso);
+
+    ghiNhatKyHeThong('SLA-Watcher', 'SLA_ESCALATION', 'Incident', {
+      id: row.id,
+      ageMinutes,
+      thresholdMin
+    });
+
+    const snap = parseSnapshot(row.tom_tat_log);
+    const enrichedRecord = {
+      id: row.id,
+      snapshot: snap,
+      assignedTo: row.nguoi_phu_trach || null,
+      ageMinutes,
+      thresholdMin,
+      incident: getIncidentState(row.id)
+    };
+    escalatedList.push(enrichedRecord);
+
+    if (typeof onEscalate === 'function') {
+      try {
+        await onEscalate(enrichedRecord);
+      } catch (err) {
+        console.warn('[SLA Escalation Hook Warning]:', err.message);
+      }
+    }
+  }
+
+  return escalatedList;
+}
+
+/**
  * Gắn thêm thông tin vòng đời vào danh sách Anomaly từ OpenSearch
+ * Đồng thời hợp nhất các log thuộc cùng 1 sự cố gom cụm (tránh hiển thị trùng lặp).
  * @param {Array<Object>} anomalies 
  */
 export function enrichAnomaliesWithIncidentState(anomalies) {
   if (!Array.isArray(anomalies)) return [];
 
-  return anomalies.map(item => {
-    const key = item.id || item.hash_id || item._id;
-    const incidentState = getIncidentState(key);
+  // Lập bảng ánh xạ từ related_log_ids -> bản ghi sự cố cha
+  const childToParentId = new Map();
+  const trackedRows = db.prepare('SELECT id, related_log_ids FROM su_co WHERE related_log_ids IS NOT NULL').all();
+  for (const row of trackedRows) {
+    for (const relId of parseRelatedIds(row.related_log_ids)) {
+      if (relId) childToParentId.set(String(relId), String(row.id));
+    }
+  }
 
-    return {
+  const seenIncidentIds = new Set();
+  const result = [];
+  for (const item of anomalies) {
+    const rawKey = String(item.id || item.hash_id || item._id || '');
+    const parentId = childToParentId.get(rawKey) || rawKey;
+    if (parentId && seenIncidentIds.has(parentId)) {
+      continue;
+    }
+    if (parentId) seenIncidentIds.add(parentId);
+
+    const incidentState = getIncidentState(parentId);
+    const env = normalizeEnvironment(item.environment ?? item.env, 'production') || 'production';
+
+    result.push({
       ...item,
+      id: parentId || item.id,
+      environment: env,
       incident_status: incidentState.status,
       incident_priority: incidentState.priority || 'P2',
       assigned_to: incidentState.assignedTo || null,
@@ -327,7 +523,15 @@ export function enrichAnomaliesWithIncidentState(anomalies) {
       resolved_by: incidentState.resolvedBy,
       resolved_at: incidentState.resolvedAt,
       updated_at: incidentState.updatedAt || null,
+      group_key: incidentState.group_key || null,
+      occurrence_count: incidentState.occurrence_count || 1,
+      related_log_ids: incidentState.related_log_ids?.length ? incidentState.related_log_ids : (rawKey ? [rawKey] : []),
+      first_seen: incidentState.first_seen || item.timestamp || null,
+      last_seen: incidentState.last_seen || item.timestamp || null,
+      escalated: Boolean(incidentState.escalated),
+      escalated_at: incidentState.escalated_at || null,
       incident_notes: incidentState.notes || []
-    };
-  });
+    });
+  }
+  return result;
 }

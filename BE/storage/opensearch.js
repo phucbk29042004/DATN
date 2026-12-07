@@ -1,6 +1,6 @@
 import { Client } from '@opensearch-project/opensearch';
 import dotenv from 'dotenv';
-import { luuLogDuPhong } from '../database/sqlite.js';
+import { luuLogDuPhong, layLogDuPhongChuaDongBo, danhDauLogDuPhongDaDongBo } from '../database/sqlite.js';
 
 dotenv.config();
 
@@ -85,6 +85,63 @@ export async function bulkIndexLogs(normalizedLogs) {
       if (!res?.fallback) indexed++;
     }
     return { indexed, errors: normalizedLogs.length - indexed, fallback: true };
+  }
+}
+
+/**
+ * Đồng bộ ngược các bản ghi log dự phòng (da_dong_bo = 0) từ SQLite lên OpenSearch khi phục hồi.
+ */
+export async function replayPendingFallbackLogs({ limit = 100, client = opensearchClient } = {}) {
+  const pending = layLogDuPhongChuaDongBo(limit);
+  if (!pending || pending.length === 0) {
+    return { replayed: 0, failed: 0, remaining: 0 };
+  }
+
+  const docs = [];
+  const docRefs = [];
+  for (const row of pending) {
+    let parsedDoc = null;
+    try {
+      parsedDoc = row.raw_payload ? JSON.parse(row.raw_payload) : null;
+    } catch {}
+    const doc = parsedDoc && typeof parsedDoc === 'object'
+      ? parsedDoc
+      : {
+          timestamp: row.timestamp,
+          service_name: row.service,
+          level: row.level,
+          message: row.message,
+          hash_id: row.id
+        };
+    const docId = doc.hash_id || doc.id || row.id;
+    docs.push(doc);
+    docRefs.push({ rowId: row.id, docId });
+  }
+
+  const body = docs.flatMap((doc, idx) => [
+    { index: { _index: getDailyIndexName(doc.timestamp), _id: docRefs[idx].docId } },
+    doc
+  ]);
+
+  try {
+    const response = await client.bulk({ body, refresh: true });
+    const items = response.body?.items || [];
+    const syncedRowIds = [];
+    for (let i = 0; i < docRefs.length; i++) {
+      if (!items[i]?.index?.error) {
+        syncedRowIds.push(docRefs[i].rowId);
+      }
+    }
+    if (syncedRowIds.length > 0) {
+      danhDauLogDuPhongDaDongBo(syncedRowIds);
+    }
+    return {
+      replayed: syncedRowIds.length,
+      failed: docRefs.length - syncedRowIds.length,
+      remaining: layLogDuPhongChuaDongBo(1).length
+    };
+  } catch (err) {
+    return { replayed: 0, failed: docRefs.length, error: err.message };
   }
 }
 

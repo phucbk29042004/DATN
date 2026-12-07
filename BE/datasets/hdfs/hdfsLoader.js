@@ -14,7 +14,7 @@ import readline from 'readline';
  * - Label cả sequence là Normal/Anomaly theo file nhãn
  */
 
-const HDFS_LOG_REGEX = /(\d+)\s+(\d{6})\s+(\d{6})\s+(\d+)\s+(\w+)\s+(\S+)\s+(.*)/;
+const HDFS_LOG_REGEX = /^(?:(\d+)\s+)?(\d{6})\s+(\d{6})\s+(\d+)\s+(\w+)\s+([^:\s]+):?\s+(.*)$/;
 const BLOCK_ID_REGEX = /blk_(-?\d+)/g;
 
 /**
@@ -30,10 +30,12 @@ export async function parseHdfsLogFile(logFilePath) {
     crlfDelay: Infinity
   });
 
+  let autoLineId = 0;
   for await (const line of rl) {
     const match = line.match(HDFS_LOG_REGEX);
     if (!match) continue;
 
+    autoLineId += 1;
     const [_, lineId, date, time, pid, level, component, content] = match;
 
     // Trích xuất tất cả block_id trong dòng log
@@ -45,7 +47,7 @@ export async function parseHdfsLogFile(logFilePath) {
     }
 
     entries.push({
-      line_id: parseInt(lineId, 10),
+      line_id: lineId ? parseInt(lineId, 10) : autoLineId,
       date,
       time,
       pid,

@@ -1,0 +1,15 @@
+{
+  "generated_at": "2026-12-07T15:41:59.891Z",
+  "total_cases": 10,
+  "secret_bearing_cases": 9,
+  "secret_redacted_pass": 9,
+  "secret_redaction_rate": 1,
+  "has_live_ai_keys": true,
+  "live_rca_sample": {
+    "success": true,
+    "provider": "groq",
+    "latency_ms": 1164,
+    "contains_4_sections": false,
+    "leaked_secret": false
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "generated_at": "2026-12-07T15:30:34.454Z",
+  "e2e_pipeline": {
+    "total_logs": 300,
+    "processed_logs": 300,
+    "loss_rate_percent": 0,
+    "throughput_logs_per_sec": 302,
+    "http_latency_ms": {
+      "avg": 68.79,
+      "p50": 65,
+      "p90": 102.39,
+      "p99": 132.58
+    },
+    "e2e_latency_ms": {
+      "avg": 130.54,
+      "p50": 121,
+      "p90": 211,
+      "p99": 223
+    },
+    "cpu_percent": 111.52,
+    "ram_rss_mb": 111.48,
+    "opensearch_live_during_test": true
+  },
+  "alert_noise_reduction": {
+    "burst_anomalies": 200,
+    "discord_alerts_sent": 3,
+    "email_alerts_sent": 3,
+    "reduction_percent": 98.5
+  },
+  "fault_tolerance": {
+    "fallback_buffered": 50,
+    "replayed_count": 50,
+    "unique_replayed_docs": 50,
+    "remaining_unsynced": 0,
+    "ml_offline_degraded_ok": true
+  }
+}

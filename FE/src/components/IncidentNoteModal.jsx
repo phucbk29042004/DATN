@@ -273,10 +273,25 @@ export default function IncidentNoteModal({
 
           {/* Anomaly Log Summary */}
           <div style={{ background: 'var(--bg-card)', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
-              <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
-                {anomaly.service || anomaly.service_name || (isVi ? 'dịch-vụ-chưa-rõ' : 'unknown-service')}
-              </span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
+                  {anomaly.service || anomaly.service_name || (isVi ? 'dịch-vụ-chưa-rõ' : 'unknown-service')}
+                </span>
+                <span className="badge" style={{ fontSize: '0.64rem', padding: '0.08rem 0.35rem', background: 'rgba(2,132,199,0.12)', color: '#0284c7' }}>
+                  {(anomaly.environment || 'production').toUpperCase()}
+                </span>
+                {(anomaly.occurrence_count || 1) > 1 && (
+                  <span className="badge" style={{ fontSize: '0.64rem', padding: '0.08rem 0.38rem', background: 'rgba(14,165,233,0.15)', color: '#0284c7', fontWeight: 700 }}>
+                    {isVi ? `Gom ${anomaly.occurrence_count} log` : `Grouped ${anomaly.occurrence_count} logs`}
+                  </span>
+                )}
+                {anomaly.escalated && (
+                  <span className="badge" style={{ fontSize: '0.64rem', padding: '0.08rem 0.35rem', background: 'rgba(220,38,38,0.15)', color: '#dc2626', fontWeight: 700 }}>
+                    SLA ESCALATED
+                  </span>
+                )}
+              </div>
               <span style={{ color: 'var(--severity-error)', fontWeight: 700 }}>
                 {isVi ? 'Điểm bất thường:' : 'Score:'} {((anomaly.anomaly_score ?? 0) * 100).toFixed(0)}%
               </span>
@@ -284,6 +299,25 @@ export default function IncidentNoteModal({
             <div style={{ color: 'var(--text-secondary)', fontFamily: 'monospace', fontSize: '0.77rem', wordBreak: 'break-word', lineHeight: 1.45 }}>
               {anomaly.message || anomaly.content || (isVi ? '(Không có nội dung log)' : '(No log content)')}
             </div>
+            {(anomaly.related_log_ids?.length > 1 || anomaly.escalated_at) && (
+              <div style={{ marginTop: '0.45rem', paddingTop: '0.4rem', borderTop: '1px dashed var(--border-color)', fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                {anomaly.escalated_at && (
+                  <div>
+                    <strong style={{ color: '#dc2626' }}>{isVi ? 'Thời điểm leo thang SLA:' : 'SLA Escalated At:'}</strong>{' '}
+                    {new Date(anomaly.escalated_at).toLocaleString(getLocaleCode(lang))}
+                  </div>
+                )}
+                {Array.isArray(anomaly.related_log_ids) && anomaly.related_log_ids.length > 1 && (
+                  <div style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                    <strong style={{ fontFamily: 'inherit', color: 'var(--text-secondary)' }}>
+                      {isVi ? `Log liên kết (${anomaly.related_log_ids.length}): ` : `Related logs (${anomaly.related_log_ids.length}): `}
+                    </strong>
+                    {anomaly.related_log_ids.slice(0, 6).join(', ')}
+                    {anomaly.related_log_ids.length > 6 ? ` (+${anomaly.related_log_ids.length - 6})` : ''}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* BIÊN BẢN XỬ LÝ (Nghiệm thu sự cố - hiển thị cho cả Admin và Viewer khi đã có thông tin) */}

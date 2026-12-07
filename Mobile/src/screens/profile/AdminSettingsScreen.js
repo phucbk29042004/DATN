@@ -22,6 +22,9 @@ import {
   Calendar,
   Plus,
   X,
+  Database,
+  RotateCcw,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { apiClient } from '../../api/client';
@@ -47,6 +50,18 @@ export default function AdminSettingsScreen({ navigation }) {
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
   const [autoCleanupEnabled, setAutoCleanupEnabled] = useState(true);
   const [retentionDays, setRetentionDays] = useState('30');
+  const [correlationWindowMinutes, setCorrelationWindowMinutes] = useState('30');
+  const [slaEscalationEnabled, setSlaEscalationEnabled] = useState(true);
+  const [slaEscalationMinutes, setSlaEscalationMinutes] = useState('15');
+  const [backupsList, setBackupsList] = useState([]);
+  const [backingUp, setBackingUp] = useState(false);
+
+  const loadBackups = async () => {
+    try {
+      const res = await apiClient('/admin/backups').catch(() => null);
+      if (res?.backups) setBackupsList(res.backups);
+    } catch {}
+  };
 
   useEffect(() => {
     (async () => {
@@ -65,7 +80,11 @@ export default function AdminSettingsScreen({ navigation }) {
           setDailyDigestEnabled(config.dailyDigestEnabled !== false);
           setAutoCleanupEnabled(config.autoCleanupEnabled !== false);
           setRetentionDays(config.retentionDays ? config.retentionDays.toString() : '30');
+          setCorrelationWindowMinutes(config.correlationWindowMinutes ? String(config.correlationWindowMinutes) : '30');
+          setSlaEscalationEnabled(config.slaEscalationEnabled !== false);
+          setSlaEscalationMinutes(config.slaEscalationMinutes ? String(config.slaEscalationMinutes) : '15');
         }
+        await loadBackups();
       } catch (err) {
         console.warn('Lỗi đọc cấu hình thông báo:', err);
       } finally {
@@ -106,15 +125,54 @@ export default function AdminSettingsScreen({ navigation }) {
           dailyDigestEnabled,
           autoCleanupEnabled,
           retentionDays: parseInt(retentionDays, 10) || 30,
+          correlationWindowMinutes: Math.max(1, parseInt(correlationWindowMinutes, 10) || 30),
+          slaEscalationEnabled,
+          slaEscalationMinutes: Math.max(1, parseInt(slaEscalationMinutes, 10) || 15),
         }),
       });
 
-      Alert.alert('Thành công', 'Đã lưu cấu hình thông báo, từ khóa và lưu trữ log!');
+      Alert.alert('Thành công', 'Đã lưu cấu hình thông báo, SLA và lưu trữ log!');
     } catch (err) {
       Alert.alert('Lỗi lưu cấu hình', err.message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleCreateBackup = async () => {
+    setBackingUp(true);
+    try {
+      const res = await apiClient('/admin/backups', { method: 'POST' });
+      Alert.alert('Thành công', `Đã sao lưu SQLite: ${res.backup?.filename}`);
+      await loadBackups();
+    } catch (err) {
+      Alert.alert('Lỗi sao lưu', err.message);
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const handleRestoreBackup = (filename) => {
+    Alert.alert(
+      'Phục hồi SQLite',
+      `Phục hồi dữ liệu từ "${filename}"? Hệ thống tự tạo bản dự phòng trước khi ghi đè.`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Phục hồi',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiClient(`/admin/backups/${encodeURIComponent(filename)}/restore`, { method: 'POST' });
+              Alert.alert('Thành công', `Đã phục hồi dữ liệu từ ${filename}`);
+              await loadBackups();
+            } catch (err) {
+              Alert.alert('Lỗi phục hồi', err.message);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleRunCleanup = () => {
@@ -352,6 +410,102 @@ export default function AdminSettingsScreen({ navigation }) {
                 Dọn Dẹp Log Cũ Ngay Lập Tức
               </Text>
             </TouchableOpacity>
+          </View>
+
+          {/* Gom sự cố & Leo thang SLA */}
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 12 }]}>
+            <View style={styles.cardHeader}>
+              <View style={styles.titleRow}>
+                <Clock size={18} color={activeBlue} />
+                <Text style={[styles.cardTitle, { color: colors.text }]}>Gom Sự Cố & Leo Thang SLA</Text>
+              </View>
+              <Switch
+                value={slaEscalationEnabled}
+                onValueChange={setSlaEscalationEnabled}
+                trackColor={{ false: colors.borderSubtle, true: colors.primary }}
+                thumbColor="#ffffff"
+              />
+            </View>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Cửa sổ gom log cùng sự cố (phút):</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text, marginBottom: 10 }]}
+              value={correlationWindowMinutes}
+              onChangeText={setCorrelationWindowMinutes}
+              keyboardType="numeric"
+              placeholder="30"
+              placeholderTextColor={colors.textMuted}
+            />
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Ngưỡng leo thang SLA lên P1 (phút):</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
+              value={slaEscalationMinutes}
+              onChangeText={setSlaEscalationMinutes}
+              keyboardType="numeric"
+              placeholder="15"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+
+          {/* Sao Lưu & Phục Hồi CSDL SQLite */}
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 12 }]}>
+            <View style={styles.cardHeader}>
+              <View style={styles.titleRow}>
+                <Database size={18} color={activeBlue} />
+                <Text style={[styles.cardTitle, { color: colors.text }]}>Sao Lưu & Phục Hồi SQLite</Text>
+              </View>
+              <TouchableOpacity onPress={loadBackups} style={{ padding: 4 }}>
+                <RefreshCw size={15} color={activeBlue} />
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              style={[styles.btnCleanup, { borderColor: activeBlue, marginBottom: 10 }]}
+              onPress={handleCreateBackup}
+              disabled={backingUp}
+            >
+              <Database size={14} color={activeBlue} />
+              <Text style={[styles.btnCleanupText, { color: activeBlue }]}>
+                {backingUp ? 'Đang tạo bản sao lưu...' : 'Tạo Backup SQLite Ngay'}
+              </Text>
+            </TouchableOpacity>
+            {backupsList.slice(0, 5).map((b) => (
+              <View
+                key={b.filename}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 8,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.borderSubtle,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '600', color: colors.text }} numberOfLines={1}>
+                    {b.filename}
+                  </Text>
+                  <Text style={{ fontSize: 10.5, color: colors.textMuted }}>
+                    {(b.sizeBytes / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString('vi-VN')}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => handleRestoreBackup(b.filename)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    borderColor: '#f59e0b',
+                  }}
+                >
+                  <RotateCcw size={12} color="#f59e0b" />
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#f59e0b' }}>Phục hồi</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
           </View>
 
           {/* Save Button */}

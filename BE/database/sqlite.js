@@ -185,6 +185,29 @@ function ensureSchemaMigrations() {
   if (!incidentCols.includes('tom_tat_log')) {
     db.exec('ALTER TABLE su_co ADD COLUMN tom_tat_log TEXT');
   }
+  if (!incidentCols.includes('group_key')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN group_key TEXT');
+  }
+  if (!incidentCols.includes('occurrence_count')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN occurrence_count INTEGER DEFAULT 1');
+  }
+  if (!incidentCols.includes('related_log_ids')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN related_log_ids TEXT');
+  }
+  if (!incidentCols.includes('first_seen')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN first_seen DATETIME');
+  }
+  if (!incidentCols.includes('last_seen')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN last_seen DATETIME');
+  }
+  if (!incidentCols.includes('escalated')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN escalated INTEGER DEFAULT 0');
+  }
+  if (!incidentCols.includes('escalated_at')) {
+    db.exec('ALTER TABLE su_co ADD COLUMN escalated_at DATETIME');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_su_co_group_key ON su_co(group_key, trang_thai)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_su_co_escalated ON su_co(trang_thai, escalated)');
 
   const userCols = db.prepare('PRAGMA table_info(nguoi_dung)').all().map(c => c.name);
   if (!userCols.includes('avatar_url')) {
@@ -539,6 +562,136 @@ export function getPushTokens({ targetUsername = null, excludeUsername = null } 
     ).all(String(excludeUsername).trim());
   }
   return db.prepare('SELECT token, username, platform FROM thiet_bi_thong_bao').all();
+}
+
+export const BACKUP_DIR = path.resolve(dbDir, 'backups');
+
+const RESTORE_TABLES = [
+  'nguoi_dung',
+  'su_co',
+  'ghi_chu_su_co',
+  'cau_hinh_he_thong',
+  'lich_bao_tri',
+  'tin_nhan_noi_bo',
+  'thong_bao'
+];
+
+export function resolveBackupFilePath(filename) {
+  const safeName = path.basename(String(filename || '').trim());
+  if (!safeName || !safeName.endsWith('.sqlite') || safeName.includes('..')) {
+    throw new Error('Tên file sao lưu không hợp lệ');
+  }
+  return { safeName, fullPath: path.join(BACKUP_DIR, safeName) };
+}
+
+/**
+ * Tạo bản sao lưu SQLite an toàn (WAL-safe) qua better-sqlite3 db.backup()
+ */
+export async function createDatabaseBackup(prefix = 'sre_backup', actor = 'system') {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const cleanPrefix = String(prefix || 'sre_backup').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `${cleanPrefix}_${stamp}.sqlite`;
+  const destPath = path.join(BACKUP_DIR, filename);
+
+  await db.backup(destPath);
+  const stat = fs.statSync(destPath);
+  ghiNhatKyHeThong(actor, 'DB_BACKUP', 'SQLiteBackup', { filename, sizeBytes: stat.size });
+  return {
+    filename,
+    sizeBytes: stat.size,
+    createdAt: stat.mtime.toISOString()
+  };
+}
+
+/**
+ * Liệt kê các bản sao lưu SQLite hiện có (mới nhất lên đầu)
+ */
+export function listDatabaseBackups() {
+  if (!fs.existsSync(BACKUP_DIR)) return [];
+  const entries = fs.readdirSync(BACKUP_DIR)
+    .filter(name => name.endsWith('.sqlite'))
+    .map(filename => {
+      const fullPath = path.join(BACKUP_DIR, filename);
+      const stat = fs.statSync(fullPath);
+      return {
+        filename,
+        sizeBytes: stat.size,
+        createdAt: stat.mtime.toISOString()
+      };
+    })
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return entries;
+}
+
+/**
+ * Phục hồi dữ liệu nghiệp vụ từ file backup SQLite (tạo trước 1 bản pre_restore để an toàn)
+ */
+export async function restoreDatabaseFromBackup(filename, actor = 'admin') {
+  const { safeName, fullPath } = resolveBackupFilePath(filename);
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`Không tìm thấy file sao lưu: ${safeName}`);
+  }
+
+  let backupDb = null;
+  try {
+    backupDb = new Database(fullPath, { readonly: true, fileMustExist: true });
+    const check = backupDb.pragma('quick_check', { simple: true });
+    if (String(check).toLowerCase() !== 'ok') {
+      throw new Error('File sao lưu không vượt qua kiểm tra toàn vẹn SQLite');
+    }
+
+    // Tự động sao lưu hiện trạng trước khi phục hồi
+    const preRestore = await createDatabaseBackup('pre_restore', actor);
+
+    const backupTables = new Set(
+      backupDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name)
+    );
+
+    const restoredCounts = {};
+    db.pragma('foreign_keys = OFF');
+    try {
+      const applyRestore = db.transaction(() => {
+        for (const table of RESTORE_TABLES) {
+          if (!backupTables.has(table)) continue;
+          const targetCols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+          const sourceCols = new Set(backupDb.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
+          const commonCols = targetCols.filter(c => sourceCols.has(c));
+          if (commonCols.length === 0) continue;
+
+          db.prepare(`DELETE FROM ${table}`).run();
+          const rows = backupDb.prepare(`SELECT ${commonCols.join(', ')} FROM ${table}`).all();
+          if (rows.length > 0) {
+            const placeholders = commonCols.map(() => '?').join(', ');
+            const insertStmt = db.prepare(`INSERT INTO ${table} (${commonCols.join(', ')}) VALUES (${placeholders})`);
+            for (const row of rows) {
+              insertStmt.run(...commonCols.map(c => row[c]));
+            }
+          }
+          restoredCounts[table] = rows.length;
+        }
+      });
+      applyRestore();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+
+    ghiNhatKyHeThong(actor, 'DB_RESTORE', 'SQLiteBackup', {
+      filename: safeName,
+      preRestoreFile: preRestore.filename,
+      restoredCounts
+    });
+
+    return {
+      restoredFrom: safeName,
+      preRestoreBackup: preRestore.filename,
+      restoredCounts
+    };
+  } finally {
+    if (backupDb) {
+      try { backupDb.close(); } catch {}
+    }
+  }
 }
 
 // Tự động khởi tạo ngay khi import module

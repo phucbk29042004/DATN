@@ -324,6 +324,41 @@ export default function IncidentDetailScreen({ route, navigation }) {
           </View>
 
           <View style={styles.cardRow}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Môi trường:</Text>
+            <Text style={[styles.value, { color: colors.primary, fontWeight: '700' }]}>
+              {String(anomaly.environment || 'production').toUpperCase()}
+            </Text>
+          </View>
+
+          <View style={styles.cardRow}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Gom cụm sự cố:</Text>
+            <Text style={[styles.value, { color: colors.text, fontWeight: '700' }]}>
+              {`${anomaly.occurrence_count || 1} bản ghi log${anomaly.escalated ? ' · ĐÃ LEO THANG SLA' : ''}`}
+            </Text>
+          </View>
+
+          {anomaly.escalated_at && (
+            <View style={styles.cardRow}>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>Thời điểm leo thang:</Text>
+              <Text style={[styles.value, { color: '#dc2626', fontWeight: '600' }]}>
+                {new Date(anomaly.escalated_at).toLocaleString('vi-VN')}
+              </Text>
+            </View>
+          )}
+
+          {Array.isArray(anomaly.related_log_ids) && anomaly.related_log_ids.length > 1 && (
+            <View style={{ marginTop: 6, marginBottom: 4 }}>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>
+                Log liên kết ({anomaly.related_log_ids.length}):
+              </Text>
+              <Text style={{ fontSize: 11, color: colors.textMuted, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>
+                {anomaly.related_log_ids.slice(0, 5).join(', ')}
+                {anomaly.related_log_ids.length > 5 ? ` (+${anomaly.related_log_ids.length - 5})` : ''}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.cardRow}>
             <Text style={[styles.label, { color: colors.textSecondary }]}>Người phụ trách:</Text>
             <Text style={[styles.value, { color: anomaly.assigned_to ? (colors.link || colors.primary) : colors.textMuted, fontWeight: '700' }]}>
               {anomaly.assigned_to ? `@${anomaly.assigned_to}` : 'Chưa phân công'}

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url';
 import db from '../database/sqlite.js';
 import { getAnomaliesByIds } from './opensearchQueries.js';
 import { backfillIncidentSnapshot } from './incidentService.js';
+import { sanitizeLogMessage, maskSensitiveData } from '../parser/normalizer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -18,16 +19,15 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 
 const GROQ_MODELS = [...new Set([
-  'llama-3.1-8b-instant',
+  'openai/gpt-oss-20b',
   process.env.GROQ_MODEL,
-  'llama-3.3-70b-versatile',
-  'qwen/qwen3-32b'
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b'
 ].filter(Boolean))];
 
 const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-2.0-flash',
   'gemini-2.0-flash-lite',
-  'gemini-2.5-flash',
   'gemini-2.5-flash-lite'
 ]);
 
@@ -37,13 +37,14 @@ const ENV_GEMINI_MODEL = process.env.GEMINI_MODEL && !DEPRECATED_GEMINI_MODELS.h
 
 const GEMINI_MODELS = [...new Set([
   ENV_GEMINI_MODEL,
-  'gemini-3.8-flash',
+  'gemini-2.5-flash',
   'gemini-3.6-flash',
+  'gemini-3.5-flash',
   'gemini-3.5-flash-lite'
 ].filter(Boolean))];
 
-const REQUEST_TIMEOUT_MS = 8000;
-const VISION_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 15000;
+const VISION_TIMEOUT_MS = 20000;
 
 const SYSTEM_PROMPT = `Bạn là Trợ Lý Cá Nhân Phân Tích Log — chuyên gia giám sát hệ sinh thái phân tích log và AIOps của hệ thống LogPulse.
 
@@ -98,7 +99,7 @@ async function callGroq(messages) {
           model,
           messages,
           temperature: 0.4,
-          max_tokens: 1000
+          max_tokens: 2048
         }),
         signal: controller.signal
       });
@@ -110,8 +111,9 @@ async function callGroq(messages) {
       }
 
       const data = await res.json();
-      const content = data.choices?.[0]?.message?.content || '';
+      const content = data.choices?.[0]?.message?.content?.trim() || '';
       if (content) return content;
+      lastError = new Error(`Groq ${model} trả về nội dung rỗng`);
     } catch (err) {
       lastError = err;
     } finally {
@@ -165,7 +167,7 @@ async function callGemini(messages, image = null) {
           contents,
           generationConfig: {
             temperature: 0.4,
-            maxOutputTokens: 1000
+            maxOutputTokens: 4096
           }
         }),
         signal: controller.signal
@@ -178,8 +180,14 @@ async function callGemini(messages, image = null) {
       }
 
       const data = await res.json();
-      const content = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const content = parts
+        .filter(p => !p?.thought && typeof p?.text === 'string')
+        .map(p => p.text)
+        .join('')
+        .trim();
       if (content) return content;
+      lastError = new Error(`Gemini ${model} trả về nội dung rỗng (${data.candidates?.[0]?.finishReason || 'EMPTY'})`);
     } catch (err) {
       lastError = err;
     } finally {
@@ -324,16 +332,26 @@ export async function buildLiveIncidentAiContext(user = null) {
  * @param {Object} image - { base64: string, mimeType: string } (tùy chọn)
  * @param {Object} user - { username, role, displayName } (tùy chọn)
  */
+export function sanitizeAiPayloadText(text) {
+  return sanitizeLogMessage(text || '').text;
+}
+
 export async function chatWithAI(userMessages, systemContext = '', image = null, user = null) {
   const liveDbContext = await buildLiveIncidentAiContext(user);
   const combinedContext = [systemContext, liveDbContext].filter(Boolean).join('\n\n');
-  const contextNote = combinedContext
-    ? `\n\nThông tin hệ thống hiện tại:\n${combinedContext}`
+  const safeContext = combinedContext ? maskSensitiveData(combinedContext) : '';
+  const contextNote = safeContext
+    ? `\n\nThông tin hệ thống hiện tại:\n${safeContext}`
     : '';
+
+  const safeMessages = (Array.isArray(userMessages) ? userMessages : []).map((m) => ({
+    ...m,
+    content: typeof m?.content === 'string' ? sanitizeAiPayloadText(m.content) : m?.content
+  }));
 
   const messages = [
     { role: 'system', content: SYSTEM_PROMPT + contextNote },
-    ...userMessages
+    ...safeMessages
   ];
 
   return callAI(messages, image);
@@ -345,15 +363,19 @@ export async function chatWithAI(userMessages, systemContext = '', image = null,
  */
 export async function explainLog(logEntry) {
   const score = ((logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0) * 100).toFixed(0);
+  const safeService = sanitizeAiPayloadText(logEntry.service || logEntry.service_name || 'Không rõ');
+  const safeRule = sanitizeAiPayloadText(logEntry.rule_triggered || 'Không có');
+  const safeMessage = sanitizeAiPayloadText(logEntry.message || logEntry.content || 'N/A');
+
   const prompt = `Hãy phân tích dòng log hệ thống sau và đưa ra đánh giá chuyên sâu:
 
 [Thông tin log]:
 - Thời gian: ${logEntry.timestamp || 'N/A'}
-- Dịch vụ: ${logEntry.service || logEntry.service_name || 'Không rõ'}
+- Dịch vụ: ${safeService}
 - Mức độ: ${logEntry.level || 'INFO'}
 - Anomaly Score: ${score}%
-- Rule kích hoạt: ${logEntry.rule_triggered || 'Không có'}
-- Nội dung log: ${logEntry.message || logEntry.content || 'N/A'}
+- Rule kích hoạt: ${safeRule}
+- Nội dung log: ${safeMessage}
 
 Hãy trả lời theo cấu trúc:
 1. Ý nghĩa: Dòng log này nói về vấn đề gì?

@@ -1,7 +1,8 @@
 import React from 'react';
 import {
   Settings, X, Bell, Send, BellOff, ShieldAlert,
-  Calendar, Database, Plus, Trash2, RefreshCw, Eye, FileSpreadsheet
+  Calendar, Database, Plus, Trash2, RefreshCw, Eye, FileSpreadsheet,
+  HardDriveDownload, RotateCcw, Clock
 } from 'lucide-react';
 import { translations, formatDateTimeByLang } from '../i18n.js';
 
@@ -56,7 +57,14 @@ export default function AdminSettingsModal({
   isCleaningRetention,
   currentUser,
   formatVnDateTime,
-  handleExportExcel
+  handleExportExcel,
+  backupsList = [],
+  isBackingUp = false,
+  isRestoringBackup = '',
+  handleCreateBackup,
+  handleDownloadBackup,
+  handleRestoreBackup,
+  handleRefreshBackups
 }) {
   if (!isOpen) return null;
 
@@ -88,22 +96,68 @@ export default function AdminSettingsModal({
             </div>
           )}
 
-          {/* Ngưỡng kích hoạt chung */}
-          <div className="form-group" style={{ background: 'var(--bg-input)', padding: '0.9rem', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-            <label className="form-label" style={{ fontWeight: 600, fontSize: '0.88rem', marginBottom: '0.4rem' }}>
-              {t.configThresholdLabel || 'Ngưỡng Anomaly Score Kích Hoạt Cảnh Báo (0.1 - 1.0)'}
-            </label>
-            <input
-              type="number"
-              step="0.05"
-              min="0.1"
-              max="1.0"
-              className="form-input"
-              style={{ width: '100%', maxWidth: '240px' }}
-              value={configState.anomalyThreshold}
-              onChange={e => setConfigState(p => ({ ...p, anomalyThreshold: parseFloat(e.target.value) || 0.5 }))}
-              disabled={currentUser?.role === 'viewer'}
-            />
+          {/* Ngưỡng kích hoạt chung + Gom sự cố & Leo thang SLA */}
+          <div className="form-group" style={{ background: 'var(--bg-input)', padding: '0.95rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div>
+              <label className="form-label" style={{ fontWeight: 600, fontSize: '0.88rem', marginBottom: '0.4rem', display: 'block' }}>
+                {t.configThresholdLabel || 'Ngưỡng Anomaly Score Kích Hoạt Cảnh Báo (0.1 - 1.0)'}
+              </label>
+              <input
+                type="number"
+                step="0.05"
+                min="0.1"
+                max="1.0"
+                className="form-input"
+                style={{ width: '100%', maxWidth: '240px' }}
+                value={configState.anomalyThreshold}
+                onChange={e => setConfigState(p => ({ ...p, anomalyThreshold: parseFloat(e.target.value) || 0.5 }))}
+                disabled={currentUser?.role === 'viewer'}
+              />
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+              <div>
+                <label className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.35rem' }}>
+                  <Clock size={14} color="#0284c7" />
+                  {isVi ? 'Cửa sổ gom sự cố (phút)' : 'Incident correlation window (min)'}
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1440"
+                  className="form-input"
+                  style={{ width: '100%' }}
+                  value={configState.correlationWindowMinutes ?? 30}
+                  onChange={e => setConfigState(p => ({ ...p, correlationWindowMinutes: Math.max(1, parseInt(e.target.value, 10) || 30) }))}
+                  disabled={currentUser?.role === 'viewer'}
+                />
+              </div>
+              <div>
+                <label className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem', display: 'block' }}>
+                  {isVi ? 'Ngưỡng leo thang SLA lên P1 (phút)' : 'SLA escalation delay to P1 (min)'}
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1440"
+                  className="form-input"
+                  style={{ width: '100%' }}
+                  value={configState.slaEscalationMinutes ?? 15}
+                  onChange={e => setConfigState(p => ({ ...p, slaEscalationMinutes: Math.max(1, parseInt(e.target.value, 10) || 15) }))}
+                  disabled={currentUser?.role === 'viewer'}
+                />
+              </div>
+              <div style={{ paddingBottom: '0.35rem' }}>
+                <ToggleSwitch
+                  id="modal-sla-escalation-check"
+                  checked={configState.slaEscalationEnabled !== false}
+                  onChange={e => setConfigState(p => ({ ...p, slaEscalationEnabled: e.target.checked }))}
+                  disabled={currentUser?.role === 'viewer'}
+                  label={isVi ? 'Bật tự động leo thang SLA' : 'Auto SLA Escalation'}
+                  fontSize="0.82rem"
+                />
+              </div>
+            </div>
           </div>
 
           {/* ── Kênh 1: Discord Webhook ── */}
@@ -501,6 +555,80 @@ export default function AdminSettingsModal({
               </button>
             </div>
           </div>
+
+          {/* ── Kênh 8: Sao Lưu & Phục Hồi CSDL SQLite ── */}
+          {currentUser?.role === 'admin' && (
+            <div style={{ background: 'var(--bg-input)', padding: '1rem', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                  <Database size={18} color="#0284c7" />
+                  <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                    {isVi ? 'Sao Lưu & Phục Hồi Dữ Liệu SQLite' : 'SQLite Backup & Restore'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="toggle-btn"
+                    style={{ padding: '0.38rem 0.7rem', fontSize: '0.78rem' }}
+                    onClick={handleRefreshBackups}
+                  >
+                    <RefreshCw size={13} /> {isVi ? 'Làm mới' : 'Refresh'}
+                  </button>
+                  <button
+                    type="button"
+                    className="users-action-pill btn-tone-primary"
+                    style={{ padding: '0.38rem 0.8rem', fontSize: '0.78rem' }}
+                    onClick={handleCreateBackup}
+                    disabled={isBackingUp}
+                  >
+                    {isBackingUp ? <RefreshCw size={13} className="spin" /> : <Database size={13} />}
+                    {isVi ? 'Tạo Backup Ngay' : 'Create Backup Now'}
+                  </button>
+                </div>
+              </div>
+
+              {backupsList.length === 0 ? (
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  {isVi ? 'Chưa có bản sao lưu nào. Nhấn "Tạo Backup Ngay" để lưu snapshot an toàn.' : 'No backups available yet.'}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '180px', overflowY: 'auto' }}>
+                  {backupsList.map((b) => (
+                    <div key={b.filename} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.45rem 0.65rem', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '0.78rem' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.filename}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                          {(b.sizeBytes / 1024).toFixed(1)} KB · {formatDateTimeByLang(b.createdAt, lang)}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="toggle-btn"
+                          style={{ padding: '0.28rem 0.55rem', fontSize: '0.74rem' }}
+                          onClick={() => handleDownloadBackup && handleDownloadBackup(b.filename)}
+                          title={isVi ? 'Tải file sao lưu' : 'Download backup'}
+                        >
+                          <HardDriveDownload size={12} /> {isVi ? 'Tải' : 'Get'}
+                        </button>
+                        <button
+                          type="button"
+                          className="toggle-btn"
+                          style={{ padding: '0.28rem 0.55rem', fontSize: '0.74rem', borderColor: '#f59e0b', color: '#f59e0b' }}
+                          onClick={() => handleRestoreBackup && handleRestoreBackup(b.filename)}
+                          disabled={isRestoringBackup === b.filename}
+                          title={isVi ? 'Phục hồi dữ liệu từ bản này' : 'Restore from backup'}
+                        >
+                          <RotateCcw size={12} /> {isVi ? 'Phục hồi' : 'Restore'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="modal-footer" style={{ padding: '0.85rem 1.35rem', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>

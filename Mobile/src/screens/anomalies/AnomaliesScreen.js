@@ -72,6 +72,7 @@ export default function AnomaliesScreen({ navigation, route }) {
 
   // List State
   const [filter, setFilter] = useState('ALL');
+  const [envFilter, setEnvFilter] = useState('ALL');
   const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
   const [assignedListOnly, setAssignedListOnly] = useState(false);
   const [assignedUserFilter, setAssignedUserFilter] = useState('ALL');
@@ -120,7 +121,8 @@ export default function AnomaliesScreen({ navigation, route }) {
   // ── Fetch Anomalies List ──
   const fetchAnomalies = useCallback(async () => {
     try {
-      const data = await apiClient('/anomalies');
+      const qs = envFilter && envFilter !== 'ALL' ? `?environment=${encodeURIComponent(envFilter)}` : '';
+      const data = await apiClient(`/anomalies${qs}`);
       setAnomalies(data?.anomalies || []);
     } catch (err) {
       console.warn('Lỗi tải danh sách sự cố:', err);
@@ -128,7 +130,7 @@ export default function AnomaliesScreen({ navigation, route }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [envFilter]);
 
   // ── Fetch Analytics Data ──
   const fetchAnalytics = useCallback(async (isUserAction = false) => {
@@ -312,6 +314,9 @@ export default function AnomaliesScreen({ navigation, route }) {
   };
 
   const filteredList = anomalies.filter((a) => {
+    if (envFilter !== 'ALL' && String(a.environment || 'production').toLowerCase() !== envFilter) {
+      return false;
+    }
     if (assignedListOnly && isAdmin) {
       if (!a.assigned_to) return false;
       if (assignedUserFilter !== 'ALL' && a.assigned_to !== assignedUserFilter) return false;
@@ -524,6 +529,41 @@ export default function AnomaliesScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
           </View>
+
+          {/* Environment Filter Bar */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0, maxHeight: 38 }}
+            contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 4, gap: 6, alignItems: 'center' }}
+          >
+            {[
+              { key: 'ALL', label: 'Môi trường: Tất cả' },
+              { key: 'production', label: 'PROD' },
+              { key: 'staging', label: 'STG' },
+              { key: 'development', label: 'DEV' },
+            ].map((eb) => {
+              const active = envFilter === eb.key;
+              return (
+                <TouchableOpacity
+                  key={eb.key}
+                  onPress={() => setEnvFilter(eb.key)}
+                  style={[
+                    styles.filterTab,
+                    {
+                      paddingVertical: 4,
+                      backgroundColor: active ? colors.primary : colors.surface,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.filterTabText, { fontSize: 11, color: active ? '#fff' : colors.textSecondary }]}>
+                    {eb.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
 
           {isAdmin && assignedListOnly && (
             (() => {

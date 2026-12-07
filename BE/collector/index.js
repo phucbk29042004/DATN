@@ -1,6 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import { rawLogsQueue } from '../queue/config.js';
+import { normalizeEnvironment } from '../parser/normalizer.js';
 
 dotenv.config();
 
@@ -30,6 +31,10 @@ function validateLogPayload(logData) {
   }
   if (!VALID_LEVELS.has(levelStr)) {
     return `Mức độ log (level) không hợp lệ: ${levelStr}`;
+  }
+  const rawEnv = logData.environment ?? logData.env;
+  if (rawEnv !== undefined && rawEnv !== null && String(rawEnv).trim() !== '' && !normalizeEnvironment(rawEnv, null)) {
+    return `Môi trường (environment) không hợp lệ: ${rawEnv}. Chỉ chấp nhận production, staging, development`;
   }
   return null;
 }

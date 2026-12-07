@@ -21,10 +21,10 @@ import {
 } from './opensearchQueries.js';
 import { chatWithAI, explainLog } from './aiService.js';
 import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaintenanceMode, getMaintenanceMode, saveConfigToSqlite } from './alertService.js';
-import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken } from '../database/sqlite.js';
+import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken, createDatabaseBackup, listDatabaseBackups, resolveBackupFilePath, restoreDatabaseFromBackup } from '../database/sqlite.js';
 import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
-import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
+import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, correlateAnomalyToIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
 import {
   createAndEmitNotifications,
   getUsernamesByRole,
@@ -34,10 +34,11 @@ import {
   deleteNotificationById,
   clearAllNotifications
 } from './notificationService.js';
-import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs } from './cronService.js';
+import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs, setSlaEscalationHook, runSlaEscalationCheck } from './cronService.js';
 import { sendChatPushNotification, sendIncidentAssignedPush } from './pushService.js';
 import { uploadAvatarToCloudinary } from './cloudinaryService.js';
 import { redisSub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
+import { normalizeEnvironment } from '../parser/normalizer.js';
 
 dotenv.config();
 
@@ -197,18 +198,60 @@ const MAX_BUFFER = 200;
  * một log mới được ghi vào OpenSearch — broadcast ngay cho tất cả client.
  */
 export function broadcastNewLog(logEntry) {
-  recentLogBuffer.unshift(logEntry);
+  if (!logEntry) return;
+  const normalizedEnv = normalizeEnvironment(logEntry.environment ?? logEntry.env, 'production') || 'production';
+  const enrichedEntry = { ...logEntry, environment: normalizedEnv };
+
+  const isAnomaly = Boolean(
+    enrichedEntry.is_anomaly ||
+    (enrichedEntry.anomaly_score ?? enrichedEntry.anomalyScore ?? 0) >= alertConfig.anomalyThreshold ||
+    ['ERROR', 'FATAL'].includes(String(enrichedEntry.level || '').toUpperCase())
+  );
+  if (isAnomaly && (enrichedEntry.id || enrichedEntry.hash_id)) {
+    try {
+      const corr = correlateAnomalyToIncident(enrichedEntry, {
+        windowMinutes: alertConfig.correlationWindowMinutes || 30
+      });
+      if (corr) {
+        enrichedEntry.id = corr.incidentId;
+        enrichedEntry.occurrence_count = corr.state?.occurrence_count || 1;
+        enrichedEntry.related_log_ids = corr.state?.related_log_ids || [];
+        enrichedEntry.incident_priority = corr.state?.priority || 'P2';
+      }
+    } catch {}
+  }
+
+  recentLogBuffer.unshift(enrichedEntry);
   if (recentLogBuffer.length > MAX_BUFFER) recentLogBuffer.pop();
   incrementDynamicTotalLogs(1);
-  recordRuntimeAnomaly(logEntry);
-  io.emit('new_log', logEntry);
+  recordRuntimeAnomaly(enrichedEntry);
+  io.emit('new_log', enrichedEntry);
 
   // Ghi nhận số liệu thông lượng và độ trễ pipeline
-  recordPipelineLog(logEntry);
+  recordPipelineLog(enrichedEntry);
 
   // Kích hoạt cảnh báo đa kênh (Discord + Email) nếu là FATAL hoặc vượt ngưỡng Anomaly
-  dispatchAlerts(logEntry);
+  dispatchAlerts(enrichedEntry);
 }
+
+setSlaEscalationHook(async (rec) => {
+  io.emit('incident_updated', {
+    incidentId: rec.id,
+    incident: rec.incident,
+    actor: 'SLA-Watcher',
+    action: 'ESCALATION'
+  });
+  const recipients = new Set(getUsernamesByRole('admin'));
+  if (rec.assignedTo) recipients.add(rec.assignedTo);
+  const svcTag = rec.snapshot?.service ? `[${rec.snapshot.service}] ` : '';
+  createAndEmitNotifications(io, Array.from(recipients), {
+    type: 'INCIDENT_ESCALATED',
+    title: `[SLA Escalation P1] Sự cố quá hạn ${rec.ageMinutes} phút`,
+    body: `${svcTag}${rec.snapshot?.message || `Mã sự cố #${rec.id}`}`.slice(0, 140),
+    targetTab: 'anomalies',
+    metadata: { incidentId: rec.id, priority: 'P1', service: rec.snapshot?.service || null }
+  });
+});
 
 // Lắng nghe log realtime từ Parser Worker qua Redis Pub/Sub
 if (process.env.NODE_ENV !== 'test') {
@@ -431,7 +474,7 @@ app.get('/api/v1/pipeline/health', async (req, res) => {
  */
 app.get('/api/v1/logs/search', async (req, res) => {
   try {
-    const { q, level, service, from, to, page = 1, size = 50 } = req.query;
+    const { q, level, service, environment, from, to, page = 1, size = 50 } = req.query;
     const pageNum = Math.max(1, parseInt(page, 10));
     const pageSize = Math.min(200, Math.max(1, parseInt(size, 10)));
 
@@ -439,6 +482,7 @@ app.get('/api/v1/logs/search', async (req, res) => {
       query: q,
       level: level ? level.toUpperCase() : undefined,
       service,
+      environment,
       from: from || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
       to: to || new Date().toISOString(),
       page: pageNum,
@@ -457,10 +501,11 @@ app.get('/api/v1/logs/stats', async (req, res) => {
   try {
     const {
       from = new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-      to = new Date().toISOString()
+      to = new Date().toISOString(),
+      environment
     } = req.query;
 
-    const stats = await getLogStats({ from, to });
+    const stats = await getLogStats({ from, to, environment });
     return res.status(200).json(stats);
   } catch (error) {
     console.error('[Stats API Error]:', error.message);
@@ -475,7 +520,8 @@ app.get('/api/v1/logs/stats', async (req, res) => {
  */
 app.get('/api/v1/stats/kpi', async (req, res) => {
   try {
-    const kpi = await getKpiStats();
+    const { environment } = req.query;
+    const kpi = await getKpiStats({ environment });
     return res.status(200).json(kpi);
   } catch (error) {
     console.error('[KPI API Error]:', error.message);
@@ -485,7 +531,7 @@ app.get('/api/v1/stats/kpi', async (req, res) => {
 
 // ── GET /api/v1/anomalies ─────────────────────────────────────────────────────
 /**
- * Query params: from, to, threshold (mặc định 0.5), size (mặc định 50)
+ * Query params: from, to, threshold (mặc định 0.5), size (mặc định 50), environment
  */
 app.get('/api/v1/anomalies', async (req, res) => {
   try {
@@ -493,14 +539,16 @@ app.get('/api/v1/anomalies', async (req, res) => {
       from = new Date(Date.now() - 60 * 60 * 1000).toISOString(),
       to = new Date().toISOString(),
       threshold = 0.5,
-      size = 50
+      size = 50,
+      environment
     } = req.query;
 
     const result = await getRecentAnomalies({
       from,
       to,
       threshold: parseFloat(threshold),
-      size: parseInt(size, 10)
+      size: parseInt(size, 10),
+      environment
     });
 
     // Giữ lại các sự cố đã tiếp nhận / đã xử lý / đã phân công dù ngoài khung 1h hoặc top 50 mới nhất
@@ -534,8 +582,14 @@ app.get('/api/v1/anomalies', async (req, res) => {
       }
     }
 
-    // Bổ sung thông tin vòng đời sự cố (NEW / ACKNOWLEDGED / RESOLVED, notes)
-    const enriched = enrichAnomaliesWithIncidentState([...baseAnomalies, ...extraAnomalies]);
+    // Bổ sung thông tin vòng đời sự cố (NEW / ACKNOWLEDGED / RESOLVED, notes, correlation, SLA)
+    const rawEnvFilter = environment && String(environment).trim().toUpperCase() !== 'ALL'
+      ? normalizeEnvironment(environment, null)
+      : null;
+    let enriched = enrichAnomaliesWithIncidentState([...baseAnomalies, ...extraAnomalies]);
+    if (rawEnvFilter) {
+      enriched = enriched.filter(a => (a.environment || 'production') === rawEnvFilter);
+    }
 
     // Ưu tiên sự cố đã phân công / đã tiếp nhận / đã có ghi chú lên đầu danh sách để Làm mới không bị trôi sau top 50
     enriched.sort((a, b) => {
@@ -745,6 +799,9 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
     receiverEmail,
     emailCooldownSeconds,
     emailFatalOnly,
+    correlationWindowMinutes,
+    slaEscalationEnabled,
+    slaEscalationMinutes,
     alertKeywords,
     dailyDigestEnabled,
     retentionDays,
@@ -766,6 +823,9 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
   if (receiverEmail !== undefined) alertConfig.receiverEmail = String(receiverEmail).trim();
   if (emailCooldownSeconds !== undefined) alertConfig.emailCooldownSeconds = Math.max(30, parseInt(emailCooldownSeconds, 10) || 300);
   if (emailFatalOnly !== undefined) alertConfig.emailFatalOnly = Boolean(emailFatalOnly);
+  if (correlationWindowMinutes !== undefined) alertConfig.correlationWindowMinutes = Math.max(1, parseInt(correlationWindowMinutes, 10) || 30);
+  if (slaEscalationEnabled !== undefined) alertConfig.slaEscalationEnabled = Boolean(slaEscalationEnabled);
+  if (slaEscalationMinutes !== undefined) alertConfig.slaEscalationMinutes = Math.max(1, parseInt(slaEscalationMinutes, 10) || 15);
   if (Array.isArray(alertKeywords)) alertConfig.alertKeywords = alertKeywords;
   
   if (dailyDigestEnabled !== undefined) cronConfig.dailyDigestEnabled = Boolean(dailyDigestEnabled);
@@ -793,6 +853,9 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
     receiverEmail,
     emailCooldownSeconds: alertConfig.emailCooldownSeconds,
     emailFatalOnly: alertConfig.emailFatalOnly,
+    correlationWindowMinutes: alertConfig.correlationWindowMinutes,
+    slaEscalationEnabled: alertConfig.slaEscalationEnabled,
+    slaEscalationMinutes: alertConfig.slaEscalationMinutes,
     alertKeywords
   });
 
@@ -844,6 +907,9 @@ const AUDIT_ACTION_TEXT_VI = {
   UPDATE_INCIDENT_STATUS: 'Cập nhật trạng thái sự cố',
   ADD_INCIDENT_NOTE: 'Thêm ghi chú sự cố',
   ASSIGN_INCIDENT: 'Phân công xử lý sự cố',
+  SLA_ESCALATION: 'Leo thang SLA sự cố lên P1',
+  DB_BACKUP: 'Sao lưu CSDL SQLite',
+  DB_RESTORE: 'Phục hồi CSDL SQLite',
   RUN_RETENTION_CLEANUP: 'Chạy dọn dẹp log cũ',
   TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày'
 };
@@ -910,6 +976,57 @@ app.post('/api/v1/storage/retention/cleanup', requireAdmin, async (req, res) => 
   const targetDays = days ? parseInt(days, 10) : cronConfig.retentionDays;
   const result = await runLogRetentionCleanup(targetDays);
   return res.status(200).json(result);
+});
+
+// ── SLA ESCALATION & SQLITE BACKUP/RESTORE ENDPOINTS (ADMIN ONLY) ────────────
+app.post('/api/v1/incidents/escalate/check', requireAdmin, async (req, res) => {
+  try {
+    const escalated = await runSlaEscalationCheck();
+    return res.status(200).json({ success: true, escalatedCount: escalated.length, escalated });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/v1/admin/backups', requireAdmin, (req, res) => {
+  try {
+    const backups = listDatabaseBackups();
+    return res.status(200).json({ total: backups.length, backups });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/v1/admin/backups', requireAdmin, async (req, res) => {
+  try {
+    const actor = req.user.displayName || req.user.username;
+    const backup = await createDatabaseBackup('sre_manual', actor);
+    return res.status(201).json({ success: true, backup });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/v1/admin/backups/:filename/download', requireAdmin, (req, res) => {
+  try {
+    const { safeName, fullPath } = resolveBackupFilePath(req.params.filename);
+    if (!fs.existsSync(fullPath)) {
+      return res.status(404).json({ error: `Không tìm thấy bản sao lưu: ${safeName}` });
+    }
+    return res.download(fullPath, safeName);
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/v1/admin/backups/:filename/restore', requireAdmin, async (req, res) => {
+  try {
+    const actor = req.user.displayName || req.user.username;
+    const result = await restoreDatabaseFromBackup(req.params.filename, actor);
+    return res.status(200).json({ success: true, ...result });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
 });
 
 // ── POST /api/v1/ai/chat ─────────────────────────────────────────────────────

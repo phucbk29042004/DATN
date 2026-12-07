@@ -77,15 +77,14 @@ class LogCluster {
 }
 
 /**
- * Lớp DrainParser — cây phân tích Drain
+ * Lớp DrainParser — cây tiền tố 3 tầng (length → firstToken → clusters)
  *
  * @param {Object} options
- * @param {number} options.simThreshold   - Ngưỡng similarity để ghép vào cluster (mặc định 0.4)
+ * @param {number} options.simThreshold   - Ngưỡng similarity để ghép vào cluster (mặc định 0.5)
  * @param {number} options.maxChildren    - Số cluster tối đa mỗi nhánh (mặc định 100)
- * @param {number} options.depth          - Độ sâu cây (mặc định 4: length_layer → first_tokens → cluster)
  */
 export class DrainParser {
-  constructor({ simThreshold = 0.4, maxChildren = 100 } = {}) {
+  constructor({ simThreshold = 0.5, maxChildren = 100 } = {}) {
     this.simThreshold = simThreshold;
     this.maxChildren = maxChildren;
     // prefix_tree: Map<length, Map<firstToken, LogCluster[]>>

@@ -2,6 +2,24 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [07/12/2026 23:00] — Hoàn Thiện Nghiệp Vụ SRE Nâng Cao: Đa Môi Trường, Gom Sự Cố (30p), Leo Thang SLA (15p) & Backup/Restore SQLite (Ưu Tiên 2)
+- **Loại**: Bổ sung nghiệp vụ SRE theo góp ý GVHD trên Backend + Web Dashboard + Mobile App (`priority2_sre_features_plan.md`)
+- **File**: `BE/database/sqlite.js`, `BE/parser/normalizer.js`, `BE/collector/index.js`, `BE/search-api/opensearchQueries.js`, `BE/search-api/incidentService.js`, `BE/search-api/alertService.js`, `BE/search-api/cronService.js`, `BE/search-api/index.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `Mobile/src/screens/profile/AdminSettingsScreen.js`, `tiendo.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. Quản lý đa môi trường (`environment`): chuẩn hóa `production`/`staging`/`development` tại Collector, Normalizer & OpenSearch/Fallback queries; thêm lọc & badge `PROD`/`STG`/`DEV` trên cả Web và Mobile.
+  2. Gom nhiều log thành 1 sự cố & Leo thang SLA: bổ sung `correlateAnomalyToIncident()` (cửa sổ `30 phút`, tăng `occurrence_count`, lưu `related_log_ids`) và `checkAndEscalateOverdueIncidents()` (quá `15 phút` tự nâng lên `P1`, gửi Discord/Email/Notification Center); hiển thị badge `xN` và `ESCALATED` trên Web/Mobile.
+  3. Sao lưu & Phục hồi SQLite: thêm `createDatabaseBackup()` (`db.backup()` WAL-safe), `listDatabaseBackups()`, `restoreDatabaseFromBackup()` (tự snapshot `pre_restore_*` trước khi ghi đè) cùng giao diện quản trị trên cả Web (`AdminSettingsModal`) và Mobile (`AdminSettingsScreen`).
+- **Kết quả**: `BE npm test` đạt **18/18 pass** (`6.77s`), `FE vite build` đạt **2341 modules** (`46.54s`), `esbuild` Mobile JSX (`4/4` file) 0 lỗi.
+
+### [07/12/2026 22:25] — Chuẩn Hóa Công Thức Hybrid 3 Tầng, Che Secret Trước AI, Tải Loghub Chuẩn & Chạy Lại Toàn Bộ Thực Nghiệm (Ưu Tiên 1)
+- **Loại**: Nâng cấp lõi thuật toán, Bảo mật AI, Phục hồi OpenSearch Fallback & Đánh giá thực nghiệm (`priority1_experiments_and_core_fixes_plan.md`)
+- **File**: `BE/anomaly-engine/index.js`, `BE/anomaly-engine/template-mining/drain.js`, `BE/anomaly-engine/ml-models/train_and_evaluate.py`, `BE/datasets/hdfs/*`, `BE/datasets/bgl/*`, `BE/parser/normalizer.js`, `BE/parser/index.js`, `BE/search-api/aiService.js`, `BE/storage/opensearch.js`, `BE/search-api/cronService.js`, `BE/benchmark/full_evaluation.js`, `BE/benchmark/e2e_and_fault_benchmark.js`, `BE/benchmark/eval_ai_copilot.js`, `BE/tests/api_security.test.js`, `BE/package.json`, `tiendo.md`
+- **Mô tả**:
+  1. Thống nhất công thức `computeHybridAnomalyScore()`, `Drain simThreshold=0.5` (cây 3 tầng), `Z-Score=2.5`, `anomalyThreshold=0.75`; sửa `train_and_evaluate.py` chuyển Isolation Forest sang TF-IDF Unsupervised và tách 30% test holdout công bằng cho cả 5 phương pháp.
+  2. Tải dữ liệu Loghub chính thức (`BGL_2k`, `HDFS_2k`, `HDFS_100k_seq` với `7,940` sequences); che dữ liệu nhạy cảm trước khi gọi Groq/Gemini (`sanitizeAiPayloadText`/`maskSensitiveData`), cập nhật model Groq/Gemini còn hiệu lực (`openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `gemini-2.5-flash`) + nâng `maxOutputTokens`/`timeout` cho RCA (`1,164 ms`), và thêm `replayPendingFallbackLogs()` tự đồng bộ bảng `log_du_phong` mỗi 60s.
+  3. Đo lại thực nghiệm: Drain Grouping Accuracy **95.75%** (HDFS_2k) / **96.25%** (BGL_2k); Hybrid 3-Tier F1 **0.7600** (HDFS_100k) và **0.9143** (BGL_2k); Che secret AI **100%** (`9/9`, Groq RCA live `1,164 ms`); E2E qua Redis BullMQ thật đạt `302 logs/s` (p99 `223 ms`, `0%` mất log), giảm nhiễu cảnh báo **98.5%**, Replay `50/50` bản ghi không trùng lặp.
+- **Kết quả**: `BE npm test` đạt **17/17 pass** (`8.67s`).
+
 ### [05/12/2026 12:09] — Sửa Lỗi Hụt Cảnh Báo Email, Chống Log Injection, Che Secret & Quét Log Chứa Mã Độc
 - **Loại**: Khắc phục lỗi cảnh báo Email & Bổ sung lớp bảo mật Log (Backend)
 - **File**: `BE/search-api/alertService.js`, `BE/parser/normalizer.js`, `BE/parser/index.js`, `BE/anomaly-engine/rule-based/detector.js`, `BE/tests/api_security.test.js`, `tiendo.md`
@@ -159,22 +177,3 @@
   2. Bảng & Bộ lọc (`index.css`, `UsersTab.jsx`, `CronTab.jsx`): Hạ màu xanh header bảng dịu hơn, sửa khe trắng subpixel bằng `border-collapse: separate`, bo góc 12px & hover nền xám + viền trái xanh giống tab Sự cố; đổi Bộ lọc sang panel xổ xuống ngay bên dưới thanh tìm kiếm và gắn màu theo chức năng cho từng nút (`height: 38px`); gỡ bỏ toàn bộ nhãn SQL trong ngoặc.
   3. Khắc phục logic & khoảng trắng (`CronTab.jsx`, `App.jsx`, `SreMessengerModal.jsx`, `PasswordChangeModal.jsx`): Tách riêng API/state `Làm mới` giữa Cron & Kiểm toán + sửa bug `CustomSelect`; giãn chiều cao thẻ `Khai phá Template`; gắn Toast cho nút Load ở Kênh SRE và toàn bộ tab; dịch đầy đủ **ENG/VI**.
 - **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`19.80s`).
-
-### [29/11/2026 23:28] — Tài Khoản & CronTab Modal UX, Bảng Viền Xanh Hệ Thống, Cloudinary Avatar (Web/Mobile) & Kiểm Toán Thao Tác
-- **Loại**: Nâng cấp UI/UX Quản trị, Lưu trữ ảnh Cloudinary Web/Mobile & Kiểm toán Cron (`UsersTab`, `CronTab`)
-- **File**: `BE/database/sqlite.js`, `BE/search-api/cloudinaryService.js`, `BE/search-api/authService.js`, `BE/search-api/index.js`, `BE/.env.example`, `BE/tests/api_security.test.js`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/App.jsx`, `Mobile/src/api/client.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/screens/profile/UserManagementScreen.js`, `tiendo.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. Backend & Cloudinary: Thêm cột `nguoi_dung.avatar_url`, dịch vụ ký upload ảnh `cloudinaryService.js`, API `PATCH /api/v1/auth/avatar` & `POST /api/v1/upload/avatar`, chuẩn hóa ISO timestamp cho `/api/v1/audit/logs` và `/api/v1/cron/history`.
-  2. Web (`UsersTab.jsx` & `index.css`): Đồng bộ màu xanh dương `#0284c7` toàn hệ thống & đường viền ô bảng; sửa khoảng trắng ô tìm kiếm; tách Bộ lọc SQL + Tạo/Sửa/Xóa/Chi tiết thành Modal; hỗ trợ upload Avatar Cloudinary và gắn thông báo Toast trên tất cả nút bấm.
-  3. Web (`CronTab.jsx` & `App.jsx`): Đưa Quản lý Cron Job thành tab con dưới `Báo cáo`, bỏ `"Quản Lý Tài Khoản"`/`"Quản Lý Cron Job"` khỏi menu nhỏ góc trên phải, xóa tên bảng SQL thừa và hoàn thiện bảng **Kiểm toán thao tác** đầy đủ `DD/MM/YYYY HH:mm:ss` + bộ lọc/chi tiết modal.
-  4. Mobile App: Thêm chọn/upload ảnh đại diện Cloudinary (`expo-image-picker`) tại `ProfileScreen.js` và `UserManagementScreen.js`, đồng bộ `AuthContext.refreshProfile()`.
-- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`24.43s`), `esbuild` Mobile JSX (`4/4` file) 0 lỗi.
-
-### [29/11/2026 20:42] — Sidebar 2 Cấp (Báo Cáo), Breadcrumb Header, Nút Đăng Xuất Đáy Sidebar, Redesign UsersTab & Bỏ Hiệu Ứng Bóng
-- **Loại**: Nâng cấp bố cục điều hướng & Tinh gọn UI/UX Web (`sidebar_breadcrumb_users_polish_plan.md`)
-- **File**: `FE/public/favicon.svg`, `FE/src/index.css`, `FE/src/custom_styles.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/App.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Khắc phục 404 thiếu `FE/public/favicon.svg`; reset `activeTab='overview'` khi đăng xuất & đăng nhập mọi tài khoản; lọc chính chủ ở `unreadSreCount`.
-  2. Cấu trúc lại Sidebar thành 2 cấp (`Tổng quan` bên ngoài + `Báo cáo` bấm đóng/mở với mũi tên xuống `ChevronDown`, đặt `Quản lý tài khoản` đầu tiên), thêm Breadcrumb `Trang chủ > Báo cáo > ... (?)` trên Header và đổi đáy Sidebar thành nút `Đăng Xuất`.
-  3. Design lại `UsersTab.jsx` theo layout tối giản (thanh công cụ 1 hàng, bảng header nhấn, avatar tròn 2 chữ cái, nút icon nhỏ, Infinite Scroll); gỡ bỏ hiệu ứng bóng/shimmer khỏi Toast, Skeleton, Header, Live Dot, Badge & mở rộng full chiều rộng cho Tab Kênh Trao Đổi SRE.
-- **Kết quả**: `FE vite build` đạt **2341 modules** (`10.46s`), `BE npm test` đạt **13/13 pass**.

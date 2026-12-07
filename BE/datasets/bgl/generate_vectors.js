@@ -45,7 +45,7 @@ async function main() {
 
   // Bước 2: Drain Vectorize — chuyển mỗi window thành Event Count Vector
   console.log(`\n[Vectorizer] Đang fit Drain và vectorize ${windows.length} windows...`);
-  const { X, y, templates } = vectorizeDataset(windows, { simThreshold: 0.4, maxChildren: 100 });
+  const { X, y, templates } = vectorizeDataset(windows, { simThreshold: 0.5, maxChildren: 100 });
 
   const anomalyCount = y.filter(v => v === 1).length;
   const normalCount  = y.filter(v => v === 0).length;

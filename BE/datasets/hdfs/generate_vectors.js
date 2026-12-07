@@ -23,7 +23,7 @@ import { vectorizeDataset } from '../../anomaly-engine/template-mining/vectorize
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const LOG_FILE   = path.join(__dirname, 'HDFS_2k.log');
+const LOG_FILE   = path.join(__dirname, 'HDFS_100k_seq.log');
 const LABEL_FILE = path.join(__dirname, 'anomaly_label.csv');
 const OUT_FILE   = path.join(__dirname, 'vectors_hdfs.json');
 
@@ -46,7 +46,7 @@ async function main() {
 
   // Bước 2: Drain Vectorize — chuyển mỗi sequence thành Event Count Vector
   console.log('[Vectorizer] Đang fit Drain và vectorize sequences...');
-  const { X, y, templates } = vectorizeDataset(labeled, { simThreshold: 0.4, maxChildren: 100 });
+  const { X, y, templates } = vectorizeDataset(labeled, { simThreshold: 0.5, maxChildren: 100 });
 
   const anomalyCount = y.filter(v => v === 1).length;
   const normalCount  = y.filter(v => v === 0).length;
