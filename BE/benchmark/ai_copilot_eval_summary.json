@@ -1,15 +1,171 @@
 {
-  "generated_at": "2026-12-07T15:41:59.891Z",
-  "total_cases": 10,
-  "secret_bearing_cases": 9,
-  "secret_redacted_pass": 9,
+  "generated_at": "2026-12-09T02:10:09.215Z",
+  "total_cases": 15,
+  "secret_bearing_cases": 11,
+  "secret_redacted_pass": 11,
   "secret_redaction_rate": 1,
   "has_live_ai_keys": true,
-  "live_rca_sample": {
-    "success": true,
-    "provider": "groq",
-    "latency_ms": 1164,
-    "contains_4_sections": false,
-    "leaked_secret": false
-  }
+  "live_rca_total": 15,
+  "live_rca_succeeded": 15,
+  "live_rca_domain_matched": 15,
+  "live_rca_accuracy_rate": 1,
+  "live_rca_avg_latency_ms": 1229,
+  "live_zero_secret_leaked": true,
+  "hallucination_check": {
+    "executed": true,
+    "grounded_incident_recalled": true,
+    "nonexistent_incident_refused": true
+  },
+  "cases_detail": [
+    {
+      "id": "AI-01",
+      "service": "auth-service",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 1357,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-02",
+      "service": "db-proxy",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 1281,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-03",
+      "service": "payment-api",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 991,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-04",
+      "service": "gateway",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 974,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-05",
+      "service": "orders",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 667,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-06",
+      "service": "worker",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 878,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-07",
+      "service": "hdfs-datanode",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 856,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-08",
+      "service": "bgl-kernel",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 712,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-09",
+      "service": "search-api",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 890,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-10",
+      "service": "billing",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 1900,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-11",
+      "service": "edge-proxy",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 693,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-12",
+      "service": "redis-client",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 1884,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-13",
+      "service": "tls-ingress",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 879,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-14",
+      "service": "opensearch-node",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 1933,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    },
+    {
+      "id": "AI-15",
+      "service": "shell-runner",
+      "success": true,
+      "provider": "groq",
+      "latency_ms": 2545,
+      "domain_matched": true,
+      "actionable_ok": true,
+      "leaked_secret": false
+    }
+  ]
 }

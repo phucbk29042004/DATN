@@ -2,6 +2,40 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [12/12/2026 09:20] — Đồng Bộ Hóa Toàn Bộ Tài Liệu `.md` Theo Hệ Thống Thực Tế
+- **Loại**: Cập nhật tài liệu dự án (`README.md`, `nghiepvu.md`, `PROJECT_CONTEXT.md`, `Mobile/README.md`, `kientruchethong.md`)
+- **File**: `README.md`, `nghiepvu.md`, `PROJECT_CONTEXT.md`, `Mobile/README.md`, `kientruchethong.md`, `tiendo.md`
+- **Mô tả**:
+  1. `README.md` & `Mobile/README.md`: Cập nhật SQLite `11 bảng`, hướng dẫn chạy Mobile Expo, các benchmark mới, quyền Viewer ACK, gom 30p, SLA 15p, đa môi trường, Backup SQLite, Notification Center, Push FCM, Export `.xlsx`, ẩn mật khẩu mẫu lộ thiên.
+  2. `nghiepvu.md` & `PROJECT_CONTEXT.md`: Đổi `CSV` → `.xlsx`, `Telegram Bot` → Discord/Gmail/FCM, `Z > 3` → `Z > 2.5`, cập nhật model Groq/Gemini + che secret `***REDACTED***`, xóa email cá nhân, đồng bộ roadmap `16 tuần` và số liệu thực nghiệm.
+  3. `kientruchethong.md`: Chỉnh tên model Gemini dự phòng khớp `aiService.js` (`gemini-2.5-flash` / `gemini-3.6-flash`); giữ nguyên `desgin.md` theo yêu cầu.
+- **Kết quả**: Không còn nội dung lỗi thời hay lộ thông tin nhạy cảm trong hệ thống tài liệu `.md`.
+
+### [10/12/2026 01:25] — Rà Soát `v7.docx` & Viết Lại Tự Nhiên `BaoCaoGiaiTrinh_DATN_HoanChinh.docx`
+- **Loại**: Rà soát `DATN_BanHoanChinh_v7.docx` & Viết lại bảng giải trình GVHD (`BaoCaoGiaiTrinh_DATN_HoanChinh.docx`)
+- **File**: `DATN_BanHoanChinh_v7.docx`, `BaoCaoGiaiTrinh_DATN_HoanChinh.docx`, `tiendo.md`
+- **Mô tả**:
+  1. Xác nhận `DATN_BanHoanChinh_v7.docx` đã dọn sạch dòng trống `bang` (`BAD_STYLES = []`, `0` lỗi XML, `3` OMML, `35` hình, `17` bảng).
+  2. Sửa lỗi tiêu đề mẫu gốc (`CHỈNH SỬA ĐỒ ÁN`), bỏ gạch đầu dòng lẻ ở Mục II, và viết lại 12 dòng giải trình bằng văn phong sinh viên tự nhiên (`0` dấu `—`, `0` tên hàm JS), khớp số trang `v7.docx`.
+- **Kết quả**: `BaoCaoGiaiTrinh_DATN_HoanChinh.docx` đạt `XML_ERRORS = 0`, 13 dòng bảng.
+
+### [09/12/2026 10:15] — Rà Soát `v6.docx` & Hoàn Thiện Báo Cáo Giải Trình Chỉnh Sửa ĐATN
+- **Loại**: Rà soát tài liệu báo cáo (`DATN_BanHoanChinh_v6.docx`) & Hoàn thiện biểu mẫu giải trình GVHD (`BaoCaoGiaiTrinh_DATN_HoanChinh.docx`)
+- **File**: `DATN_BanHoanChinh_v6.docx`, `BaoCaoGiaiTrinh_DATN_HoanChinh.docx`, `tiendo.md`
+- **Mô tả**:
+  1. Rà soát toàn diện `DATN_BanHoanChinh_v6.docx` (XML, OMML, 17 bảng, 35 hình, TOC và đồng bộ số liệu `109.216` / `775 log/s` / `1.229 ms`).
+  2. Điền đầy đủ và trung thực `BaoCaoGiaiTrinh_DATN_HoanChinh.docx` (giữ nguyên style `Mau baocaogiai_trinh_DATN.docx`) đối chiếu đủ 12 hạn chế GVHD kèm số trang `v6.docx`, phân tách rõ `Đã sửa` (9 mục) vs `Sửa một phần` (3 mục: tải cụm phân tán, MTTR thực địa SRE, đánh giá AI trên nhãn chuyên gia quy mô lớn) và Mục II bổ sung bảo mật log + Notification Center.
+- **Kết quả**: File xuất hợp lệ (`XML_ERRORS = 0`, 13 dòng bảng giải trình).
+
+### [08/12/2026 17:35] — Hoàn Thiện Chịu Lỗi 4 Thành Phần, AI Copilot 15 Ca & Xuất Báo Cáo Word `v5` (OMML + Word COM)
+- **Loại**: Bổ sung các khoảng trống cuối theo góp ý GVHD (`remaining_gaps_completion_plan.md`)
+- **File**: `BE/collector/index.js`, `BE/benchmark/e2e_and_fault_benchmark.js`, `BE/benchmark/eval_ai_copilot.js`, `BE/tests/api_security.test.js`, `DATN_BanHoanChinh_v5.docx`, `tiendo.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. Bổ sung `enqueueWithTimeout()` (`2,5s`) + `persistFallbackLogs()` tại Collector: khi Redis ngắt kết nối, ghi trực tiếp SQLite `log_du_phong` trả HTTP `202` (`TC19` pass).
+  2. Chạy benchmark chịu lỗi 4 thành phần (`Redis` 25/25 `202`, `OpenSearch` 50/50 replay `95` docs `0` trùng, `Collector` 20/20 Direct SQLite, `ML API` hạ cấp `ml_api_unavailable`) đạt **`0%` mất log**; mở rộng `eval_ai_copilot.js` đạt `11/11` (`100%`) che secret, `15/15` khớp miền RCA qua `groq` (`1.692 ms` TB) và `2/2` kiểm tra chống ảo giác.
+  3. Xuất `DATN_BanHoanChinh_v5.docx` (giữ nguyên style `v4`): thêm 3 công thức Word Equation (`OMML` `<m:oMath>`) tại Mục `3.2.5`/`3.2.6`, mã giả phát hiện đa tầng, `TC19`, `Bảng 3.10`, `Bảng 3.11`, cập nhật `3 TOC` + `173 Fields` (`75` trang) qua Word COM (`0` lỗi XML).
+- **Kết quả**: `BE npm test` đạt **19/19 pass**, `0` fail, `0` skipped.
+
 ### [07/12/2026 23:00] — Hoàn Thiện Nghiệp Vụ SRE Nâng Cao: Đa Môi Trường, Gom Sự Cố (30p), Leo Thang SLA (15p) & Backup/Restore SQLite (Ưu Tiên 2)
 - **Loại**: Bổ sung nghiệp vụ SRE theo góp ý GVHD trên Backend + Web Dashboard + Mobile App (`priority2_sre_features_plan.md`)
 - **File**: `BE/database/sqlite.js`, `BE/parser/normalizer.js`, `BE/collector/index.js`, `BE/search-api/opensearchQueries.js`, `BE/search-api/incidentService.js`, `BE/search-api/alertService.js`, `BE/search-api/cronService.js`, `BE/search-api/index.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `Mobile/src/screens/profile/AdminSettingsScreen.js`, `tiendo.md`, `kientruchethong.md`
@@ -142,38 +176,3 @@
   2. SRE Chat & AI Bubble (`SreMessengerModal.jsx`, `AiAssistant.jsx`): Điều chỉnh chiều cao tab chat `calc(100vh - 165px)` tránh `.ai-fab` đè nút `Send`; sửa hiển thị thẻ log đính kèm `[service || service_name || 'unknown']` hết `[]` rỗng và hoàn thiện các chuỗi `EN` còn sót trên tab `Tổng quan` / `Sự cố`.
   3. Restart Backend `:5000` & Kiểm thử E2E (`browser` subagent): Xác minh `19,087+` log thực trên `Tổng quan`, `6h` (`19,680`), `24h` (`19,715`), `7d` (`38,418`), `Tìm Kiếm Log` (`19,865`), `12 TEMPLATES`, nhãn trục X `DD-MM HH:mm` rõ nét, cùng thao tác Ghi chú / Assignee thành công cho cả `admin` và `viewer`.
 - **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.65s`), E2E trình duyệt `175` requests `0` lỗi HTTP `4xx/5xx`, `0` JS Console errors.
-
-### [30/11/2026 21:03] — Khắc Phục Đếm 10,000 Log OpenSearch & Chống Bó Cục Biểu Đồ 24h / 7d (Web + Mobile)
-- **Loại**: Sửa lỗi OpenSearch (`_count` / `aggs.total_logs`) & Tối ưu biểu đồ đa khung giờ (`opensearch_exact_count_and_24h_7d_charts_plan.md`)
-- **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `Mobile/src/components/SvgLineChart.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `tiendo.md`
-- **Mô tả**:
-  1. Backend (`opensearchQueries.js`): Thêm `resolveExactTotal()` (ưu tiên `value_count` + `opensearchClient.count` fallback khi `hits.total.relation === 'gte'`) và truyền `track_total_hits: true` cả top-level lẫn body cho KPI, Search và Analytics (`6h/24h/7d`).
-  2. Biểu đồ `24h` / `7d` (`opensearchQueries.js`, `App.jsx`, `SvgLineChart.js`, `AnomaliesScreen.js`): Đổi sang `getTimelineConfig()` với `fixed_interval` thích ứng (`2m` cho `1h`, `10m` cho `6h`, `30m` cho `24h`, `4h` cho `7d`), nhãn `DD/MM HH:mm`, `max_score` theo bucket trên `score_timeline`, thêm `minTickGap` trên Web và tỉa điểm/căn nhãn SVG trên Mobile.
-  3. Search Sync (`App.jsx`): Tự đồng bộ tổng log thực tế ở tab Tìm Kiếm khi chuyển tab hoặc có log live mới chưa lọc hẹp.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`10.27s`), `esbuild` JSX Mobile 2 file 0 lỗi.
-
-### [30/11/2026 20:43] — Sửa Lỗi Toast Che Nút Chuyển Ngôn Ngữ (`EN`), Lưu Trạng Thái & Đồng Bộ Cổng WebSocket Local `:5000`
-- **Loại**: Khắc phục lỗi phát hiện từ Browser Testing (`browser_test_issues.md`)
-- **File**: `BE/search-api/index.js`, `BE/.env.example`, `FE/vite.config.js`, `FE/src/index.css`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `browser_test_issues.md`, `tiendo.md`
-- **Mô tả**:
-  1. Cổng Backend & WebSocket (`index.js`, `.env.example`, `vite.config.js`): Khi chạy local ưu tiên `SEARCH_API_PORT` (`5000`) để FE chạy đúng `:3000` và BE chạy đúng `:5000` (Render vẫn dùng `PORT`); bổ sung proxy `/socket.io` (`ws: true`).
-  2. Toast & Ngôn ngữ (`index.css`, `App.jsx`, `AdminSettingsModal.jsx`, `IncidentNoteModal.jsx`): Hạ `.toast-container` xuống `top: 4.65rem` + `pointer-events: none` tránh che nút Header khi có thông báo; lưu `lang`/`theme` vào `localStorage` và dịch đủ các nhãn modal còn sót sang `EN`.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`11.28s`).
-
-### [30/11/2026 18:38] — Gỡ Trần OpenSearch 10,000, Sửa Local Templates = 0, Light Mode Modal, DatePicker & Văn Bản Có Cấu Trúc
-- **Loại**: Sửa lỗi OpenSearch (`track_total_hits`, Local Drain Mining) & Nâng cấp UX Modal / DatePicker / Nút đồng bộ (`opensearch_10k_templates_dates_modals_plan.md`)
-- **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `FE/src/custom_styles.css`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `FE/src/components/PipelineHealthWidget.jsx`, `FE/src/components/TabHelpModal.jsx`, `FE/src/components/PasswordChangeModal.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Backend (`opensearchQueries.js`): Thêm `track_total_hits: true` cho tất cả truy vấn đếm tổng log thực vượt ngưỡng `10,000`; cải tiến `getDrainTemplates()` & `getKpiStats()` tự động trích xuất từ log thô OpenSearch và `log_du_phong` SQLite khi thiếu field `.keyword` ở Local.
-  2. Light Mode & Văn bản sạch (`custom_styles.css`, `CronTab.jsx`, `App.jsx`): Đồng bộ `.modal-json-box` theo Light/Dark mode; chuyển Modal chi tiết `CronTab` và `Chi Tiết Dòng Log` sang hiển thị thẻ văn bản có cấu trúc (kèm nút chuyển `Dữ liệu gốc`).
-  3. DatePicker, Nút & Chiều rộng Modal (`UsersTab.jsx`, `CronTab.jsx`, `index.css` & 5 Modal): Thay `<input type="date">` bằng `<CustomDateTimePicker />` + dải nút chọn nhanh (`1h`, `24h`, `7d`, `30d`), đồng bộ bộ nút `.users-action-pill btn-tone-*` và mở rộng chiều ngang các Modal (`540px–880px`, `width: 94%`).
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.54s`).
-
-### [30/11/2026 18:03] — Bộ Lọc Xổ Xuống, Header Xanh Dịu Không Khe Trắng, Đồng Bộ Nút Màu, Fix Templates/CronTab Refresh, Toast & ENG/VI
-- **Loại**: Hoàn thiện UI/UX bảng, Đa ngôn ngữ (ENG/VI), Toast JS & Chuẩn hóa Upload Cloudinary (`ui_polish_i18n_400_plan.md`)
-- **File**: `BE/search-api/cloudinaryService.js`, `BE/search-api/index.js`, `FE/src/index.css`, `FE/src/components/UsersTab.jsx`, `FE/src/components/CronTab.jsx`, `FE/src/components/CronJobsModal.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/PasswordChangeModal.jsx`, `FE/src/App.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Khắc phục HTTP 400: Chuyển upload Cloudinary sang `URLSearchParams`, nén/resize ảnh `<canvas>` (`512x512`) và validate trước trên `UsersTab.jsx`.
-  2. Bảng & Bộ lọc (`index.css`, `UsersTab.jsx`, `CronTab.jsx`): Hạ màu xanh header bảng dịu hơn, sửa khe trắng subpixel bằng `border-collapse: separate`, bo góc 12px & hover nền xám + viền trái xanh giống tab Sự cố; đổi Bộ lọc sang panel xổ xuống ngay bên dưới thanh tìm kiếm và gắn màu theo chức năng cho từng nút (`height: 38px`); gỡ bỏ toàn bộ nhãn SQL trong ngoặc.
-  3. Khắc phục logic & khoảng trắng (`CronTab.jsx`, `App.jsx`, `SreMessengerModal.jsx`, `PasswordChangeModal.jsx`): Tách riêng API/state `Làm mới` giữa Cron & Kiểm toán + sửa bug `CustomSelect`; giãn chiều cao thẻ `Khai phá Template`; gắn Toast cho nút Load ở Kênh SRE và toàn bộ tab; dịch đầy đủ **ENG/VI**.
-- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`19.80s`).

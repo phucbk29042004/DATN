@@ -1,7 +1,8 @@
 import express from 'express';
 import dotenv from 'dotenv';
-import { rawLogsQueue } from '../queue/config.js';
-import { normalizeEnvironment } from '../parser/normalizer.js';
+import { rawLogsQueue, redisConnection } from '../queue/config.js';
+import { normalizeEnvironment, parseLog, sanitizeLogEntry } from '../parser/normalizer.js';
+import { luuLogDuPhong } from '../database/sqlite.js';
 
 dotenv.config();
 
@@ -39,6 +40,36 @@ function validateLogPayload(logData) {
   return null;
 }
 
+const QUEUE_TIMEOUT_MS = 2500;
+
+function persistFallbackLogs(items) {
+  let savedCount = 0;
+  for (const rawItem of items) {
+    const parsed = parseLog(rawItem);
+    if (!parsed) continue;
+    const normalized = sanitizeLogEntry(parsed);
+    if (luuLogDuPhong(normalized)) savedCount++;
+  }
+  return savedCount;
+}
+
+async function enqueueWithTimeout(queueObj, fn) {
+  if (!queueObj || redisConnection.status === 'end' || redisConnection.status === 'close') {
+    throw new Error('Redis queue unavailable');
+  }
+  let timer;
+  try {
+    return await Promise.race([
+      fn(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis queue timeout')), QUEUE_TIMEOUT_MS);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Single log ingestion endpoint
 app.post('/api/v1/logs', async (req, res) => {
   try {
@@ -48,16 +79,32 @@ app.post('/api/v1/logs', async (req, res) => {
       return res.status(400).json({ error: validationError });
     }
 
-    const job = await rawLogsQueue.add('single-log', {
-      receivedAt: new Date().toISOString(),
-      payload: logData
-    });
-
-    return res.status(202).json({
-      success: true,
-      message: 'Log đã được tiếp nhận vào hàng đợi',
-      jobId: job.id
-    });
+    const queueObj = app.locals.queueOverride || rawLogsQueue;
+    try {
+      const job = await enqueueWithTimeout(queueObj, () =>
+        queueObj.add('single-log', {
+          receivedAt: new Date().toISOString(),
+          payload: logData
+        })
+      );
+      return res.status(202).json({
+        success: true,
+        message: 'Log đã được tiếp nhận vào hàng đợi',
+        jobId: job.id
+      });
+    } catch (queueErr) {
+      console.warn('[Collector Redis Fallback]:', queueErr.message);
+      const saved = persistFallbackLogs([logData]);
+      if (saved > 0) {
+        return res.status(202).json({
+          success: true,
+          fallback: 'sqlite_log_du_phong',
+          saved,
+          message: 'Redis gián đoạn — đã lưu log dự phòng an toàn vào SQLite'
+        });
+      }
+      throw queueErr;
+    }
   } catch (error) {
     console.error('[Collector Error]:', error);
     return res.status(500).json({ error: 'Lỗi máy chủ khi tiếp nhận log' });
@@ -88,12 +135,26 @@ app.post('/api/v1/logs/batch', async (req, res) => {
       }
     }));
 
-    await rawLogsQueue.addBulk(jobs);
-
-    return res.status(202).json({
-      success: true,
-      message: `Đã tiếp nhận ${logs.length} logs vào hàng đợi BullMQ`
-    });
+    const queueObj = app.locals.queueOverride || rawLogsQueue;
+    try {
+      await enqueueWithTimeout(queueObj, () => queueObj.addBulk(jobs));
+      return res.status(202).json({
+        success: true,
+        message: `Đã tiếp nhận ${logs.length} logs vào hàng đợi BullMQ`
+      });
+    } catch (queueErr) {
+      console.warn('[Collector Batch Redis Fallback]:', queueErr.message);
+      const saved = persistFallbackLogs(logs);
+      if (saved > 0) {
+        return res.status(202).json({
+          success: true,
+          fallback: 'sqlite_log_du_phong',
+          saved,
+          message: `Redis gián đoạn — đã lưu dự phòng ${saved}/${logs.length} logs vào SQLite`
+        });
+      }
+      throw queueErr;
+    }
   } catch (error) {
     console.error('[Collector Batch Error]:', error);
     return res.status(500).json({ error: 'Lỗi máy chủ khi tiếp nhận lô log' });

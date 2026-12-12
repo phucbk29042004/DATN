@@ -4,7 +4,7 @@
 > **Dự án Đồ án tốt nghiệp Công nghệ Thông tin**  
 > **Đề tài**: Nghiên cứu và xây dựng hệ thống phân tích log tập trung và phát hiện bất thường  
 > **Mã dự án**: `DATN-2026-LOGPULSE`  
-> **Cập nhật lần cuối**: Tháng 10/2026
+> **Cập nhật lần cuối**: Tháng 12/2026
 
 ---
 
@@ -21,7 +21,7 @@
    - [Quy trình 6: Trợ lý AI LogPulse Copilot hỗ trợ xử lý sự cố](#quy-trình-6-trợ-lý-ai-logpulse-copilot-hỗ-trợ-xử-lý-sự-cố)
    - [Quy trình 7: Giám sát độ tin cậy & Sức khỏe Pipeline](#quy-trình-7-giám-sát-độ-tin-cậy--sức-khỏe-pipeline)
    - [Quy trình 8: Báo cáo định kỳ tự động & Quản lý lưu trữ log](#quy-trình-8-báo-cáo-định-kỳ-tự-động--quản-lý-lưu-trữ-log)
-   - [Quy trình 9: Tra cứu, Soi chi tiết log & Xuất báo cáo CSV](#quy-trình-9-tra-cứu-soi-chi-tiết-log--xuất-báo-cáo-csv)
+   - [Quy trình 9: Tra cứu đa môi trường, Soi chi tiết log & Xuất Excel (.xlsx)](#quy-trình-9-tra-cứu-đa-môi-trường-soi-chi-tiết-log--xuất-excel-xlsx)
 5. [KỊCH BẢN VẬN HÀNH THỰC TẾ ĐIỂN HÌNH (OPERATIONAL SCENARIOS)](#5-kịch-bản-vận-hành-thực-tế-điển-hình-operational-scenarios)
 6. [BỘ CHỈ SỐ ĐO LƯỜNG HIỆU QUẢ NGHIỆP VỤ (KPIS & METRICS)](#6-bộ-chỉ-số-đo-lường-hiệu-quả-nghiệp-vụ-kpis--metrics)
 
@@ -41,8 +41,8 @@ Hệ thống giải quyết triệt để các bài toán trên bằng cách:
 1. **Tập trung hóa**: Thu thập toàn bộ log về một đầu mối duy nhất qua giao thức HTTP tải cao và cơ chế hàng đợi bất đồng bộ.
 2. **Tự động chuẩn hóa**: Ứng dụng thuật toán cây tiền tố **Drain** để tự động bóc tách tham số biến đổi và sinh mẫu template đại diện cho log.
 3. **Phát hiện bất thường đa tầng**: Kết hợp giữa luật nghiệp vụ (Rule-based), thống kê đột biến tần suất (Z-Score) và mô hình học máy (Isolation Forest, Logistic Regression).
-4. **Cảnh báo thông minh & Tối ưu vận hành**: Tự động khử trùng lặp (Deduplication), chế độ bảo trì im lặng (Silence Mode), gửi cảnh báo đa kênh tức thì qua Discord và Email.
-5. **Đưa AI vào hỗ trợ kỹ sư**: Trợ lý AI LogPulse Copilot phân tích nguyên nhân gốc rễ và gợi ý phương án khắc phục ngay trên giao diện giám sát.
+4. **Cảnh báo thông minh & Tối ưu vận hành**: Tự động khử trùng lặp (Deduplication) tách kênh, chế độ bảo trì im lặng (Silence Mode), gom cụm sự cố 30 phút, leo thang SLA 15 phút và gửi cảnh báo đa kênh tức thì qua Discord, Gmail và Firebase FCM.
+5. **Đưa AI vào hỗ trợ kỹ sư**: Trợ lý AI LogPulse Copilot phân tích nguyên nhân gốc rễ (kèm lọc secret `***REDACTED***`) và gợi ý phương án khắc phục ngay trên Web Dashboard và Mobile App.
 
 ---
 
@@ -65,8 +65,8 @@ Hệ thống được thiết kế phục vụ 2 nhóm đối tượng người 
     - Quản lý từ khóa cảnh báo                       - Tìm kiếm, lọc và soi chi tiết log
     - Bật/tắt chế độ bảo trì                         - Xem biểu đồ thống kê
     - Dọn dẹp log cũ (Retention)                     - Nhờ AI Copilot phân tích lỗi
-    - Gửi báo cáo định kỳ tức thì                    - Tiếp nhận sự cố & cập nhật ghi chú
-    - Giám sát sức khỏe Pipeline                     - Xuất dữ liệu báo cáo ra CSV
+    - Gửi báo cáo định kỳ tức thì                    - Tiếp nhận sự cố được giao (ACK) & ghi chú
+    - Giám sát sức khỏe Pipeline & Backup SQLite    - Xuất dữ liệu báo cáo ra Excel (.xlsx)
 ```
 
 ### 2.1. Quản trị viên hệ thống (Admin / DevOps Lead)
@@ -87,16 +87,19 @@ Hệ thống được thiết kế phục vụ 2 nhóm đối tượng người 
 | :--- | :---: | :---: | :--- |
 | **Đăng nhập hệ thống (JWT)** | ✅ Có | ✅ Có | Có sẵn 2 nút Quick Login trên Modal |
 | **Xem Dashboard & Log Realtime** | ✅ Có | ✅ Có | Cập nhật tự động qua Socket.IO |
-| **Tìm kiếm & Lọc log theo tiêu chí** | ✅ Có | ✅ Có | Lọc theo Service, Level, Keyword, Time |
-| **Soi chi tiết log & Xem Drain Template** | ✅ Có | ✅ Có | Xem định dạng JSON đầy đủ |
-| **Chat & Nhờ AI Copilot phân tích log** | ✅ Có | ✅ Có | Không giới hạn tra cứu |
+| **Tìm kiếm & Lọc log đa môi trường** | ✅ Có | ✅ Có | Lọc theo Environment (`PROD`/`STG`/`DEV`), Service, Level, Keyword, Time |
+| **Soi chi tiết log & Xem Drain Template** | ✅ Có | ✅ Có | Thẻ văn bản có cấu trúc + Dữ liệu JSON gốc |
+| **Chat & Nhờ AI Copilot phân tích log** | ✅ Có | ✅ Có | Đã che `***REDACTED***` trước khi gọi AI |
 | **Xem Widget Sức khỏe Pipeline (Health)** | ✅ Có | ✅ Có | Theo dõi BullMQ, Throughput, Latency |
-| **Xuất báo cáo danh sách log ra CSV** | ✅ Có | ✅ Có | Tải file trực tiếp về máy |
-| **Tiếp nhận sự cố (ACK & Gán Priority P1/P2/P3)** | ✅ Có | 👁️ Xem | Admin thiết lập mức độ ưu tiên P1/P2/P3 |
+| **Xuất báo cáo danh sách log ra Excel (`.xlsx`)** | ✅ Có | ✅ Có | Tải file `.xlsx` trực tiếp về máy |
+| **Tiếp nhận sự cố (ACK & Priority P1/P2/P3)** | ✅ Có | ✅ (việc được gán) | Admin tiếp nhận mọi sự cố; Viewer ACK việc được phân công |
+| **Phân công người phụ trách (`Assignee`) & SLA (`15p`)** | ✅ Có | ❌ Bị khóa | Tự động đẩy lên `P1` (`ESCALATED`) khi `NEW` quá 15 phút |
 | **Ghi chú điều tra sự cố (Investigation Notes)** | ✅ Có | ✅ Có | Viewer & Admin cùng ghi chú phân tích, log trace |
 | **Giải quyết sự cố (RESOLVED & SRE Report)** | ✅ Có | 👁️ Xem | Admin chọn Root Cause & Action Taken chuẩn SRE |
 | **Xem biên bản nghiệm thu sự cố (SRE Report)** | ✅ Có | ✅ Có | Minh bạch nguyên nhân & hành động khắc phục |
-| **Trao đổi SRE Messenger & Đính kèm log** | ✅ Có | ✅ Có | Nhắn tin thời gian thực giữa Admin và Viewer |
+| **Trao đổi SRE Messenger (Kênh Chung & 1-1)** | ✅ Có | ✅ Có | Nhắn chung hoặc nhắn riêng 1-1, đính kèm thẻ log |
+| **Trung tâm thông báo (`thong_bao`) & Push FCM** | ✅ Có | ✅ Có | Đồng bộ chuông thông báo realtime & Firebase Push 2 lớp |
+| **Sao lưu & Phục hồi SQLite (Backup/Restore)** | ✅ Có | ❌ Bị khóa | Tạo snapshot `db.backup()`, tải về và phục hồi an toàn |
 | **Bật / Tắt chế độ bảo trì (Silence Mode)** | ✅ Có | ❌ Bị khóa | Viewer chỉ thấy trạng thái đang bật/tắt |
 | **Chỉnh sửa từ khóa cảnh báo (Alert Keywords)** | ✅ Có | ❌ Bị khóa | Nút thêm/xóa tag bị vô hiệu hóa với Viewer |
 | **Thay đổi ngưỡng Anomaly Score / Cooldown** | ✅ Có | ❌ Bị khóa | Nút "Lưu Cấu Hình" bị ẩn/khóa với Viewer |
@@ -148,10 +151,10 @@ flowchart TD
 ### Quy trình 1: Thu thập & Đệm log thông lượng cao
 - **Mục đích**: Tiếp nhận dòng log liên tục từ hàng ngàn microservices mà không gây treo hoặc quá tải hệ thống.
 - **Các bước thực hiện**:
-  1. Client/Ứng dụng gửi log qua HTTP API `POST /api/v1/logs/single` hoặc `POST /api/v1/logs/batch` tới Collector Service (Port 4000).
-  2. Collector kiểm tra tính hợp lệ cơ bản của dữ liệu (timestamp, service, level, message).
-  3. Đưa bản ghi vào hàng đợi **BullMQ (Redis)** theo cơ chế bất đồng bộ non-blocking và phản hồi ngay `202 Accepted` cho client (độ trễ dưới 5ms).
-  4. Hàng đợi đệm bảo vệ hệ sinh thái phía sau khỏi bị sập khi xảy ra hiện tượng tăng đột biến lưu lượng (Spike).
+  1. Client/Ứng dụng gửi log đa môi trường (`production`/`staging`/`development`) qua HTTP API `POST /api/v1/logs` hoặc `POST /api/v1/logs/batch` tới Collector Service (Port 4000).
+  2. Collector kiểm tra hợp lệ dữ liệu (`timestamp`, `service`, `level`, `message`), lọc ký tự điều khiển CRLF/ANSI chống Log Injection và che secret (`***REDACTED***`) ở bước chuẩn hóa.
+  3. Đẩy bản ghi vào hàng đợi **BullMQ (Redis)** kèm timeout 2,5 giây; nếu Redis gián đoạn sẽ tự ghi dự phòng xuống bảng SQLite `log_du_phong` và vẫn trả `202 Accepted` để tránh mất log.
+  4. Tác vụ Cron mỗi 60 giây tự động đồng bộ `log_du_phong` sang OpenSearch bằng `_id = hash_id` chống trùng lặp khi hệ thống phục hồi.
 
 ---
 
@@ -169,17 +172,15 @@ flowchart TD
 
 ### Quy trình 3: Phân tích & Phát hiện bất thường 3 tầng
 - **Mục đích**: Đảm bảo phát hiện chính xác mọi hành vi bất thường, từ lỗi cú pháp cơ bản đến sự biến thiên tần suất và bất thường phức tạp trong chuỗi sự kiện.
-- **Tầng 1 (Rule-based & Regex Matching)**:
-  - So khớp thông điệp log với danh sách từ khóa nguy hiểm: `ERROR`, `FATAL`, `Exception`, `Fail`, `OutOfMemory`, `Deadlock` hoặc các từ khóa tùy biến do Admin cấu hình.
-  - Khi khớp: Gán điểm bất thường cơ sở (Base Score $\ge 0.7$).
+- **Tầng 1 (Rule-based & Regex Security Matching)**:
+  - So khớp thông điệp log với danh sách từ khóa nguy hiểm (`ERROR`, `FATAL`, `Exception`, `OutOfMemory`, `Deadlock`, từ khóa Admin cấu hình) và phát hiện payload tấn công mạng (`XSS`, `SQLi`, `Command Injection`, `Log4Shell`, `Path Traversal`).
+  - Khi khớp: Gán điểm bất thường $S_{\text{rule}}$ ($0,85$ với lỗi nghiêm trọng; $0,88–0,98$ với mối đe dọa bảo mật).
 - **Tầng 2 (Statistical Z-Score Sliding Window)**:
-  - Tính toán độ lệch chuẩn và giá trị trung bình tần suất xuất hiện log của từng dịch vụ trong cửa sổ trượt (Sliding Window 60 giây).
-  - Nếu số lượng log đột ngột tăng vọt với $Z > 3$: Đánh dấu cảnh báo tăng đột biến lưu lượng (Spike Anomaly).
-- **Tầng 3 (Machine Learning Isolation Forest & Logistic Regression)**:
-  - Gom các mẫu log theo chuỗi khối (Block ID) hoặc khoảng thời gian.
-  - Biến đổi tần suất xuất hiện của các Template thành Feature Vectors.
-  - Mô hình **Isolation Forest** (không giám sát) phân tách các chuỗi mẫu log hiếm gặp; mô hình **Logistic Regression** (có giám sát) tính toán xác suất nhãn bất thường.
-  - Tổng hợp ra chỉ số **Anomaly Score** chuẩn hóa từ `0.0` đến `1.0`. Nếu Score $\ge$ Ngưỡng cấu hình (mặc định 0.75), bản ghi được xếp loại **ANOMALY**.
+  - Tính độ lệch chuẩn và trung bình tần suất log của từng dịch vụ trong cửa sổ trượt 60 giây.
+  - Nếu $|Z| > 2.5$: Đánh dấu cảnh báo đột biến lưu lượng ($S_{\text{stat}} = 0.75$).
+- **Tầng 3 (Machine Learning Isolation Forest & Logistic Regression + Hybrid Formula)**:
+  - Chuẩn hóa TF-IDF trên vector tần suất mẫu Drain rồi chấm điểm qua **Isolation Forest** (không giám sát) và **Logistic Regression** (có giám sát) tại FastAPI (`:8000`) để sinh $S_{\text{ml}}$ (nếu ML API offline sẽ tự hạ cấp an toàn về Tầng 1–2).
+  - Tổng hợp bằng công thức $S_{\text{hybrid}} = \min(1, \max(r,\; 0.35r + 0.25s + 0.40m,\; m))$; nếu $\ge 0.75$ (mặc định), xếp loại **ANOMALY**.
 
 ---
 
@@ -193,8 +194,9 @@ flowchart TD
   - Khi Admin bảo trì máy chủ hoặc triển khai phiên bản mới, Admin bật chế độ bảo trì trên web (15 phút, 30 phút, 60 phút).
   - Hệ thống tạm dừng bắn tin Discord và Email, nhưng vẫn nạp và lưu log đầy đủ vào OpenSearch để tránh mất dấu vết kiểm toán.
 - **Phát hành cảnh báo đa kênh**:
-  - **Discord Webhook**: Gửi Rich Embed trực quan với màu sắc theo cấp độ nguy hiểm (Đỏ cho FATAL/ERROR, Vàng cho WARN), hiển thị đầy đủ tên dịch vụ, lỗi, Anomaly Score và thời gian.
-  - **Gmail SMTP (Nodemailer)**: Gửi email cảnh báo khẩn cấp có định dạng HTML chuyên nghiệp tới hộp thư của Quản trị viên (`ADMIN_EMAIL`).
+  - **Discord Webhook**: Gửi Rich Embed trực quan với màu sắc theo cấp độ nguy hiểm (Đỏ cho FATAL/ERROR, Vàng cho WARN), hiển thị đầy đủ môi trường, dịch vụ, lỗi, Anomaly Score và thời gian.
+  - **Gmail SMTP (Nodemailer)**: Gửi email HTML tối giản chống XSS tới hộp thư Quản trị viên (`ADMIN_EMAIL`), tách biệt cửa sổ Deduplication độc lập với Discord.
+  - **Firebase Cloud Messaging (FCM HTTP v1) & Notification Center**: Gửi thông báo đẩy 2 lớp tới Mobile App và lưu vào bảng `thong_bao` để điều hướng chi tiết sự cố trên cả Web và Mobile.
 
 ---
 
@@ -206,10 +208,10 @@ flowchart TD
        │                                                      │
        └── Viewer & Admin: Phân tích & Ghi chú Điều tra ──────┘
   ```
-  1. **MỚI (NEW)**: Bất thường vừa được phát hiện từ tầng Rule/Z-Score/ML, hiển thị thẻ màu đỏ kèm điểm Anomaly Score.
+  1. **MỚI (NEW) & Gom cụm sự cố (30 phút)**: Các bản ghi bất thường trùng `environment + service + drain_template` trong cửa sổ 30 phút (có thể cấu hình) được gom thành 1 sự cố (`occurrence_count xN`, lưu tối đa 50 `related_log_ids`). Nếu `NEW` quá `15 phút` chưa có người nhận, Cron tự động leo thang SLA lên `P1` (`ESCALATED`).
   2. **ĐÃ TIẾP NHẬN (ACKNOWLEDGED)**:
-     - Admin bấm nút **"Tiếp nhận"** và chọn mức độ ưu tiên nghiệp vụ:
-       - `P1 (Critical)`: Sự cố khẩn cấp, ảnh hưởng toàn hệ thống (Database chết, OutOfMemory hàng loạt).
+     - Admin phân công người phụ trách (`Assignee`) và chọn mức độ ưu tiên (`P1`/`P2`/`P3`), hoặc bấm Tiếp nhận trực tiếp; **Viewer được phân công** cũng có quyền bấm **Tiếp nhận (ACK)**:
+       - `P1 (Critical)`: Sự cố khẩn cấp, ảnh hưởng toàn hệ thống (Database chết, OutOfMemory hàng loạt) hoặc sự cố bị leo thang SLA.
        - `P2 (High)`: Sự cố nghiêm trọng, suy giảm hiệu năng dịch vụ chính (Auth-service phản hồi chậm, nghẽn hàng đợi).
        - `P3 (Medium)`: Sự cố trung bình, lỗi logic nghiệp vụ cục bộ.
      - Hệ thống lưu vết người tiếp nhận và thời điểm tiếp nhận (MTTA - Mean Time to Acknowledge).
@@ -239,7 +241,7 @@ flowchart TD
     - Kỹ sư có thể mở thanh chat ở góc phải màn hình để hỏi đáp tự do về cách tối ưu hệ sinh thái, cấu hình OpenSearch, hoặc giải thích các hiện tượng lạ trong hệ thống.
     - **Hiệu ứng Typewriter Render**: Phản hồi được sinh dần từng từ mượt mà, trực quan.
     - **Multimodal Vision (Phân tích ảnh chụp)**: Hỗ trợ người dùng kéo thả, upload hoặc dán trực tiếp (`Ctrl + V`) ảnh chụp màn hình terminal, sơ đồ kiến trúc, mã lỗi để Trợ lý Gemini phân tích và đưa ra giải pháp ngay trong khung chat.
-  - **Kiến trúc High Availability (HA)**: Kết hợp gọi **Groq API** (`llama-3.3-70b-versatile`) với tốc độ suy luận cực nhanh làm kênh chính; tự động chuyển đổi sang **Google Gemini API** (`gemini-2.0-flash`) làm kênh dự phòng khi gặp sự cố mạng hoặc cạn quota, đồng thời đảm nhiệm phân tích thị giác đa phương thức (Multimodal Vision).
+  - **Kiến trúc High Availability (HA) & Bảo mật dữ liệu**: Trước khi gửi payload sang LLM, hệ thống dùng `maskSensitiveData()` che toàn bộ chuỗi nhạy cảm (Bearer token, password, api_key, private_key) thành `***REDACTED***`. Kênh chính gọi **Groq API** (`openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`); tự động chuyển đổi sang **Google Gemini API** (`gemini-2.5-flash`, `gemini-3.6-flash`) làm kênh dự phòng khi hết quota/lỗi mạng, đồng thời xử lý Multimodal Vision đọc ảnh chụp lỗi.
 
 ---
 
@@ -271,12 +273,12 @@ flowchart TD
 
 ---
 
-### Quy trình 9: Tra cứu, Soi chi tiết log & Xuất báo cáo CSV
+### Quy trình 9: Tra cứu đa môi trường, Soi chi tiết log & Xuất Excel (.xlsx)
 - **Mục đích**: Phục vụ việc tra cứu, kiểm toán và báo cáo số liệu cho các bên liên quan.
-- **Tìm kiếm đa năng**: Tìm kiếm toàn văn theo từ khóa, lọc đồng thời theo Service, Mức độ nghiêm trọng (Level), Khoảng thời gian và Trạng thái bất thường qua bộ chọn `CustomSelect` Dark Mode.
+- **Tìm kiếm đa năng**: Tìm kiếm toàn văn vượt mốc `10.000` bản ghi (`track_total_hits`), lọc đồng thời theo Environment (`production`/`staging`/`development`), Service, Level, Khoảng thời gian (`1h`/`6h`/`24h`/`7d`/`30d`) và Trạng thái bất thường qua bộ chọn `CustomSelect` Dark/Light Mode.
 - **Chế độ tạm dừng phát sóng (Pause/Resume)**: Cho phép kỹ sư bấm "Tạm dừng" để cố định danh sách log khi đang đọc soi lỗi mà không bị các dòng log mới đẩy trôi màn hình.
 - **Ma trận Heatmap 24h tương tác**: Căn chuẩn CSS Grid `repeat(24, 28px)` giữa giờ và ô dữ liệu, click vào từng ô mở Modal soi danh sách các log lỗi trong khung giờ đó, đi kèm thống kê giờ cao điểm và khuyến nghị SRE.
-- **Xuất dữ liệu CSV**: Bấm nút **"Xuất CSV"** để tải về tệp tin bảng tính chứa đầy đủ các trường thông tin log hiện đang lọc để lập báo cáo kỹ thuật.
+- **Xuất dữ liệu Excel (`.xlsx`)**: Bấm nút **"Xuất Excel (.xlsx)"** để tải về tệp tin bảng tính chứa đầy đủ các trường thông tin log hiện đang lọc để lập báo cáo kỹ thuật.
 
 ---
 
@@ -307,7 +309,7 @@ flowchart TD
 [Thông Báo & Hiển Thị]
   ├── Giao diện Dashboard: Nhảy dòng log màu đỏ, phát âm thanh/hiệu ứng cảnh báo
   ├── Discord Webhook: Bắn thẻ Embed thông báo sự cố nghiêm trọng
-  └── Gmail: Gửi email khẩn cấp đến kelvinphuc.thdao@gmail.com
+  └── Gmail: Gửi email khẩn cấp đến hộp thư Quản trị viên (`ADMIN_EMAIL`)
       │
       ▼
 [Kỹ sư trực ban L1 (Viewer)]
@@ -332,12 +334,12 @@ Hệ thống được thiết kế và đánh giá dựa trên các chỉ số t
 
 | Chỉ Số Nghiệp Vụ | Định Nghĩa & Ý Nghĩa | Mục Tiêu Đạt Được Trong Dự Án |
 | :--- | :--- | :---: |
-| **MTTD (Mean Time to Detect)** | Thời gian trung bình từ khi log bất thường sinh ra đến khi hệ thống phát hiện | **< 1.0 giây** (Real-time detection) |
-| **MTTR (Mean Time to Resolve)** | Thời gian từ khi phát hiện lỗi đến khi khắc phục xong | **Giảm 50% - 70%** nhờ AI Root Cause Analysis |
-| **Throughput (Thông lượng nạp)** | Số lượng bản ghi log hệ thống có thể tiếp nhận và xử lý mỗi giây | **> 1,500 - 3,000 log/giây** (trên máy đơn) |
-| **End-to-End Latency** | Độ trễ từ Collector đến khi hiển thị trên giao diện người dùng | **< 200 mili-giây** |
-| **Alert Noise Reduction** | Tỷ lệ giảm tin nhắn cảnh báo rác nhờ cơ chế Deduplication 60s | **Giảm > 85%** lượng tin nhắn trùng lặp |
-| **Detection Precision / F1** | Độ chính xác phát hiện bất thường trên bộ dữ liệu chuẩn HDFS / BGL | **F1-Score > 0.85 - 0.95** |
+| **MTTD (Mean Time to Detect)** | Thời gian trung bình từ khi log bất thường sinh ra đến khi phát hiện | **< 1.0 giây** (E2E đo thực tế `24,45 ms` qua SQLite fallback) |
+| **MTTR (Mean Time to Resolve)** | Thời gian từ khi phát hiện lỗi đến khi khắc phục xong | **Giảm 50% - 70%** (hỗ trợ định tính qua AI RCA `1.229 ms` + SLA `15p`) |
+| **Throughput (Thông lượng nạp)** | Số lượng bản ghi log tiếp nhận và xử lý mỗi giây | **> 1,500 - 3,000 log/s** (lõi `109.216 log/s`; E2E máy đơn `775 log/s`) |
+| **End-to-End Latency** | Độ trễ từ Collector đến khi xử lý xong | **< 200 ms** (đo thực tế Avg `24,45 ms`, p99 = `61 ms`) |
+| **Alert Noise Reduction** | Tỷ lệ giảm tin nhắn cảnh báo rác nhờ Deduplication 60s | **Giảm > 85%** (đo thực tế giảm **`98,5%`**) |
+| **Detection Precision / F1** | Độ chính xác phát hiện bất thường trên bộ dữ liệu chuẩn HDFS / BGL | **F1-Score 0.85 - 0.95** (Hybrid đạt **`0,9143`** BGL_2k; **`0,7600`** HDFS_100k) |
 
 ---
 

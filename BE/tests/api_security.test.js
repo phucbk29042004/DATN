@@ -823,3 +823,42 @@ test('Priority 2 SRE: Đa môi trường (environment), Gom sự cố (Correlati
     }
   } catch {}
 });
+
+test('Collector Redis-Offline Fallback: Lưu log dự phòng SQLite trả 202 khi Redis gián đoạn', async () => {
+  collectorApp.locals.queueOverride = {
+    add: async () => { throw new Error('ECONNREFUSED 127.0.0.1:6379'); },
+    addBulk: async () => { throw new Error('ECONNREFUSED 127.0.0.1:6379'); }
+  };
+  try {
+    const markerMsg = `Redis down single log test ${Date.now()}`;
+    const singleRes = await reqJson(`${collectorBaseUrl}/logs`, {
+      method: 'POST',
+      body: JSON.stringify({
+        timestamp: new Date().toISOString(),
+        service: 'redis-fault-test',
+        level: 'ERROR',
+        environment: 'production',
+        message: markerMsg
+      })
+    });
+    assert.equal(singleRes.status, 202);
+    assert.equal(singleRes.body.fallback, 'sqlite_log_du_phong');
+
+    const batchRes = await reqJson(`${collectorBaseUrl}/logs/batch`, {
+      method: 'POST',
+      body: JSON.stringify({
+        logs: [
+          { timestamp: new Date().toISOString(), service: 'redis-fault-batch', level: 'FATAL', message: `Batch down 1 ${Date.now()}` },
+          { timestamp: new Date().toISOString(), service: 'redis-fault-batch', level: 'ERROR', message: `Batch down 2 ${Date.now()}` }
+        ]
+      })
+    });
+    assert.equal(batchRes.status, 202);
+    assert.equal(batchRes.body.saved, 2);
+
+    const pending = layLogDuPhongChuaDongBo(100);
+    assert.ok(pending.some(r => r.message === markerMsg), 'Log khi Redis lỗi phải nằm trong log_du_phong');
+  } finally {
+    delete collectorApp.locals.queueOverride;
+  }
+});

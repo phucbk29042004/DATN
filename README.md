@@ -2,7 +2,7 @@
 
 Dự án Đồ án tốt nghiệp Công nghệ Thông tin: **"Nghiên cứu và xây dựng hệ thống phân tích log tập trung và phát hiện bất thường"**.
 
-Hệ thống được thiết kế theo kiến trúc **Microservices & Event-Driven**, đáp ứng thông lượng cao, phân tích cấu trúc log thời gian thực bằng thuật toán **Drain**, phát hiện bất thường đa tầng (**Rule-based, Thống kê Z-Score, Học máy Isolation Forest & Logistic Regression**), tích hợp **Trợ lý AI LogPulse Copilot (Groq / Gemini Multimodal Vision)**, kênh trao đổi nội bộ **SRE Messenger**, cơ sở dữ liệu bền vững **SQLite Enterprise 8 bảng**, cảnh báo đa kênh (**Discord & Gmail SMTP**), quản lý vòng đời sự cố và giám sát sức khỏe pipeline toàn diện.
+Hệ thống được thiết kế theo kiến trúc **Microservices & Event-Driven**, hỗ trợ log đa môi trường (`production` / `staging` / `development`), chuẩn hóa và khai phá mẫu bằng thuật toán **Drain** (3 tầng, `simThreshold = 0.5`), phát hiện bất thường đa tầng (**Rule-based + quét XSS/SQLi/CMDi/Log4Shell, Thống kê Z-Score ngưỡng `2.5`, Học máy Isolation Forest & Logistic Regression**), tích hợp **Trợ lý AI LogPulse Copilot (Groq / Gemini kèm che secret `***REDACTED***`)**, kênh trao đổi **SRE Messenger (Chung & 1-1)**, cơ sở dữ liệu **SQLite Enterprise 11 bảng (WAL mode, hỗ trợ Backup/Restore nóng)**, cảnh báo đa kênh (**Discord, Gmail SMTP & Firebase FCM**) kèm gom cụm sự cố 30 phút và leo thang SLA 15 phút trên cả **Web Dashboard** và **Mobile App**.
 
 ---
 ## ⚙️ YÊU CẦU MÔI TRƯỜNG & CHUẨN BỊ
@@ -115,20 +115,31 @@ python anomaly-engine/ml-models/ml_api.py
 > # Huấn luyện mô hình Isolation Forest & Logistic Regression
 > npm run ml:train-hdfs
 > npm run ml:train-bgl
-> # Chạy toàn bộ Benchmark thông lượng & Đánh giá định lượng (F1-score):
+> # Chạy toàn bộ bộ kiểm thử tự động & thực nghiệm benchmark:
+> npm test
 > npm run benchmark:full
+> node benchmark/e2e_and_fault_benchmark.js
+> node benchmark/eval_ai_copilot.js
 > ```
 
 ---
 
-### BƯỚC 4: KHỞI ĐỘNG GIAO DIỆN FRONTEND (REACT DASHBOARD)
-*(Mở 1 Terminal tại thư mục `d:\DATN\FE`)*
+### BƯỚC 4: KHỞI ĐỘNG GIAO DIỆN WEB & MOBILE APP
 
-```powershell
-cd d:\DATN\FE
-npm run dev
-```
-👉 Truy cập trình duyệt Web tại địa chỉ: **`http://localhost:3000`**
+1. **Web Dashboard (React + Vite):**
+   ```powershell
+   cd d:\DATN\FE
+   npm run dev
+   ```
+   👉 Truy cập trình duyệt Web tại địa chỉ: **`http://localhost:3000`**
+
+2. **Mobile App (React Native Expo — Tuỳ chọn):**
+   ```powershell
+   cd d:\DATN\Mobile
+   npm install
+   npx expo start
+   ```
+   *(Quét QR qua ứng dụng **Expo Go**, sau đó cấu hình IP LAN tới Search API `:5000` nếu chạy trên điện thoại thật — xem chi tiết tại [`Mobile/README.md`](Mobile/README.md).)*
 
 ---
 
@@ -151,10 +162,10 @@ Hệ thống hỗ trợ cơ chế xác thực JWT và phân quyền theo vai tr�
 
 | Tài Khoản | Mật Khẩu Khởi Tạo | Vai Trò (Role) | Quyền Hạn Thực Tế |
 | :--- | :--- | :---: | :--- |
-| **`admin`** | *Khởi tạo nội bộ qua AuthService* | **Quản Trị Viên (Admin)** | **Toàn quyền:** Quản lý cấu hình rule, thêm/xóa từ khóa cảnh báo, bật Silence mode, dọn dẹp log quá hạn (Retention), kích hoạt Daily Digest, tiếp nhận sự cố gán độ ưu tiên (P1/P2/P3) và nghiệm thu giải quyết sự cố (Root Cause + Action Taken). |
-| **`viewer`** | *Khởi tạo nội bộ qua AuthService* | **Người Giám Sát (Viewer)** | **Giám sát & Điều tra:** Tra cứu log, xem biểu đồ, theo dõi sức khỏe pipeline, hỏi đáp cùng AI Copilot, bổ sung nhật ký điều tra sự cố (Investigation Notes), xem toàn bộ biên bản nghiệm thu sự cố chuẩn SRE. |
+| **`admin`** | *Khởi tạo từ `BE/.env` / SQLite* | **Quản Trị Viên (Admin)** | **Toàn quyền:** Quản trị người dùng (IAM) & Audit Trail, cấu hình ngưỡng/từ khóa/cửa sổ gom sự cố (30p)/leo thang SLA (15p), bật Silence mode, dọn log Retention, Daily Digest, **Sao lưu & Phục hồi SQLite**, phân công Assignee, tiếp nhận (P1/P2/P3) và đóng sự cố (`RESOLVED`). |
+| **`viewer`** | *Khởi tạo từ `BE/.env` / SQLite* | **Người Giám Sát (Viewer)** | **Giám sát & Điều tra:** Tra cứu đa môi trường (`PROD`/`STG`/`DEV`), xem Heatmap 24h & biểu đồ, theo dõi sức khỏe pipeline, hỏi đáp AI Copilot, bấm **Tiếp nhận (ACK)** các sự cố được giao cho mình, ghi chú điều tra, chat SRE Messenger và xuất **Excel (`.xlsx`)**. |
 
-> **Lưu ý bảo mật:** Thông tin tài khoản và mật khẩu (quản trị viên ( TK: admin, MK: admin123), người giám sát (TK:viewer, MK: viewer123))
+> **Lưu ý bảo mật:** Tài khoản khởi tạo mặc định phục vụ phát triển cục bộ (`admin` / `viewer`) được cấu hình khi khởi chạy hệ thống lần đầu; nên đổi mật khẩu ngay hoặc dùng biến môi trường trong `BE/.env` trước khi triển khai thực tế.
 
 ---
 
@@ -165,14 +176,14 @@ Hệ thống hỗ trợ cơ chế xác thực JWT và phân quyền theo vai tr�
    - **Typewriter Render**: Phản hồi được sinh từng từ mượt mà, trực quan.
    - **Multimodal Vision**: Hỗ trợ kéo thả, upload hoặc dán (`Ctrl + V`) ảnh chụp terminal, sơ đồ hoặc mã lỗi để Gemini phân tích trực tiếp.
    - Nhấp vào bất kỳ dòng log nào trên bảng log ➔ Trong cửa sổ Modal xem chi tiết log, bấm nút **"🤖 Phân tích cùng AI"** để AI tự động phân tích nguyên nhân gốc rễ (Root Cause) và đưa ra các hành động khắc phục cụ thể.
-2. **Quản Lý Vòng Đời Sự Cố Chuẩn SRE (SRE Incident Lifecycle)**:
-   - Chuyển sang tab **Bất Thường (Anomalies)** trên Web hoặc màn hình Sự Cố trên Mobile: Lọc các sự cố theo trạng thái `TẤT CẢ`, `MỚI (NEW)`, `ĐÃ TIẾP NHẬN (ACK)`, `ĐÃ XỬ LÝ (RESOLVED)`.
-   - **Admin Tiếp nhận**: Bấm "Tiếp nhận" và chọn mức độ ưu tiên (`P1` Khẩn cấp, `P2` Cao, `P3` Trung bình).
-   - **Phối hợp Điều tra**: Cả Viewer và Admin đều có thể thêm ghi chú phân tích (`INVESTIGATION`) kèm mốc thời gian và vai trò hiển thị trên Timeline.
+2. **Quản Lý Vòng Đời Sự Cố Chuẩn SRE, Gom Cụm & Leo Thang SLA**:
+   - Lọc sự cố theo **Môi trường (`PROD` / `STG` / `DEV`)** và trạng thái `TẤT CẢ`, `MỚI (NEW)`, `ĐÃ TIẾP NHẬN (ACK)`, `ĐÃ XỬ LÝ (RESOLVED)`.
+   - **Gom cụm 30 phút & Leo thang SLA 15 phút**: Các log bất thường trùng dịch vụ + mẫu Drain tự gộp thành 1 sự cố kèm badge `xN`; sự cố `NEW` quá 15 phút chưa có người nhận tự đẩy lên mức `P1` (`ESCALATED`).
+   - **Phân công & Phối hợp**: Admin phân công người phụ trách (`Assignee`) và chọn mức độ ưu tiên (`P1`/`P2`/`P3`); Viewer được giao cũng có thể bấm **Tiếp nhận (ACK)** và cùng ghi chú điều tra (`INVESTIGATION`).
    - **Admin Nghiệm thu Giải quyết**: Bấm "Xử lý xong" và chọn Nguyên nhân gốc rễ (Root Cause) + Hành động khắc phục (Action Taken) để niêm phong Biên bản SRE Resolution Report. Đồng bộ tức thì giữa Web và Mobile.
-3. **Cảnh Báo Đa Kênh Tức Thì & Chống Bão Tin Nhắn (Deduplication)**:
-   - Khi có log lỗi mức độ nghiêm trọng hoặc Anomaly Score cao, tin nhắn sẽ tự động bắn về **Discord Webhook** (dạng Rich Embed) và hòm thư **Gmail** của Admin.
-   - Cơ chế Deduplication sẽ tự động gom các lỗi lặp lại trong 60 giây để tránh tình trạng spam bão thông báo.
+3. **Cảnh Báo Đa Kênh Tức Thì, Notification Center & Chịu Lỗi**:
+   - Cảnh báo tức thì tới **Discord Webhook**, **Gmail SMTP** (HTML chống XSS) và **Mobile Push (Firebase FCM HTTP v1)** kèm khử trùng lặp 60 giây tách biệt theo kênh và **Trung tâm thông báo (`thong_bao`)** trên Web/Mobile.
+   - Cơ chế chịu lỗi 4 thành phần: Collector tự ghi dự phòng SQLite (`log_du_phong`) trả HTTP `202` khi Redis ngắt kết nối; tự động đồng bộ lại OpenSearch mỗi 60 giây khi phục hồi và tự hạ cấp về Rule/Z-Score nếu ML API tắt.
 4. **Giám Sát Sức Khỏe Pipeline (Pipeline Health Dashboard)**:
    - Trên thanh Header, nhấp vào thẻ **"Pipeline: HEALTHY"** để mở widget hiển thị trực quan số lượng job BullMQ (Chờ xử lý, Đang chạy, Thất bại), thông lượng thực tế (**Throughput: log/s**) và độ trễ (**Latency: ms**).
 5. **Báo Cáo Định Kỳ Tự Động (Daily Digest) & Quản Lý Log Retention**:
@@ -187,6 +198,6 @@ Hệ thống hỗ trợ cơ chế xác thực JWT và phân quyền theo vai tr�
    - Dễ dàng chuyển đổi linh hoạt giữa giao diện **Tiếng Việt / English** và **Chế độ Sáng / Tối (Light/Dark Mode)** trên thanh Header.
 9. **Kênh Liên Lạc Nội Bộ SRE Messenger**:
    - Mở cửa sổ chat nội bộ góc dưới bên phải để trao đổi trực tiếp thời gian thực giữa Admin và Viewer, hỗ trợ ghim/gắn thẻ (`tag`) trực tiếp bản ghi log sự cố vào cuộc trò chuyện.
-10. **Khai Phá Mẫu Log Tự Động (Drain Mining) & Ma Trận Heatmap 24h Tương Tác**:
-   - Bóc tách mẫu log tự động từ 100% dữ liệu thật (OpenSearch/HDFS/BGL), hỗ trợ kéo cuộn vô hạn (Infinite Scroll 10 bản ghi/lần).
-   - Ma trận Heatmap 24h căn chuẩn CSS Grid 24 cột giờ, nhấp vào từng ô để mở Modal xem chi tiết lỗi và bảng phân tích giờ cao điểm SRE.
+10. **Khai Phá Mẫu Log (Drain Mining), Heatmap 24h, Backup SQLite & Xuất Excel (`.xlsx`)**:
+   - Bóc tách mẫu log tự động từ 100% dữ liệu thật (OpenSearch/HDFS/BGL), hỗ trợ kéo cuộn vô hạn (`10` bản ghi/lần) và đếm vượt ngưỡng `10.000` logs (`track_total_hits`).
+   - Ma trận Heatmap 24h tương tác, hỗ trợ lọc theo môi trường và **Xuất báo cáo Excel (`.xlsx`)**, đồng thời cho phép Admin tạo snapshot/phục hồi SQLite (`db.backup()`) trực tiếp trên Web và Mobile.

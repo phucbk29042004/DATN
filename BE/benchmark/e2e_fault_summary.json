@@ -1,25 +1,25 @@
 {
-  "generated_at": "2026-12-07T15:30:34.454Z",
+  "generated_at": "2026-12-09T02:04:47.312Z",
   "e2e_pipeline": {
     "total_logs": 300,
     "processed_logs": 300,
     "loss_rate_percent": 0,
-    "throughput_logs_per_sec": 302,
+    "throughput_logs_per_sec": 775,
     "http_latency_ms": {
-      "avg": 68.79,
-      "p50": 65,
-      "p90": 102.39,
-      "p99": 132.58
+      "avg": 24.21,
+      "p50": 22.45,
+      "p90": 34.24,
+      "p99": 60.85
     },
     "e2e_latency_ms": {
-      "avg": 130.54,
-      "p50": 121,
-      "p90": 211,
-      "p99": 223
+      "avg": 24.45,
+      "p50": 22.69,
+      "p90": 34.37,
+      "p99": 61
     },
-    "cpu_percent": 111.52,
-    "ram_rss_mb": 111.48,
-    "opensearch_live_during_test": true
+    "cpu_percent": 141.03,
+    "ram_rss_mb": 96.41,
+    "opensearch_live_during_test": false
   },
   "alert_noise_reduction": {
     "burst_anomalies": 200,
@@ -28,10 +28,16 @@
     "reduction_percent": 98.5
   },
   "fault_tolerance": {
+    "redis_down_sent": 25,
+    "redis_down_http202": 25,
+    "redis_down_buffered": 25,
     "fallback_buffered": 50,
     "replayed_count": 50,
-    "unique_replayed_docs": 50,
+    "unique_replayed_docs": 95,
     "remaining_unsynced": 0,
-    "ml_offline_degraded_ok": true
+    "collector_offline_sent": 20,
+    "collector_offline_saved": 20,
+    "ml_offline_degraded_ok": true,
+    "ml_offline_method": "ml_api_unavailable"
   }
 }

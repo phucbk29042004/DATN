@@ -7,7 +7,7 @@
 - **Tên đề tài (VN):** Nghiên cứu và xây dựng hệ thống phân tích log tập trung và phát hiện bất thường
 - **Tên đề tài (EN):** Centralized Log Analytics & Anomaly Detection System
 - **Loại đề tài:** Đồ án/Khóa luận tốt nghiệp ngành Công nghệ Thông tin
-- **Thời gian thực hiện:** 15 tuần
+- **Thời gian thực hiện:** 16 tuần (Hoàn thành)
 
 ## 2. Mục tiêu
 
@@ -17,9 +17,9 @@ Xây dựng một hệ thống phân tích log tập trung có khả năng: **th
 ### 2.2. Mục tiêu cụ thể
 - Thu thập log qua HTTP với hàng đợi tin nhắn đảm bảo không mất dữ liệu khi tải cao.
 - Chuẩn hóa nhiều định dạng log khác nhau (JSON, Nginx access log, Syslog) về một lược đồ dữ liệu thống nhất.
-- Lập chỉ mục và tìm kiếm log theo thời gian thực (đã hoàn thiện Search API & Export CSV).
-- Phát hiện bất thường bằng 3 phương pháp có độ sâu tăng dần: rule-based → thống kê → template mining kết hợp học máy.
-- Trực quan hóa dữ liệu qua dashboard (UI hiện đại chuẩn Neon/Gradient) và cảnh báo tự động qua Telegram Bot thời gian thực.
+- Lập chỉ mục và tìm kiếm log đa môi trường (`production`/`staging`/`development`) theo thời gian thực (Search API vượt ngưỡng 10.000 bản ghi & Xuất Excel `.xlsx`).
+- Phát hiện bất thường bằng 3 phương pháp có độ sâu tăng dần: rule-based (kèm quét XSS/SQLi/CMDi/Log4Shell) → thống kê Z-Score (`2.5`) → Drain template mining (`simThreshold = 0.5`) kết hợp học máy.
+- Trực quan hóa dữ liệu qua Web Dashboard & Mobile App và cảnh báo đa kênh qua Discord, Gmail SMTP, Firebase FCM cùng trung tâm thông báo (`thong_bao`).
 - Đánh giá định lượng hệ thống bằng benchmark hiệu năng và các chỉ số phát hiện bất thường trên dữ liệu có gán nhãn.
 
 ## 3. Định nghĩa Anomaly và đơn vị phát hiện
@@ -46,22 +46,22 @@ Xây dựng một hệ thống phân tích log tập trung có khả năng: **th
 
 ```
 [Log Sources / Dataset]
-       │  (HTTP POST)
+       │  (HTTP POST: /api/v1/logs, /batch)
        ▼
-[1. Collector Service :4000] ──► [Hàng đợi tin nhắn: Redis + BullMQ]
+[1. Collector Service :4000] ──► [Redis BullMQ] (lỗi/timeout ➔ fallback SQLite 202)
        │
        ▼
-[2. Parser / Normalization Service] (Drain Algorithm)
+[2. Parser / Normalization Service] (CRLF/ANSI, che secret, Drain 3 tầng)
        │  
-       ├──► [3. Storage & Indexing: OpenSearch :9200]
+       ├──► [3. Storage: OpenSearch :9200 + Enterprise SQLite 11 bảng (WAL + db.backup)]
        │
        └──► [4. Search API / Socket.IO :5000]
                  │
-                 ├──► [5. Anomaly Detection Engine] (Rule-based, Thống kê, AI/ML)
+                 ├──► [5. Anomaly Detection Engine] (Rule + Z-Score 2.5 + FastAPI ML :8000)
                  │
-                 ├──► [6. Cảnh báo tự động: Telegram Bot API]
+                 ├──► [6. Cảnh báo & SRE: Discord + Gmail + FCM + Gom sự cố 30p + SLA 15p]
                  │
-                 └──► [7. Dashboard Frontend :3000 (React/Vite)] (Nhận log realtime qua WebSocket, Export CSV)
+                 └──► [7. Web Dashboard :3000 (React/Vite) & Mobile App :8081 (Expo)] (Excel .xlsx)
 ```
 
 ## 6. Công nghệ đã CHỐT & Triển Khai (không tự ý đổi)
@@ -74,10 +74,11 @@ Xây dựng một hệ thống phân tích log tập trung có khả năng: **th
 | Truyền tải Realtime | **Socket.IO** | Backend đẩy sự kiện `new_log` trực tiếp đến giao diện Web và Mobile |
 | Frontend / Dashboard | **React.js + Vite** | Thiết kế UI/UX hiện đại (Linear/Vercel style), Dark/Light mode |
 | Ứng dụng Di động | **Expo (React Native)** | Ứng dụng Mobile 5 Tabs, Role-based navigation, Socket.IO realtime, Trợ lý AI Bubble |
-| Tính năng phụ trợ | **Export CSV / XLSX** | Hỗ trợ xuất dữ liệu log và anomaly ra CSV |
-| Cảnh báo Đa kênh | **Discord Webhook + Gmail (SMTP)** | Gửi tin nhắn Rich Embed Discord và Email khẩn cấp miễn phí |
-| Trợ lý AI Phân tích | **Groq + Gemini API** | Phân tích nguyên nhân gốc rễ (RCA) và Chatbot giải đáp tự do |
-| Quản lý sự cố | **SRE Incident Lifecycle** | Phân loại Priority (P1/P2/P3), Root Cause, Action Taken, Investigation Notes |
+| Tính năng phụ trợ | **Export Excel (`.xlsx`)** | Hỗ trợ xuất dữ liệu log đa môi trường ra định dạng `.xlsx` |
+| CSDL Nghiệp vụ | **SQLite Enterprise (11 bảng WAL)** | Quản lý IAM, sự cố SRE, Audit Trail, Cron, Chat 1-1, `log_du_phong`, `thong_bao`, `db.backup()` |
+| Cảnh báo Đa kênh | **Discord + Gmail (SMTP) + Firebase FCM** | Gửi Discord Embed, Email HTML chống XSS, Mobile Push 2 lớp & Notification Center |
+| Trợ lý AI Phân tích | **Groq + Gemini API** | Phân tích RCA (primary `openai/gpt-oss-20b` / fallback Gemini `gemini-2.5-flash` + Multimodal Vision), che secret `***REDACTED***` |
+| Quản lý sự cố | **SRE Incident Lifecycle** | Đa môi trường (`PROD`/`STG`/`DEV`), gom cụm 30p (`xN`), leo thang SLA 15p (`P1`), Assignee & Viewer ACK, Root Cause/Action Taken |
 
 ## 7. Anomaly Detection Engine — 3 phương pháp (bắt buộc cả 3, tăng dần độ sâu)
 
@@ -90,7 +91,7 @@ Xây dựng một hệ thống phân tích log tập trung có khả năng: **th
 Agent cần tuân thủ/cài đặt các cơ chế sau:
 - **Redis AOF persistence** — không mất job trong hàng đợi.
 - **Retry với backoff** — BullMQ tự động thử lại job thất bại.
-- **Idempotent write vào OpenSearch** — dùng document ID xác định (hash từ nội dung log + timestamp).
+- **Idempotent write & Replay dự phòng** — dùng document ID xác định (`hash_id`), Collector/Parser fallback xuống bảng `log_du_phong` SQLite khi Redis/OpenSearch gián đoạn và tự đồng bộ lại mỗi 60 giây.
 - **Decoupling & backpressure** — hàng đợi Redis giúp Collector không bị chặn khi OpenSearch tải cao.
 - **Ghi theo lô (Bulk API)** — dùng Bulk API của OpenSearch để tăng throughput.
 
@@ -111,14 +112,14 @@ Agent cần tuân thủ/cài đặt các cơ chế sau:
 | 4-5 | Thiết kế DB + Xây Log Collector, Redis/BullMQ | [X] Hoàn thành |
 | 6 | Xây Parser chuẩn hóa + Drain | [X] Hoàn thành |
 | 7 | Triển khai OpenSearch | [X] Hoàn thành |
-| 8 | Xây Search API (lọc mức độ, dịch vụ, xuất CSV) | [X] Hoàn thành |
-| 9 | Xây Anomaly Detection Engine (Rule, Drain, ML) | [X] Hoàn thành |
-| 10 | Xây Dashboard (React/Vite) + Mobile App (Expo SDK 58) + Cảnh báo đa kênh + Socket.IO | [X] Hoàn thành |
-| 11 | Chuẩn bị dữ liệu: tiền xử lý HDFS/BGL, trích xuất Drain vector | [X] Hoàn thành |
-| 12 | Tích hợp toàn bộ pipeline end-to-end, stream dữ liệu thật HDFS/BGL | [X] Hoàn thành |
-| 13 | Quản lý vòng đời sự cố SRE (P1/P2/P3, RCA, Actions), Viewer Triage & AI Copilot | [X] Hoàn thành |
-| 14 | Kiểm thử hiệu năng (Throughput & Latency), đánh giá độ chính xác (Precision, Recall, F1 trên HDFS/BGL) | [X] Hoàn thành |
-| 15 | Tối ưu hệ thống, hoàn thiện báo cáo luận văn & slide bảo vệ | [ ] Đang thực hiện |
+| 8 | Xây Search API (lọc đa môi trường/dịch vụ, xuất Excel `.xlsx`) | [X] Hoàn thành |
+| 9 | Xây Anomaly Detection Engine (Rule, Z-Score 2.5, Drain, ML) | [X] Hoàn thành |
+| 10 | Xây Dashboard (React/Vite) + Mobile App (Expo) + Cảnh báo Discord/Gmail/FCM + Socket.IO | [X] Hoàn thành |
+| 11 | Chuẩn bị dữ liệu Loghub chuẩn (`HDFS_100k_seq`, `BGL_2k`, `HDFS_2k`), trích xuất Drain vector | [X] Hoàn thành |
+| 12 | Tích hợp toàn bộ pipeline end-to-end, chịu lỗi Collector/Redis/OpenSearch/ML | [X] Hoàn thành |
+| 13 | Nghiệp vụ SRE (gom 30p, SLA 15p, đa môi trường, Backup SQLite), Viewer ACK & AI Copilot (`15 ca` + che secret) | [X] Hoàn thành |
+| 14 | Kiểm thử bảo mật (`19/19`), benchmark E2E & đối chứng 5 mô hình (`HDFS_100k`, `BGL_2k`) | [X] Hoàn thành |
+| 15–16 | Hoàn thiện báo cáo ĐATN (`DATN_BanHoanChinh_v7.docx`), giải trình GVHD & bảo vệ | [X] Hoàn thành |
 
 ## 11. Nguyên tắc làm việc cho AI Agent
 

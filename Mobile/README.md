@@ -7,13 +7,12 @@
 ## 📱 Kiến Trúc Ứng Dụng (Mobile Architecture)
 
 1. **Role-Based Navigation**:
-   - `RootNavigator`: Tự động phân loại `AuthStack` (Login) và `AppStack` (Dashboard, Sự cố, Tra cứu, Mẫu log, Cài đặt).
-   - Mô hình **Nested Stack bọc Tab**: Khi chuyển sang các màn hình phụ (`IncidentDetail`, `ChangePassword`, `AdminSettings`), Bottom Tab Bar sẽ tự động ẩn đi để tối đa hóa không gian trải nghiệm.
-2. **Elevated Dock Tab Bar (5 Tabs)**:
-   - Chiều cao thoáng đãng (68px – 72px) tính toán chuẩn `SafeAreaInsets`.
-   - Đổ bóng hướng lên trên (`Upward Elevation Shadow`).
-   - Nút **Tra Cứu Nhanh** (Tab 3 Trung tâm) nhô cao (-10px) nổi bật.
-   - Chỉ báo Active hiện đại dạng khung viên nang bo mềm (`Pill Active Indicator`).
+   - `RootNavigator`: Tự động phân loại `AuthStack` (Login) và `AppStack` (5 Tabs chính: Dashboard, Sự cố, Tra cứu, Kênh Chat, Cá nhân).
+   - Mô hình **Stack bọc Tab**: Khi điều hướng vào các màn hình phụ (`IncidentDetail`, `Templates`, `ChangePassword`, `AdminSettings`, `UserManagement`, `Notifications`), Bottom Tab Bar tự động ẩn để tối đa hóa không gian hiển thị.
+2. **Elevated Dock Tab Bar (5 Tabs) & SRE Operations**:
+   - Lọc và hiển thị **badge Môi trường (`PROD`/`STG`/`DEV`), Gom cụm (`xN`) và Leo thang SLA (`ESCALATED`)** trên danh sách sự cố (`AnomaliesScreen`, `IncidentDetailScreen`).
+   - Hỗ trợ **Viewer bấm Tiếp nhận (ACK)** các sự cố được phân công, trao đổi **SRE Chat (Chung & 1-1)**, nhận **Firebase FCM Push 2 lớp** cùng **Notification Center** điều hướng sâu tới sự cố.
+   - Màn hình `AdminSettings` tích hợp cấu hình cửa sổ gom sự cố (`30p`), ngưỡng leo thang SLA (`15p`), **Sao lưu & Phục hồi CSDL SQLite (`db.backup()`)** và cập nhật ảnh đại diện Cloudinary (`UserManagement`).
 3. **Theme Tokens 2 Chiều (Dark & Light Mode)**:
    - Giao diện Tối (Dark Palette): Màu nhấn Tím Indigo (`#6366f1`) trên nền đen than chì (`#09090b`).
    - Giao diện Sáng (Light Palette): Màu nhấn Xanh Da Trời (`#0284c7`) trên nền trắng ngà (`#fafafa`).

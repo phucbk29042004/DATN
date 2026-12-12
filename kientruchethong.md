@@ -20,7 +20,7 @@ graph TD
 
 | Service | Công Nghệ | Port | Chức Năng |
 | :--- | :--- | :--- | :--- |
-| **Collector Service** | Express.js | `4000` | Tiếp nhận log từ client/streamer qua HTTP API; tích hợp cơ chế Ingestion Fallback ghi trực tiếp SQLite và phát sóng Socket.IO khi collector offline |
+| **Collector Service** | Express.js | `4000` | Tiếp nhận log đa môi trường qua HTTP (`/api/v1/logs`, `/batch`); đẩy Redis BullMQ kèm timeout 2,5s và fallback lưu SQLite `log_du_phong` trả HTTP `202` khi Redis ngắt kết nối |
 | **Search API & WebSocket** | Express + Socket.IO | `5000` | Cung cấp RESTful Search API, phát sóng log realtime, quản lý cấu hình & phát cảnh báo đa kênh |
 | **Parser Service** | Worker Thread / BullMQ | N/A | Bóc tách cấu trúc log (Drain Mining trên 100% dữ liệu thật HDFS/BGL/OpenSearch, hỗ trợ Infinite Scroll 10 bản ghi), gắn Anomaly Score |
 | **OpenSearch Storage** | OpenSearch Cluster | `9200` | Lưu trữ chỉ mục log và hỗ trợ tìm kiếm toàn văn |
@@ -29,7 +29,7 @@ graph TD
 | **Multi-Channel Alerts** | Discord Webhook + Nodemailer + FCM HTTP v1 | HTTPS / SMTP | Gửi tin nhắn tức thì sang Discord, gửi email báo cáo sự cố qua Gmail với template HTML tối giản chống XSS (`renderOperationalEmailShell`) và gửi Push Firebase FCM HTTP v1 (`pushService.js`) |
 | **Media & Avatar Storage** | Cloudinary Upload API v1.1 (`cloudinaryService.js`) | HTTPS | Lưu trữ và cập nhật ảnh đại diện (`nguoi_dung.avatar_url`) ký SHA-1 từ backend qua `PATCH /api/v1/auth/avatar` & `POST /api/v1/upload/avatar` cho cả Web và Mobile |
 | **ML API (Python)** | FastAPI + scikit-learn | `8000` | Serve Isolation Forest & Logistic Regression (`.pkl` + `drain_vocab.json`) real-time qua `POST /predict` |
-| **AI Assistant Service** | Groq + Gemini REST API | N/A (tích hợp trong Search API :5000) | Trợ lý AI phân tích log, giải thích nguyên nhân bất thường, hỏi đáp tự do về giám sát hệ thống. Groq (primary) + Gemini (`gemini-3.8-flash` fallback & Multimodal Image Vision). Hiệu ứng Typewriter render mượt mà. |
+| **AI Assistant Service** | Groq + Gemini REST API | N/A (tích hợp trong Search API :5000) | Trợ lý AI phân tích log (RCA) kèm che dữ liệu nhạy cảm (`***REDACTED***`). Groq (`openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, primary) + Gemini (`gemini-2.5-flash`, `gemini-3.6-flash` fallback & Multimodal Image Vision). |
 | **SRE Internal Messenger** | Socket.IO + SQLite (`tin_nhan_noi_bo`) | N/A (tích hợp trong Search API :5000) | Kênh trao đổi realtime xác thực JWT hỗ trợ Kênh Chung (`ALL`) và nhắn riêng 1-1 theo cặp `nguoi_gui`/`nguoi_nhan` (Socket room `user:<username>`, danh bạ `/api/v1/chat/users`), đính kèm thẻ log sự cố. |
 | **Pipeline Health Service** | BullMQ API + Rolling Metrics | N/A (tích hợp trong Search API :5000) | Giám sát trạng thái hàng đợi BullMQ (waiting/active/failed), tính thông lượng throughput (log/s) & độ trễ pipeline |
 | **Authentication & RBAC** | JWT + bcryptjs | N/A (tích hợp trong Search API :5000) | Quản lý đăng nhập, phân quyền RBAC chặt chẽ (`requireAdmin` / `authenticateToken`) và CRUD tài khoản Admin/Viewer (`/api/v1/users`) kèm `avatar_url`, tích hợp kiểm toán `nhat_ky_he_thong` |
@@ -62,7 +62,8 @@ graph TD
 ## 4. Bộ Công Cụ Benchmark & Đánh Giá Định Lượng (Evaluation Suite)
 
 Hệ thống tích hợp sẵn kịch bản kiểm thử toàn diện `npm run benchmark:full` (`BE/benchmark/full_evaluation.js`), `e2e_and_fault_benchmark.js` và `eval_ai_copilot.js`:
-- **Hiệu năng Pipeline & Chịu Lỗi**: Đo thông lượng, phân vị độ trễ (Avg, p50, p90, p99), CPU/RAM, giảm nhiễu cảnh báo và phục hồi Replay `log_du_phong`.
+- **Hiệu năng Pipeline & Chịu Lỗi 4 Thành Phần**: Đo thông lượng, phân vị độ trễ (Avg, p50, p90, p99), CPU/RAM, giảm nhiễu cảnh báo và kiểm chứng mất `0%` log khi gián đoạn `Redis`, `OpenSearch`, `Collector` hoặc `ML API`.
 - **Đánh giá độ chính xác 5 mô hình & Drain**: Đo Grouping Accuracy của Drain và đối chiếu Precision, Recall, F1-Score, Accuracy, Confusion Matrix giữa Rule-based, Z-Score, Isolation Forest, Logistic Regression và Hybrid 3-Tier trên cùng tập test holdout (`HDFS_100k_seq` và `BGL_2k`).
+- **Đánh giá AI Copilot (`15 ca RCA` + Chống ảo giác)**: Kiểm tra tỷ lệ che dữ liệu nhạy cảm (`100%`), đối khớp từ khóa miền nguyên nhân gốc rễ, độ trễ phản hồi Groq/Gemini và bám sát ngữ cảnh sự cố thật/từ chối sự cố không tồn tại.
 - **Xuất báo cáo khoa học**: Lưu kết quả tự động ra `BE/benchmark/evaluation_summary.json`, `e2e_fault_summary.json` và `ai_copilot_eval_summary.json` phục vụ trực tiếp cho báo cáo đồ án tốt nghiệp.
 

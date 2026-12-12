@@ -1,6 +1,6 @@
 {
   "title": "BÁO CÁO ĐÁNH GIÁ ĐỊNH LƯỢNG VÀ HIỆU NĂNG HỆ THỐNG LOGPULSE",
-  "generated_at": "2026-12-07T15:19:18.993Z",
+  "generated_at": "2026-12-09T02:01:07.782Z",
   "unified_parameters": {
     "z_score_threshold": 2.5,
     "drain_sim_threshold": 0.5,
@@ -10,25 +10,25 @@
   },
   "benchmark_throughput": {
     "parser": {
-      "throughput": 91670,
-      "avg": "0.010",
-      "p50": "0.008",
-      "p90": "0.014",
-      "p99": "0.030"
+      "throughput": 109216,
+      "avg": "0.009",
+      "p50": "0.005",
+      "p90": "0.012",
+      "p99": "0.034"
     },
     "drain": {
-      "throughput": 129252,
-      "avg": "0.008",
-      "p50": "0.006",
-      "p90": "0.009",
-      "p99": "0.017"
+      "throughput": 210963,
+      "avg": "0.005",
+      "p50": "0.003",
+      "p90": "0.006",
+      "p99": "0.011"
     },
     "rule_engine": {
-      "throughput": 342678,
-      "avg": "0.003",
+      "throughput": 429347,
+      "avg": "0.002",
       "p50": "0.002",
-      "p90": "0.004",
-      "p99": "0.008"
+      "p90": "0.003",
+      "p99": "0.007"
     }
   },
   "drain_quality": {
@@ -39,7 +39,7 @@
         "ground_truth_templates": 14,
         "discovered_templates": 80,
         "grouping_accuracy": 0.9575,
-        "parse_time_ms": 14.74
+        "parse_time_ms": 13.34
       },
       {
         "sim_threshold": 0.5,
@@ -47,7 +47,7 @@
         "ground_truth_templates": 14,
         "discovered_templates": 80,
         "grouping_accuracy": 0.9575,
-        "parse_time_ms": 9.58
+        "parse_time_ms": 5.51
       },
       {
         "sim_threshold": 0.6,
@@ -55,7 +55,7 @@
         "ground_truth_templates": 14,
         "discovered_templates": 564,
         "grouping_accuracy": 0.714,
-        "parse_time_ms": 20.12
+        "parse_time_ms": 22.72
       }
     ],
     "bgl": [
@@ -65,7 +65,7 @@
         "ground_truth_templates": 120,
         "discovered_templates": 105,
         "grouping_accuracy": 0.9685,
-        "parse_time_ms": 22.09
+        "parse_time_ms": 5.59
       },
       {
         "sim_threshold": 0.5,
@@ -73,7 +73,7 @@
         "ground_truth_templates": 120,
         "discovered_templates": 109,
         "grouping_accuracy": 0.9625,
-        "parse_time_ms": 9.37
+        "parse_time_ms": 30.07
       },
       {
         "sim_threshold": 0.6,
@@ -81,7 +81,7 @@
         "ground_truth_templates": 120,
         "discovered_templates": 953,
         "grouping_accuracy": 0.4625,
-        "parse_time_ms": 18.04
+        "parse_time_ms": 17.17
       }
     ]
   },
