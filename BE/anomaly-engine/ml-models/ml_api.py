@@ -22,9 +22,15 @@ Node.js gọi:
 """
 
 import os
+import sys
 import json
 from pathlib import Path
 from contextlib import asynccontextmanager
+
+# Windows dùng cp1252 khi output được ghi ra file, in tiếng Việt sẽ làm server không khởi động được
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 import numpy as np
 import uvicorn

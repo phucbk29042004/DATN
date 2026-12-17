@@ -41,7 +41,7 @@ Hệ thống giải quyết triệt để các bài toán trên bằng cách:
 1. **Tập trung hóa**: Thu thập toàn bộ log về một đầu mối duy nhất qua giao thức HTTP tải cao và cơ chế hàng đợi bất đồng bộ.
 2. **Tự động chuẩn hóa**: Ứng dụng thuật toán cây tiền tố **Drain** để tự động bóc tách tham số biến đổi và sinh mẫu template đại diện cho log.
 3. **Phát hiện bất thường đa tầng**: Kết hợp giữa luật nghiệp vụ (Rule-based), thống kê đột biến tần suất (Z-Score) và mô hình học máy (Isolation Forest, Logistic Regression).
-4. **Cảnh báo thông minh & Tối ưu vận hành**: Tự động khử trùng lặp (Deduplication) tách kênh, chế độ bảo trì im lặng (Silence Mode), gom cụm sự cố 30 phút, leo thang SLA 15 phút và gửi cảnh báo đa kênh tức thì qua Discord, Gmail và Firebase FCM.
+4. **Cảnh báo thông minh & Tối ưu vận hành**: Tự động khử trùng lặp (Deduplication) tách kênh, chế độ bảo trì im lặng (Silence Mode), gom cụm sự cố 30 phút, leo thang SLA 15 phút và gửi cảnh báo bất thường tức thì qua Discord và Gmail. Push Firebase FCM tới Mobile chỉ gửi khi có tin nhắn SRE hoặc phân công sự cố.
 5. **Đưa AI vào hỗ trợ kỹ sư**: Trợ lý AI LogPulse Copilot phân tích nguyên nhân gốc rễ (kèm lọc secret `***REDACTED***`) và gợi ý phương án khắc phục ngay trên Web Dashboard và Mobile App.
 
 ---
@@ -196,7 +196,7 @@ flowchart TD
 - **Phát hành cảnh báo đa kênh**:
   - **Discord Webhook**: Gửi Rich Embed trực quan với màu sắc theo cấp độ nguy hiểm (Đỏ cho FATAL/ERROR, Vàng cho WARN), hiển thị đầy đủ môi trường, dịch vụ, lỗi, Anomaly Score và thời gian.
   - **Gmail SMTP (Nodemailer)**: Gửi email HTML tối giản chống XSS tới hộp thư Quản trị viên (`ADMIN_EMAIL`), tách biệt cửa sổ Deduplication độc lập với Discord.
-  - **Firebase Cloud Messaging (FCM HTTP v1) & Notification Center**: Gửi thông báo đẩy 2 lớp tới Mobile App và lưu vào bảng `thong_bao` để điều hướng chi tiết sự cố trên cả Web và Mobile.
+  - **Firebase Cloud Messaging (FCM HTTP v1) & Notification Center**: Gửi thông báo đẩy 2 lớp tới Mobile App khi có tin nhắn SRE hoặc phân công sự cố (không gửi cho cảnh báo bất thường), và lưu vào bảng `thong_bao` để điều hướng chi tiết sự cố trên cả Web và Mobile.
 
 ---
 

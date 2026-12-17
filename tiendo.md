@@ -2,6 +2,26 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [18/12/2026 00:19] — Sửa ML API Không Khởi Động Khi Ghi Output Ra File, Thứ Tự Biểu Đồ Mẫu & Mô Tả Push FCM
+- **Loại**: Khắc phục lỗi & cập nhật tài liệu (Backend)
+- **File**: `BE/anomaly-engine/ml-models/ml_api.py`, `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `nghiepvu.md`
+- **Mô tả**:
+  1. `ml_api.py` ép output sang UTF-8, không còn dừng vì lỗi in tiếng Việt khi ghi ra file trên Windows.
+  2. `fallbackLogStats` xếp mốc thời gian tăng dần và giữ 30 mốc mới nhất khi OpenSearch ngắt.
+  3. `nghiepvu.md` ghi đúng: cảnh báo bất thường gửi qua Discord/Gmail, push FCM chỉ cho tin nhắn SRE và phân công sự cố.
+- **Kết quả**: `BE npm test` đạt **29/29 pass**. ML API chạy với output ghi ra file, `/health` và `/predict` trả kết quả đúng.
+
+### [18/12/2026 00:20] — Sửa Các Chức Năng Chưa Chạy Được & Bắt Buộc Đăng Nhập Với API Đọc
+- **Loại**: Khắc phục lỗi & bảo mật (Backend, Web, Mobile)
+- **File**: `BE/datasets/stream_real_hdfs.js`, `BE/anomaly-engine/`, `BE/parser/index.js`, `BE/queue/config.js`, `BE/search-api/`, `BE/tests/api_security.test.js`, `FE/src/` (`App.jsx`, `config.js`, `AiAssistant.jsx`, `PipelineHealthWidget.jsx`), `Mobile/src/` (`client.js`, `AuthContext.js`, `DashboardScreen.js`, `QuickActionScreen.js`), `README.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. `npm run stream:real` đọc đúng định dạng HDFS, dùng `environment: development`, phát xen kẽ HDFS/BGL và báo lỗi khi Collector từ chối.
+  2. Tầng Z-Score realtime so số ERROR/FATAL của phút hiện tại với tối đa 30 phút trước (cần ít nhất 5 phút lịch sử).
+  3. API đọc, AI, giả lập log và Socket.IO bắt buộc JWT; Web/Mobile tự quay về màn hình đăng nhập khi token hết hạn.
+  4. Lưu bật/tắt báo cáo ngày, bật/tắt dọn log, số ngày lưu vào SQLite; báo cáo 24h trả kết quả thật của từng kênh.
+  5. Bỏ số liệu dựng sẵn khi OpenSearch ngắt, đánh dấu `data_source: fallback` và hiện thông báo trên Web/Mobile.
+- **Kết quả**: `BE npm test` đạt **28/28 pass**, `vite build` thành công. Chạy thật với Redis/OpenSearch/SQLite tạm: log HDFS và BGL vào OpenSearch, đủ 3 tầng `rule`/`z-score`/`ml` gắn cờ, Web mở được mọi tab. Mobile mới kiểm tra cú pháp, chưa thử trên điện thoại.
+
 ### [17/12/2026 23:46] — Bổ Sung Hướng Dẫn Graphify Vào `CLAUDE.md`
 - **Loại**: Cập nhật tài liệu hướng dẫn AI Agent
 - **File**: `CLAUDE.md`, `tiendo.md`
@@ -146,24 +166,3 @@
   2. AI Chatbot (`aiService.js`, `index.js`, `AiAssistant.jsx`): Đưa `llama-3.1-8b-instant` lên đầu kèm timeout `8s` & tăng tốc typewriter FE; gắn `optionalAuth` + `buildLiveIncidentAiContext(user)` đọc trực tiếp SQLite `su_co`/`ghi_chu_su_co` để trả lời chính xác danh sách log đã gán cho `@viewer` theo role.
   3. Header & Bộ lọc (`index.css`, `i18n.js`, `App.jsx`, `AnomaliesScreen.js`, `DashboardScreen.js`): Cân bằng chiều cao `36px` đồng bộ cho nút Chuông/Theme/Tài khoản; đổi 4 nút trạng thái sang Sentence case giữ màu UX sắc nét khi chưa chọn; thêm nút `Danh sách log đã gán` (kèm lọc theo từng nhân sự) cho Admin trên cả Web & Mobile.
 - **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.89s`), Mobile `esbuild` JSX 3 file 0 lỗi, đã restart `search-api`.
-
-### [02/12/2026 11:22] — Sửa Lỗi Chat Riêng/Select, Responsive UI, Quyền & Dữ Liệu `Giao Cho Tôi` Và Xây Dựng Trung Tâm Thông Báo Chuông (Web + BE + Mobile)
-- **Loại**: Khắc phục lỗi UX/Logic & Thêm tính năng Notification Center đa nền tảng
-- **File**: `BE/database/sqlite.js`, `BE/search-api/{notificationService,opensearchQueries,index}.js`, `BE/tests/api_security.test.js`, `FE/src/{index.css,App.jsx}`, `FE/src/components/{SreMessengerModal,IncidentNoteModal}.jsx`, `Mobile/src/{context/AuthContext,navigation/RootNavigator,components/NotificationModal,components/SreMessengerModal}.js`, `Mobile/src/screens/{home/DashboardScreen,anomalies/AnomaliesScreen,chat/SreChatScreen}.js`, `tiendo.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. Sửa `ReferenceError: handleSelectConversation` thành `handleSelectPeer` và thay `<select>` thô bằng `<CustomSelect>` chuẩn trong `SreMessengerModal.jsx`, thay `btn-secondary` ở `IncidentNoteModal.jsx` bằng `toggle-btn btn-tone-danger`, bổ sung CSS responsive `@media (max-width: 768px)`.
-  2. Giới hạn nút `Giao cho tôi` chỉ hiển thị cho `viewer` (Web & Mobile), tự reset khi bấm tab trạng thái, thêm empty-state bảng, lưu `activeTab` vào `sessionStorage`, sửa `opensearchQueries.js` (`{ ...h._source, id: h._id }`) & `getAnomaliesByIds` giữ nguyên sự cố sau reload và bảo đảm Viewer được giao bấm `Tiếp nhận` (`ACKNOWLEDGED`) thành công.
-  3. Thay nút `VN/ENG` trên Header Web bằng icon Cái Chuông (`.notif-bell-btn`) + Popover Trung tâm Thông báo (`Đánh dấu tất cả đã đọc`, `Xóa hết`, `Đã đọc`/`Xóa` từng dòng, click mở thẳng sự cố hoặc hội thoại chat), đưa nút chuyển ngôn ngữ vào Menu dropdown tài khoản, đồng thời đồng bộ `NotificationModal` trên Header Dashboard Mobile (`thong_bao` SQLite + REST `/api/v1/notifications*` + Socket.IO `new_notification`).
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`21.20s`), Mobile `esbuild` JSX 7 file 0 lỗi.
-
-### [02/12/2026 10:43] — Đồng Bộ Phân Công & Ghi Chú Sự Cố Realtime, Giữ `Đã Xử Lý` Khi Reload, Sửa Thời Gian Biên Bản, Đính Kèm Log Chat 1-1 & Dữ Liệu Heatmap (Web + BE + Mobile)
-- **Loại**: Khắc phục 5 lỗi luồng nghiệp vụ sự cố, bản đồ nhiệt & chat SRE đồng bộ đa nền tảng
-- **File**: `BE/database/sqlite.js`, `BE/search-api/{incidentService,opensearchQueries,index}.js`, `FE/src/{App,components/IncidentNoteModal,components/SreMessengerModal}.jsx`, `Mobile/src/screens/anomalies/{AnomaliesScreen,IncidentDetailScreen}.js`, `Mobile/src/components/{AnomalyCard,SreMessengerModal}.js`, `tiendo.md`
-- **Mô tả**:
-  1. Phân công & đồng bộ realtime: Khóa nút `Lưu Phân Công` khi chưa chọn/không đổi người phụ trách; phát Socket.IO `incident_updated` & `incident_assigned` đồng bộ ghi chú/trạng thái giữa Quản trị viên ↔ Người xem; cho phép Người xem được giao bấm **Tiếp nhận (`ACKNOWLEDGED`)** và lọc `Giao cho tôi`.
-  2. Giữ sự cố `Đã xử lý` (`RESOLVED`) sau F5: `GET /api/v1/anomalies` truy vấn bổ sung các ID đã lưu trong SQLite (`su_co.tom_tat_log` + OpenSearch `ids`) dù ngoài khung `1h`.
-  3. Sửa thời gian Biên bản nghiệm thu: Bổ sung `resolved_at` vào `handleUpdateAnomalyStatus` (`App.jsx`), format `toLocaleString` (`IncidentNoteModal.jsx`) và thêm dòng `Thời gian xử lý` trên Mobile (`IncidentDetailScreen.js`).
-  4. Chat SRE: Cho phép chọn nhanh `Kênh chung` hoặc gửi riêng từng người (`@username`) ngay trên thẻ log đính kèm (Web & Mobile).
-  5. Chi tiết Bản Đồ Nhiệt: Bổ sung `GET /api/v1/anomalies/heatmap/logs` và gọi API trực tiếp khi bấm ô Heatmap trên Web & Mobile.
-- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`7.29s`), Mobile `esbuild` JSX 4 file 0 lỗi.
-

@@ -41,7 +41,7 @@ import CronTab from './components/CronTab.jsx';
 import CustomSelect from './components/CustomSelect.jsx';
 import SreMessengerModal from './components/SreMessengerModal.jsx';
 import UsersTab from './components/UsersTab.jsx';
-import { API_BASE, SOCKET_URL, safeParseJson } from './config.js';
+import { API_BASE, SOCKET_URL, safeParseJson, authHeaders } from './config.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const LEVEL_COLORS = {
@@ -313,7 +313,7 @@ export default function App() {
   const fetchPipelineHealth = useCallback(async (showToast = false) => {
     setPipelineHealthLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/pipeline/health`);
+      const res = await fetch(`${API_BASE}/pipeline/health`, { headers: authHeaders() });
       if (res.ok) {
         const json = await res.json();
         setPipelineHealth(json);
@@ -340,7 +340,7 @@ export default function App() {
 
   const fetchMaintenance = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/alerts/maintenance`);
+      const res = await fetch(`${API_BASE}/alerts/maintenance`, { headers: authHeaders() });
       if (res.ok) {
         const json = await res.json();
         setMaintenanceState(json);
@@ -1031,7 +1031,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/simulator/generate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ count: 35 })
       });
       const data = await safeParseJson(res, isVi ? 'Không thể phát sinh log mẫu' : 'Failed to generate sample logs');
@@ -1081,11 +1081,12 @@ export default function App() {
     }
 
     const token = getAuthToken();
+    if (!currentUser || !token) return; // Backend chỉ nhận kết nối đã đăng nhập
     const socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
       timeout: 5000,
-      ...(token ? { auth: { token } } : {})
+      auth: { token }
     });
     socketRef.current = socket;
 
@@ -1110,7 +1111,7 @@ export default function App() {
         setRealtimeLogs(logs);
       } else {
         // Tự động nạp log gần nhất từ OpenSearch khi buffer rỗng
-        fetch(`${API_BASE}/logs/search?size=50`)
+        fetch(`${API_BASE}/logs/search?size=50`, { headers: authHeaders() })
           .then(r => r.ok ? r.json() : null)
           .then(data => {
             if (data?.logs?.length > 0) {
@@ -1271,9 +1272,10 @@ export default function App() {
     }
   }, [currentUser?.username, fetchNotifications]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Luôn nạp trước 50 log gần nhất từ OpenSearch ngay khi vừa vào trang
+  // Nạp trước 50 log gần nhất từ OpenSearch ngay khi đăng nhập
   useEffect(() => {
-    fetch(`${API_BASE}/logs/search?size=50`)
+    if (!currentUser?.username) return;
+    fetch(`${API_BASE}/logs/search?size=50`, { headers: authHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data?.logs?.length > 0) {
@@ -1281,16 +1283,24 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.username]);
 
   // ── Fetch KPI Stats ──────────────────────────────────────────────────────
   const fetchKpiStats = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/stats/kpi`);
+      const res = await fetch(`${API_BASE}/stats/kpi`, { headers: authHeaders() });
+      if (res.status === 401 || res.status === 403) {
+        sessionStorage.removeItem('logpulse_auth_token');
+        sessionStorage.removeItem('logpulse_auth_user');
+        setCurrentUser(null);
+        addToast(isVi ? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại' : 'Session expired, please sign in again', 'error');
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải chỉ số KPI' : 'Failed to load KPI stats');
       setKpiStats(prev => {
-        if (!prev) return data;
+        // Không trộn số liệu mẫu (fallback) với số liệu thật khi OpenSearch ngắt/phục hồi
+        if (!prev || prev.data_source !== data.data_source) return data;
         return {
           ...data,
           total_logs_24h: Math.max(prev.total_logs_24h || 0, data.total_logs_24h || 0),
@@ -1303,7 +1313,7 @@ export default function App() {
     } finally {
       setKpiLoading(false);
     }
-  }, [isVi]);
+  }, [addToast, isVi]);
 
   // ── Fetch Stats (chart data) ─────────────────────────────────────────────
   const fetchStats = useCallback(async () => {
@@ -1311,7 +1321,7 @@ export default function App() {
       setStatsLoading(true);
       const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
       const to = new Date().toISOString();
-      const res = await fetch(`${API_BASE}/logs/stats?from=${from}&to=${to}`);
+      const res = await fetch(`${API_BASE}/logs/stats?from=${from}&to=${to}`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải thống kê log' : 'Failed to load log stats');
 
@@ -1334,6 +1344,7 @@ export default function App() {
 
   // ── Initial load + periodic refresh KPI ─────────────────────────────────
   useEffect(() => {
+    if (!currentUser?.username) return;
     fetchKpiStats();
     fetchStats();
     fetchMaintenance();
@@ -1343,7 +1354,7 @@ export default function App() {
       fetchMaintenance();
     }, 15000); // Refresh mỗi 15s
     return () => clearInterval(interval);
-  }, [fetchKpiStats, fetchStats, fetchMaintenance]);
+  }, [currentUser?.username, fetchKpiStats, fetchStats, fetchMaintenance]);
 
   // ── Fetch Anomalies (khi chuyển tab) ────────────────────────────────────
   const fetchAnomalies = useCallback(async () => {
@@ -1351,7 +1362,7 @@ export default function App() {
     try {
       const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
       const to = new Date().toISOString();
-      const res = await fetch(`${API_BASE}/anomalies?from=${from}&to=${to}&threshold=0.5&size=50`);
+      const res = await fetch(`${API_BASE}/anomalies?from=${from}&to=${to}&threshold=0.5&size=50`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Failed to load anomaly events');
       setAnomalies(data);
@@ -1376,7 +1387,7 @@ export default function App() {
       let url = `${API_BASE}/anomalies/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
       if (analyticsServiceFilter) url += `&service=${encodeURIComponent(analyticsServiceFilter)}`;
       if (analyticsLevelFilter) url += `&level=${encodeURIComponent(analyticsLevelFilter)}`;
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: authHeaders() });
       if (res.ok) {
         const data = await safeParseJson(res, isVi ? 'Không thể tải dữ liệu phân tích' : 'Failed to load analytics data');
         setAnalyticsData(data);
@@ -1404,7 +1415,7 @@ export default function App() {
   const fetchTemplates = useCallback(async () => {
     setTemplatesLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/templates?size=100`);
+      const res = await fetch(`${API_BASE}/templates?size=100`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải mẫu log Drain' : 'Failed to load Drain templates');
       setTemplates(data);
@@ -1438,7 +1449,7 @@ export default function App() {
       if (searchFrom) params.set('from', new Date(searchFrom).toISOString());
       if (searchTo) params.set('to', new Date(searchTo).toISOString());
 
-      const res = await fetch(`${API_BASE}/logs/search?${params}`);
+      const res = await fetch(`${API_BASE}/logs/search?${params}`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tìm kiếm log' : 'Failed to search logs');
 
@@ -2220,6 +2231,25 @@ export default function App() {
           </div>
         )}
 
+        {kpiStats?.data_source === 'fallback' && (
+          <div
+            role="status"
+            style={{
+              background: 'rgba(245,158,11,0.1)',
+              borderBottom: '1px solid rgba(245,158,11,0.4)',
+              padding: '0.65rem 1.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              color: 'var(--text-primary)',
+              fontSize: '0.84rem'
+            }}
+          >
+            <AlertTriangle size={16} color="#f59e0b" />
+            <span>{isVi ? 'OpenSearch đang ngắt, đang xem dữ liệu mẫu' : 'OpenSearch is offline, showing sample data'}</span>
+          </div>
+        )}
+
         {/* Dashboard Content */}
         <div className={`dashboard-container ${activeTab === 'sre-chat' ? 'is-chat-mode' : ''}`}>
 
@@ -2342,7 +2372,7 @@ export default function App() {
                     {[
                       { label: 'Collector', status: 'OK', color: '#10b981', desc: isVi ? 'Cổng 4000' : 'Port 4000' },
                       { label: 'Parser Worker', status: 'OK', color: '#10b981', desc: isVi ? 'Hàng đợi BullMQ' : 'BullMQ Queue' },
-                      { label: 'OpenSearch', status: kpiStats.total_logs_24h > 0 ? 'OK' : 'WARN', color: kpiStats.total_logs_24h > 0 ? '#10b981' : '#f59e0b', desc: `${formatNumberByLang(kpiStats.total_logs_24h, lang)} ${isVi ? 'log' : 'logs'}` },
+                      { label: 'OpenSearch', status: kpiStats.total_logs_24h > 0 && kpiStats.data_source !== 'fallback' ? 'OK' : 'WARN', color: kpiStats.total_logs_24h > 0 && kpiStats.data_source !== 'fallback' ? '#10b981' : '#f59e0b', desc: `${formatNumberByLang(kpiStats.total_logs_24h, lang)} ${isVi ? 'log' : 'logs'}` },
                     ].map(({ label, status, color, desc }) => (
                       <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.65rem 0.85rem', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
                         <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
@@ -3469,7 +3499,7 @@ export default function App() {
                                               let qUrl = `${API_BASE}/anomalies/heatmap/logs?date=${encodeURIComponent(date)}&hour=${h}&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`;
                                               if (analyticsServiceFilter) qUrl += `&service=${encodeURIComponent(analyticsServiceFilter)}`;
                                               if (analyticsLevelFilter) qUrl += `&level=${encodeURIComponent(analyticsLevelFilter)}`;
-                                              const resp = await fetch(qUrl);
+                                              const resp = await fetch(qUrl, { headers: authHeaders() });
                                               if (resp.ok) {
                                                 const payload = await safeParseJson(resp);
                                                 setHeatmapCellLogs(payload?.logs || []);

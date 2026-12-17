@@ -2,7 +2,7 @@
 
 Dự án Đồ án tốt nghiệp Công nghệ Thông tin: **"Nghiên cứu và xây dựng hệ thống phân tích log tập trung và phát hiện bất thường"**.
 
-Hệ thống được thiết kế theo kiến trúc **Microservices & Event-Driven**, hỗ trợ log đa môi trường (`production` / `staging` / `development`), chuẩn hóa và khai phá mẫu bằng thuật toán **Drain** (3 tầng, `simThreshold = 0.5`), phát hiện bất thường đa tầng (**Rule-based + quét XSS/SQLi/CMDi/Log4Shell, Thống kê Z-Score ngưỡng `2.5`, Học máy Isolation Forest & Logistic Regression**), tích hợp **Trợ lý AI LogPulse Copilot (Groq / Gemini kèm che secret `***REDACTED***`)**, kênh trao đổi **SRE Messenger (Chung & 1-1)**, cơ sở dữ liệu **SQLite Enterprise 11 bảng (WAL mode, hỗ trợ Backup/Restore nóng)**, cảnh báo đa kênh (**Discord, Gmail SMTP & Firebase FCM**) kèm gom cụm sự cố 30 phút và leo thang SLA 15 phút trên cả **Web Dashboard** và **Mobile App**.
+Hệ thống được thiết kế theo kiến trúc **Microservices & Event-Driven**, hỗ trợ log đa môi trường (`production` / `staging` / `development`), chuẩn hóa và khai phá mẫu bằng thuật toán **Drain** (3 tầng, `simThreshold = 0.5`), phát hiện bất thường đa tầng (**Rule-based + quét XSS/SQLi/CMDi/Log4Shell, Thống kê Z-Score ngưỡng `2.5`, Học máy Isolation Forest & Logistic Regression**), tích hợp **Trợ lý AI LogPulse Copilot (Groq / Gemini kèm che secret `***REDACTED***`)**, kênh trao đổi **SRE Messenger (Chung & 1-1)**, cơ sở dữ liệu **SQLite Enterprise 11 bảng (WAL mode, hỗ trợ Backup/Restore nóng)**, cảnh báo đa kênh (**Discord & Gmail SMTP**), push **Firebase FCM** cho tin nhắn và phân công sự cố, kèm gom cụm sự cố 30 phút và leo thang SLA 15 phút trên cả **Web Dashboard** và **Mobile App**.
 
 ---
 ## ⚙️ YÊU CẦU MÔI TRƯỜNG & CHUẨN BỊ
@@ -183,7 +183,7 @@ Hệ thống hỗ trợ cơ chế xác thực JWT và phân quyền theo vai tr�
    - **Phân công & Phối hợp**: Admin phân công người phụ trách (`Assignee`) và chọn mức độ ưu tiên (`P1`/`P2`/`P3`); Viewer được giao cũng có thể bấm **Tiếp nhận (ACK)** và cùng ghi chú điều tra (`INVESTIGATION`).
    - **Admin Nghiệm thu Giải quyết**: Bấm "Xử lý xong" và chọn Nguyên nhân gốc rễ (Root Cause) + Hành động khắc phục (Action Taken) để niêm phong Biên bản SRE Resolution Report. Đồng bộ tức thì giữa Web và Mobile.
 3. **Cảnh Báo Đa Kênh Tức Thì, Notification Center & Chịu Lỗi**:
-   - Cảnh báo tức thì tới **Discord Webhook**, **Gmail SMTP** (HTML chống XSS) và **Mobile Push (Firebase FCM HTTP v1)** kèm khử trùng lặp 60 giây tách biệt theo kênh và **Trung tâm thông báo (`thong_bao`)** trên Web/Mobile.
+   - Cảnh báo tức thì tới **Discord Webhook** và **Gmail SMTP** (HTML chống XSS) kèm khử trùng lặp 60 giây tách biệt theo kênh và **Trung tâm thông báo (`thong_bao`)** trên Web/Mobile. **Mobile Push (Firebase FCM HTTP v1)** chỉ gửi khi có tin nhắn SRE hoặc được phân công sự cố.
    - Cơ chế chịu lỗi 4 thành phần: Collector tự ghi dự phòng SQLite (`log_du_phong`) trả HTTP `202` khi Redis ngắt kết nối; tự động đồng bộ lại OpenSearch mỗi 60 giây khi phục hồi và tự hạ cấp về Rule/Z-Score nếu ML API tắt.
 4. **Giám Sát Sức Khỏe Pipeline (Pipeline Health Dashboard)**:
    - Trên thanh Header, nhấp vào thẻ **"Pipeline: HEALTHY"** để mở widget hiển thị trực quan số lượng job BullMQ (Chờ xử lý, Đang chạy, Thất bại), thông lượng thực tế (**Throughput: log/s**) và độ trễ (**Latency: ms**).

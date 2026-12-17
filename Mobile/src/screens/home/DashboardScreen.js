@@ -288,6 +288,15 @@ export default function DashboardScreen({ navigation }) {
         contentContainerStyle={styles.scrollContainer}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
+        {kpi?.data_source === 'fallback' && (
+          <View style={[styles.sampleNotice, { backgroundColor: colors.warningLight, borderColor: colors.warning }]}>
+            <AlertTriangle size={14} color={colors.warning} />
+            <Text style={[styles.sampleNoticeText, { color: colors.text }]}>
+              OpenSearch đang ngắt, đang xem dữ liệu mẫu
+            </Text>
+          </View>
+        )}
+
         {/* KPI Grid (4 ô tinh gọn chuẩn desgin.md) */}
         <View style={styles.kpiRow}>
           <KpiCard
@@ -588,6 +597,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 12,
     paddingBottom: 105,
+  },
+  sampleNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderRadius: 8,
+  },
+  sampleNoticeText: {
+    flex: 1,
+    fontSize: 12.5,
   },
   kpiRow: {
     flexDirection: 'row',

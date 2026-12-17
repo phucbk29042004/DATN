@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 import { opensearchClient, replayPendingFallbackLogs } from '../storage/opensearch.js';
 import { alertConfig, escapeHtml, renderOperationalEmailShell, sendEscalationAlert } from './alertService.js';
 import { checkAndEscalateOverdueIncidents } from './incidentService.js';
-import { ghiLichSuCron } from '../database/sqlite.js';
+import db, { ghiLichSuCron } from '../database/sqlite.js';
 
 dotenv.config();
 
@@ -21,6 +21,21 @@ export const cronConfig = {
   autoCleanupEnabled: process.env.AUTO_CLEANUP_ENABLED !== 'false',
   autoCleanupCron: process.env.AUTO_CLEANUP_CRON || '0 0 * * *'
 };
+
+/**
+ * Nạp các tùy chọn cron Admin đã lưu trong SQLite (ưu tiên hơn giá trị mặc định từ .env)
+ */
+export function loadCronConfigFromSqlite() {
+  try {
+    const rows = db.prepare("SELECT khoa, gia_tri FROM cau_hinh_he_thong WHERE khoa IN ('dailyDigestEnabled', 'retentionDays', 'autoCleanupEnabled')").all();
+    for (const { khoa, gia_tri } of rows) {
+      if (khoa === 'retentionDays') cronConfig.retentionDays = parseInt(gia_tri, 10) || cronConfig.retentionDays;
+      else cronConfig[khoa] = gia_tri === 'true';
+    }
+  } catch (err) {
+    console.warn('[Cron Service] Không thể đọc cấu hình cron từ SQLite:', err.message);
+  }
+}
 
 let digestJob = null;
 let cleanupJob = null;
@@ -123,6 +138,7 @@ export async function generate24hDigestData() {
       anomalyCount: 0,
       levels: { FATAL: 0, ERROR: 0, WARN: 0, INFO: 0 },
       topServices: [],
+      dataUnavailable: true,
       generatedAt: now.toISOString()
     };
   }
@@ -130,9 +146,10 @@ export async function generate24hDigestData() {
 
 /**
  * Gửi báo cáo Daily Digest qua Discord Webhook
+ * @returns {Promise<{ status: 'sent' | 'failed' | 'disabled', error?: string }>}
  */
 async function sendDiscordDigest(data) {
-  if (!alertConfig.discordEnabled || !alertConfig.discordWebhookUrl) return;
+  if (!alertConfig.discordEnabled || !alertConfig.discordWebhookUrl) return { status: 'disabled' };
 
   const topSvcStr = data.topServices.length > 0
     ? data.topServices.map(s => `• \`${s.service}\`: ${s.count.toLocaleString('vi-VN')} log`).join('\n')
@@ -140,7 +157,7 @@ async function sendDiscordDigest(data) {
 
   const embed = {
     title: '[Báo Cáo Tổng Hợp LogPulse] Tổng Kết Ca Trực 24 Giờ',
-    description: `Báo cáo tình trạng hệ thống tự động từ ${new Date(data.from).toLocaleString('vi-VN')} đến ${new Date(data.to).toLocaleString('vi-VN')}.`,
+    description: `Báo cáo tình trạng hệ thống tự động từ ${new Date(data.from).toLocaleString('vi-VN')} đến ${new Date(data.to).toLocaleString('vi-VN')}.${data.dataUnavailable ? '\nLưu ý: không đọc được OpenSearch nên các số liệu bên dưới là 0.' : ''}`,
     color: 6513905, // Màu Indigo #6366f1
     fields: [
       { name: 'Tổng Log Thu Thập', value: `\`${data.totalLogs.toLocaleString('vi-VN')}\``, inline: true },
@@ -158,8 +175,9 @@ async function sendDiscordDigest(data) {
   };
 
   try {
-    await fetch(alertConfig.discordWebhookUrl, {
+    const res = await fetch(alertConfig.discordWebhookUrl, {
       method: 'POST',
+      signal: AbortSignal.timeout(10_000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: 'LogPulse Digest Reporter',
@@ -167,9 +185,12 @@ async function sendDiscordDigest(data) {
         embeds: [embed]
       })
     });
+    if (!res.ok) throw new Error(`Discord trả về HTTP ${res.status}`);
     console.log('[Cron Digest] Đã gửi báo cáo Daily Digest sang Discord thành công.');
+    return { status: 'sent' };
   } catch (err) {
     console.error('[Cron Digest Error] Gửi Discord thất bại:', err.message);
+    return { status: 'failed', error: err.message };
   }
 }
 
@@ -241,7 +262,7 @@ export function buildDailyDigestEmailHtml(data) {
     badgeText: 'TỔNG HỢP 24H',
     badgeColor: '#0066cc',
     title: 'Báo cáo tổng kết vận hành 24 giờ',
-    subtitle: `Kỳ giám sát: ${fromStr} – ${toStr} (UTC+7)`,
+    subtitle: `Kỳ giám sát: ${fromStr} – ${toStr} (UTC+7)${data.dataUnavailable ? '. Lưu ý: không đọc được OpenSearch nên các số liệu bên dưới là 0.' : ''}`,
     bodyHtml,
     footerText: 'Báo cáo tổng kết ca trực tự động từ Hệ thống LogPulse SRE.'
   });
@@ -252,7 +273,7 @@ export function buildDailyDigestEmailHtml(data) {
  */
 async function sendEmailDigest(data) {
   if (!alertConfig.emailEnabled || !alertConfig.smtpUser || !alertConfig.smtpPass || !alertConfig.receiverEmail) {
-    return;
+    return { status: 'disabled' };
   }
 
   const html = buildDailyDigestEmailHtml(data);
@@ -262,6 +283,9 @@ async function sendEmailDigest(data) {
       host: alertConfig.smtpHost,
       port: alertConfig.smtpPort,
       secure: alertConfig.smtpPort === 465,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: alertConfig.smtpUser,
         pass: (alertConfig.smtpPass || '').replace(/\s+/g, '')
@@ -276,8 +300,10 @@ async function sendEmailDigest(data) {
     });
 
     console.log(`[Cron Digest] Đã gửi báo cáo Daily Digest sang Email: ${alertConfig.receiverEmail}`);
+    return { status: 'sent' };
   } catch (err) {
     console.error('[Cron Digest Error] Gửi Email thất bại:', err.message);
+    return { status: 'failed', error: err.message };
   }
 }
 
@@ -289,15 +315,19 @@ export async function sendDailyDigestReport() {
   console.log('[Cron Digest] Bắt đầu tổng hợp và phát hành báo cáo Daily Digest 24h...');
   try {
     const data = await generate24hDigestData();
-    await Promise.allSettled([
+    const [discord, email] = await Promise.all([
       sendDiscordDigest(data),
       sendEmailDigest(data)
     ]);
-    ghiLichSuCron('DailyDigestReport', 'SUCCESS', Date.now() - startTime, {
+    const channels = { discord, email };
+    const statuses = [discord.status, email.status];
+    const ok = statuses.includes('sent') && !statuses.includes('failed');
+    ghiLichSuCron('DailyDigestReport', ok ? 'SUCCESS' : 'FAILED', Date.now() - startTime, {
       totalLogs: data.totalLogs,
-      anomalyCount: data.anomalyCount
+      anomalyCount: data.anomalyCount,
+      channels
     });
-    return data;
+    return { ...data, channels };
   } catch (err) {
     ghiLichSuCron('DailyDigestReport', 'FAILED', Date.now() - startTime, { error: err.message });
     throw err;
@@ -359,6 +389,8 @@ export async function runLogRetentionCleanup(days = cronConfig.retentionDays) {
  * Khởi động các Cron Jobs định kỳ
  */
 export function initCronJobs() {
+  loadCronConfigFromSqlite();
+
   // 1. Cron gửi Daily Digest (Mặc định 08:00 sáng hàng ngày: "0 8 * * *")
   if (cronConfig.dailyDigestEnabled) {
     digestJob = cron.schedule(cronConfig.dailyDigestCron, () => {

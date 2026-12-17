@@ -23,6 +23,12 @@ export const setAuthToken = async (token) => {
   }
 };
 
+// Được AuthContext đăng ký để đưa người dùng về màn hình đăng nhập khi token hết hạn
+let onSessionExpired = null;
+export const setSessionExpiredHandler = (handler) => {
+  onSessionExpired = handler;
+};
+
 export const apiClient = async (endpoint, options = {}) => {
   const baseUrl = await getServerUrl();
   const token = await getAuthToken();
@@ -57,6 +63,7 @@ export const apiClient = async (endpoint, options = {}) => {
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (data.code === 'TOKEN_INVALID') onSessionExpired?.();
       throw new Error(data.error || data.message || `Lỗi HTTP ${response.status}`);
     }
     return data;

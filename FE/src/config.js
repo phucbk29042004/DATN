@@ -14,6 +14,14 @@ export const API_BASE = BACKEND_URL ? `${BACKEND_URL}/api/v1` : '/api/v1';
 export const SOCKET_URL = BACKEND_URL || (typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:5000' : DEFAULT_PRODUCTION_BACKEND);
 
 /**
+ * Header xác thực cho các API đọc (backend yêu cầu đăng nhập)
+ */
+export function authHeaders() {
+  const token = sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
  * Đọc JSON an toàn từ fetch Response — tránh lỗi "Unexpected token '<'" khi server trả trang HTML 404/502
  */
 export async function safeParseJson(res, fallbackError = 'Phản hồi từ server không phải JSON hợp lệ') {

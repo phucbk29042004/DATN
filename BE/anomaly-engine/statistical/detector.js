@@ -188,3 +188,61 @@ export function detectStatistical(logs, {
     series
   };
 }
+
+/**
+ * Theo dõi số log ERROR/FATAL theo từng phút khi chạy thật.
+ * Parser chỉ xử lý từng lô nhỏ gần như cùng thời điểm nên một lô không đủ lịch sử cho detectStatistical();
+ * bộ theo dõi này giữ lịch sử giữa các lô và so phút hiện tại với các phút trước đó.
+ *
+ * Chỉ báo khi số lỗi TĂNG. minStdDev giúp vẫn bắt được đợt lỗi sau khoảng yên ắng (độ lệch chuẩn = 0).
+ */
+export function createErrorRateTracker({
+  bucketMs = 60_000,
+  historyBuckets = 30,
+  minHistoryLength = 5,
+  zThreshold = 2.5,
+  minStdDev = 1
+} = {}) {
+  const counts = new Map();
+  let firstBucket = null;
+
+  return {
+    record(logs, nowMs = Date.now()) {
+      const current = Math.floor(nowMs / bucketMs);
+      if (firstBucket === null) firstBucket = current;
+
+      const errors = logs.filter(l => ['ERROR', 'FATAL'].includes(String(l.level || '').toUpperCase())).length;
+      counts.set(current, (counts.get(current) || 0) + errors);
+      for (const key of counts.keys()) {
+        if (key < current - historyBuckets) counts.delete(key);
+      }
+
+      const history = [];
+      for (let b = Math.max(firstBucket, current - historyBuckets); b < current; b++) {
+        history.push(counts.get(b) || 0);
+      }
+
+      const count = counts.get(current);
+      if (history.length < minHistoryLength) {
+        return {
+          method: 'statistical',
+          is_anomaly: false,
+          count,
+          z_score: 0,
+          note: `Cần ít nhất ${minHistoryLength} phút lịch sử, hiện có ${history.length}`
+        };
+      }
+
+      const mu = mean(history);
+      const zScore = (count - mu) / Math.max(stdDev(history), minStdDev);
+      return {
+        method: 'statistical',
+        is_anomaly: zScore >= zThreshold,
+        count,
+        mean: parseFloat(mu.toFixed(2)),
+        z_score: parseFloat(zScore.toFixed(3)),
+        threshold: zThreshold
+      };
+    }
+  };
+}

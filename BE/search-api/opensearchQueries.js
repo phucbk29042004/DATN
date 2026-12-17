@@ -11,7 +11,7 @@ const REAL_DATASET_PATH = path.resolve(__dirname, '../datasets/real_logs_dataset
 const INDEX_PATTERN = 'logs-*';
 
 let realLogsCache = null;
-let dynamicTotalLogs = 4302;
+let dynamicTotalLogs = 0; // Số log nhận qua realtime từ lúc khởi động
 const runtimeAnomaliesBuffer = [];
 
 /**
@@ -164,7 +164,8 @@ function fallbackSearchLogs({ query, level, service, environment, page = 1, size
     page: pageNum,
     size: pageSize,
     total_pages: Math.ceil(total / pageSize) || 1,
-    logs
+    logs,
+    data_source: 'fallback'
   };
 }
 
@@ -183,7 +184,8 @@ function fallbackLogStats({ from, to, environment }) {
     serviceCounts[svc] = (serviceCounts[svc] || 0) + 1;
 
     const timeKey = new Date(l.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-    timeBuckets[timeKey] = (timeBuckets[timeKey] || 0) + 1;
+    if (!timeBuckets[timeKey]) timeBuckets[timeKey] = { timestamp: l.timestamp, count: 0 };
+    timeBuckets[timeKey].count += 1;
   }
 
   return {
@@ -191,11 +193,16 @@ function fallbackLogStats({ from, to, environment }) {
     total: logs.length,
     by_level: Object.entries(levelCounts).map(([level, count]) => ({ level, count })),
     by_service: Object.entries(serviceCounts).map(([service, count]) => ({ service, count })),
-    over_time: Object.entries(timeBuckets).slice(0, 30).map(([time, count]) => ({
-      time,
-      timestamp: new Date().toISOString(),
-      logs: count
-    }))
+    // Dataset mẫu xếp mới nhất trước, biểu đồ cần thời gian tăng dần
+    over_time: Object.entries(timeBuckets)
+      .sort(([, a], [, b]) => new Date(a.timestamp) - new Date(b.timestamp))
+      .slice(-30)
+      .map(([time, bucket]) => ({
+        time,
+        timestamp: bucket.timestamp,
+        logs: bucket.count
+      })),
+    data_source: 'fallback'
   };
 }
 
@@ -204,14 +211,14 @@ function fallbackKpiStats({ environment } = {}) {
   const logs = getRealDatasetLogs().filter(l => matchesEnvironment(l, envFilter));
   const anomalyCount = logs.filter(l => (l.anomaly_score || 0) >= 0.7).length;
   const fatalCount = logs.filter(l => l.level === 'FATAL').length;
-  const templates = new Set(logs.map(l => l.drain_template_id).filter(Boolean));
 
   return {
-    total_logs_24h: dynamicTotalLogs,
-    anomaly_count_1h: anomalyCount > 0 ? anomalyCount : 18,
-    template_count: templates.size > 0 ? templates.size : 27,
-    fatal_count_1h: fatalCount > 0 ? fatalCount : 6,
-    avg_latency_ms: 12.4
+    total_logs_24h: logs.length + dynamicTotalLogs,
+    anomaly_count_1h: anomalyCount,
+    template_count: buildTemplatesFromLogs(logs, 0).total,
+    fatal_count_1h: fatalCount,
+    avg_latency_ms: null,
+    data_source: 'fallback'
   };
 }
 
@@ -242,7 +249,8 @@ function fallbackRecentAnomalies({ threshold = 0.5, size = 50, environment } = {
 
   return {
     total: sortedAnomalies.length,
-    anomalies: sortedAnomalies.slice(0, size)
+    anomalies: sortedAnomalies.slice(0, size),
+    data_source: 'fallback'
   };
 }
 
@@ -289,7 +297,20 @@ export function buildTemplatesFromLogs(logs = [], size = 100) {
 }
 
 function fallbackDrainTemplates({ size = 100 }) {
-  return buildTemplatesFromLogs(getRealDatasetLogs(), size);
+  return { ...buildTemplatesFromLogs(getRealDatasetLogs(), size), data_source: 'fallback' };
+}
+
+function toHeatmapCell(ts, errorCount, total) {
+  const d = new Date(ts);
+  return {
+    day: d.toLocaleDateString('vi-VN', { weekday: 'short' }),
+    dayIndex: d.getDay(),
+    hour: d.getHours(),
+    date: d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
+    error_count: errorCount,
+    count: errorCount,
+    total
+  };
 }
 
 function fallbackAnomalyAnalytics({ from, to, service, level }) {
@@ -308,11 +329,11 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
   const anomalyCount = filtered.filter(l => (l.anomaly_score || 0) >= 0.7).length;
 
   const kpi = {
-    total_logs: totalLogs > 0 ? totalLogs : 4302,
-    error_count: errorCount > 0 ? errorCount : 48,
-    error_fatal_count: errorCount > 0 ? errorCount : 48,
-    anomaly_count: anomalyCount > 0 ? anomalyCount : 18,
-    throughput: 14.8
+    total_logs: totalLogs,
+    error_count: errorCount,
+    error_fatal_count: errorCount,
+    anomaly_count: anomalyCount,
+    throughput: 0
   };
 
   const { bucketMs, includeDate } = getTimelineConfig(from, to);
@@ -396,12 +417,17 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
           level: l.level
         }));
 
-  const heatmap = [
-    { day: 'T2', dayIndex: 1, hour: 8, date: '17/11', error_count: 2, count: 2, total: 15 },
-    { day: 'T3', dayIndex: 2, hour: 10, date: '18/11', error_count: 4, count: 4, total: 22 },
-    { day: 'T4', dayIndex: 3, hour: 14, date: '19/11', error_count: 6, count: 6, total: 31 },
-    { day: 'T5', dayIndex: 4, hour: 16, date: '20/11', error_count: 3, count: 3, total: 18 }
-  ];
+  const hourMap = new Map();
+  for (const l of sortedLogs) {
+    const ms = new Date(l.timestamp).getTime();
+    if (Number.isNaN(ms)) continue;
+    const key = Math.floor(ms / 3_600_000) * 3_600_000;
+    const cell = hourMap.get(key) || { errors: 0, total: 0 };
+    cell.total += 1;
+    if (l.level === 'ERROR' || l.level === 'FATAL') cell.errors += 1;
+    hourMap.set(key, cell);
+  }
+  const heatmap = Array.from(hourMap, ([key, cell]) => toHeatmapCell(key, cell.errors, cell.total));
 
   const topTemplates = fallbackDrainTemplates({ size: 8 }).templates;
 
@@ -416,7 +442,8 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
     score_timeline: anomalyScores,
     heatmap,
     topTemplates,
-    top_templates: topTemplates
+    top_templates: topTemplates,
+    data_source: 'fallback'
   };
 }
 
@@ -600,7 +627,8 @@ export async function getKpiStats({ environment } = {}) {
       anomaly_count_1h: anomalyCount,
       template_count: templateCount,
       fatal_count_1h: fatalCount,
-      avg_latency_ms: null
+      avg_latency_ms: null,
+      data_source: 'opensearch'
     };
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback KPI thật
@@ -1007,19 +1035,7 @@ export async function getAnomalyAnalytics({ from, to, service, level }) {
         }));
 
     const heatmapRaw = (aggs.heatmap?.buckets || []);
-    const heatmap = heatmapRaw.map(b => {
-      const d = new Date(b.key_as_string);
-      const errCount = b.error_count?.doc_count || 0;
-      return {
-        day: d.toLocaleDateString('vi-VN', { weekday: 'short' }),
-        dayIndex: d.getDay(),
-        hour: d.getHours(),
-        date: d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
-        error_count: errCount,
-        count: errCount,
-        total: b.doc_count
-      };
-    });
+    const heatmap = heatmapRaw.map(b => toHeatmapCell(b.key_as_string, b.error_count?.doc_count || 0, b.doc_count));
 
     let topTemplates = (aggs.top_templates?.templates?.buckets || []).map((b, idx) => ({
       id: idx + 1,

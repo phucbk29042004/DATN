@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { MessageSquare, Send, X, Trash2, Terminal, User, Loader, Zap, AlertTriangle, Image as ImageIcon, Paperclip } from 'lucide-react';
-import { API_BASE } from '../config.js';
+import { API_BASE, authHeaders } from '../config.js';
 import { formatNumberByLang } from '../i18n.js';
 
 /**
@@ -653,7 +653,7 @@ export function AiExplainButton({ logEntry, lang, secondaryAction = null }) {
     try {
       const res = await fetch(`${API_BASE}/ai/explain-log`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ log: logEntry })
       });
 

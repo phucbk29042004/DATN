@@ -42,6 +42,10 @@ export const redisConnection = REDIS_URL
 export const LOG_QUEUE_NAME = process.env.LOG_QUEUE_NAME || 'raw-logs-queue';
 export const REALTIME_LOG_CHANNEL = 'realtime-log-channel';
 
+// Cấu hình gom lô của Parser Worker (dùng chung với Pipeline Health).
+// concurrency phải >= bulkSize: mỗi job chờ lô lưu xong nên ít hơn sẽ không bao giờ đầy lô.
+export const PARSER_CONFIG = { concurrency: 20, bulkSize: 10, flushIntervalMs: 2000 };
+
 // Kết nối Redis riêng biệt phục vụ Pub/Sub (tránh xung đột với BullMQ connection)
 export const redisPub = REDIS_URL 
   ? new Redis(REDIS_URL, redisOptions) 

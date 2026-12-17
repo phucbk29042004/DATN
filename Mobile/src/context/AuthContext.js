@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { apiClient, setAuthToken } from '../api/client';
+import { apiClient, setAuthToken, setSessionExpiredHandler } from '../api/client';
 import { registerPushDeviceForUser, unregisterPushDevice } from '../services/pushNotifications';
 
 const USER_STORAGE_KEY = 'logpulse_mobile_auth_user';
@@ -171,6 +171,15 @@ export const AuthProvider = ({ children }) => {
       }
     })();
   }, [fetchNotifications]);
+
+  useEffect(() => {
+    setSessionExpiredHandler(async () => {
+      await setAuthToken(null);
+      await AsyncStorage.removeItem(USER_STORAGE_KEY).catch(() => {});
+      setCurrentUser(null);
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
 
   const login = async (username, password) => {
     try {

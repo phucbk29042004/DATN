@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import http from 'node:http';
 
 const testDbPath = path.join(os.tmpdir(), `logpulse_test_${Date.now()}_${process.pid}.sqlite`);
 process.env.NODE_ENV = 'test';
@@ -15,15 +16,17 @@ const { app: collectorApp, validateLogPayload } = await import('../collector/ind
 const { redisConnection, redisPub, redisSub, rawLogsQueue } = await import('../queue/config.js');
 const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, getPushTokens } = await import('../database/sqlite.js');
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
-const { stopCronJobs, buildDailyDigestEmailHtml } = await import('../search-api/cronService.js');
+const { stopCronJobs, buildDailyDigestEmailHtml, cronConfig, loadCronConfigFromSqlite } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml, normalizeDeduplicationPattern, checkDeduplication, getEffectiveCooldownMs, markChannelAlertSent, resetAlertBackoff } = await import('../search-api/alertService.js');
-const { buildTemplatesFromLogs, getTimelineConfig } = await import('../search-api/opensearchQueries.js');
+const { buildTemplatesFromLogs, getTimelineConfig, getLogStats } = await import('../search-api/opensearchQueries.js');
 const { buildLiveIncidentAiContext, sanitizeAiPayloadText } = await import('../search-api/aiService.js');
 const { sanitizeLogEntry, parseLog, normalizeEnvironment } = await import('../parser/normalizer.js');
 const { checkLogLineSingle, detectRuleBased } = await import('../anomaly-engine/rule-based/detector.js');
 const { computeHybridAnomalyScore } = await import('../anomaly-engine/index.js');
 const { replayPendingFallbackLogs, bulkIndexLogs, opensearchClient } = await import('../storage/opensearch.js');
 const { createBatchBuffer } = await import('../parser/batchBuffer.js');
+const { parseHdfsLine, parseBglLine } = await import('../datasets/stream_real_hdfs.js');
+const { createErrorRateTracker } = await import('../anomaly-engine/statistical/detector.js');
 const { layLogDuPhongChuaDongBo, BACKUP_DIR } = await import('../database/sqlite.js');
 const { correlateAnomalyToIncident, checkAndEscalateOverdueIncidents } = await import('../search-api/incidentService.js');
 
@@ -244,7 +247,9 @@ test('Drain Frozen Vocab: Luôn giữ nguyên số chiều vector cố định',
 });
 
 test('Pipeline Health: Trả về 0ms thay vì số giả lập cứng khi chưa có log xử lý', async () => {
-  const res = await reqJson(`${apiBaseUrl}/pipeline/health`);
+  const res = await reqJson(`${apiBaseUrl}/pipeline/health`, {
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
   assert.equal(res.status, 200);
   assert.equal(res.body.latency.avgLatencyMs, 0);
 });
@@ -573,7 +578,9 @@ test('Notification Center, Viewer Assigned Ack & Persistent Incident Snapshot ac
   assert.ok(assignNotif, 'Viewer phải nhận được thông báo phân công');
   assert.ok(viewerNotifs.body.unreadCount >= 1);
 
-  const listAfterReload = await reqJson(`${apiBaseUrl}/anomalies?threshold=0.5&size=50`);
+  const listAfterReload = await reqJson(`${apiBaseUrl}/anomalies?threshold=0.5&size=50`, {
+    headers: { Authorization: `Bearer ${viewerToken}` }
+  });
   assert.equal(listAfterReload.status, 200);
   const persisted = listAfterReload.body.anomalies.find(a => a.id === incId);
   assert.ok(persisted, 'GET /anomalies phải giữ lại sự cố đã giao qua snapshot dù reload');
@@ -909,4 +916,154 @@ test('bulkIndexLogs: Trả về đúng log bị OpenSearch từ chối và coi l
   const offline = await bulkIndexLogs(logs);
   assert.equal(offline.fallback, true);
   assert.deepEqual(offline.unsaved, []);
+});
+
+test('Stream dataset thật: mọi dòng HDFS/BGL đọc được và Collector chấp nhận', () => {
+  const datasets = [['hdfs/HDFS_2k.log', parseHdfsLine], ['bgl/BGL_2k.log', parseBglLine]];
+  for (const [file, parse] of datasets) {
+    const lines = fs.readFileSync(path.join(import.meta.dirname, '../datasets', file), 'utf-8').split(/\r?\n/).filter(l => l.trim());
+    const rejected = lines.filter(line => {
+      const log = parse(line.trim());
+      return !log || validateLogPayload(log) !== null;
+    });
+    assert.equal(lines.length, 2000);
+    assert.equal(rejected.length, 0, `${file}: ${rejected[0]}`);
+  }
+});
+
+test('Z-Score realtime: báo khi lỗi tăng vọt, không báo khi đều đặn, giảm hoặc thiếu lịch sử', () => {
+  const MIN = 60_000;
+  const errors = (n) => Array.from({ length: n }, () => ({ level: 'ERROR' }));
+  const feed = (perMinute) => {
+    const tracker = createErrorRateTracker();
+    return perMinute.map((n, i) => tracker.record(errors(n), i * MIN)).at(-1);
+  };
+  assert.equal(feed([2, 3, 2, 3, 2, 3, 20]).is_anomaly, true);
+  assert.equal(feed([0, 0, 0, 0, 0, 0, 5]).is_anomaly, true, 'Phải bắt được đợt lỗi sau khoảng yên ắng');
+  assert.equal(feed([5, 5, 5, 5, 5, 5, 5]).is_anomaly, false);
+  assert.equal(feed([0, 0, 0, 0, 0, 0, 1]).is_anomaly, false, 'Một lỗi lẻ không phải bất thường');
+  assert.equal(feed([20, 20, 20, 20, 20, 20, 0]).is_anomaly, false, 'Số lỗi giảm không phải bất thường');
+  assert.equal(feed([0, 0, 50]).is_anomaly, false, 'Chưa đủ 5 phút lịch sử');
+
+  const tracker = createErrorRateTracker();
+  for (let i = 0; i < 6; i++) tracker.record(errors(1), i * MIN);
+  tracker.record(errors(4), 6 * MIN);
+  assert.equal(tracker.record(errors(4), 6 * MIN + 1000).count, 8, 'Các lô trong cùng phút phải được cộng dồn');
+});
+
+test('Cấu hình cron: giữ nguyên sau khi khởi động lại', async () => {
+  const original = { ...cronConfig };
+  const save = (body) => reqJson(`${apiBaseUrl}/config`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(body)
+  });
+  try {
+    const res = await save({ dailyDigestEnabled: false, retentionDays: 45, autoCleanupEnabled: false });
+    assert.equal(res.status, 200);
+    Object.assign(cronConfig, original); // giả lập tiến trình mới nạp lại giá trị từ .env
+    loadCronConfigFromSqlite();
+    assert.equal(cronConfig.dailyDigestEnabled, false);
+    assert.equal(cronConfig.retentionDays, 45);
+    assert.equal(cronConfig.autoCleanupEnabled, false);
+  } finally {
+    const { dailyDigestEnabled, retentionDays, autoCleanupEnabled } = original;
+    await save({ dailyDigestEnabled, retentionDays, autoCleanupEnabled });
+  }
+});
+
+test('Bảo mật API đọc: không token trả 401, token sai trả 403 kèm mã TOKEN_INVALID', async () => {
+  const reads = ['pipeline/health', 'logs/search', 'logs/stats', 'stats/kpi', 'anomalies', 'alerts/maintenance', 'templates', 'anomalies/analytics', 'anomalies/heatmap/logs', 'chat/messages'];
+  for (const route of reads) {
+    assert.equal((await reqJson(`${apiBaseUrl}/${route}`)).status, 401, `GET ${route}`);
+  }
+  for (const route of ['ai/chat', 'ai/query', 'ai/explain-log', 'simulator/generate']) {
+    assert.equal((await reqJson(`${apiBaseUrl}/${route}`, { method: 'POST', body: '{}' })).status, 401, `POST ${route}`);
+  }
+  const badToken = await reqJson(`${apiBaseUrl}/stats/kpi`, { headers: { Authorization: 'Bearer sai' } });
+  assert.equal(badToken.status, 403);
+  assert.equal(badToken.body.code, 'TOKEN_INVALID');
+});
+
+test('Bảo mật Socket.IO: chỉ nhận kết nối có JWT hợp lệ', async () => {
+  // Bắt tay bằng HTTP polling: "40" = chấp nhận, "44" = từ chối
+  const handshake = async (auth) => {
+    const base = apiBaseUrl.replace('/api/v1', '/socket.io/?EIO=4&transport=polling');
+    const open = JSON.parse((await (await fetch(base)).text()).slice(1));
+    const url = `${base}&sid=${open.sid}`;
+    await fetch(url, { method: 'POST', body: `40${JSON.stringify(auth)}` });
+    return (await (await fetch(url)).text()).slice(0, 2);
+  };
+  assert.equal(await handshake({}), '44');
+  assert.equal(await handshake({ token: 'sai' }), '44');
+  assert.equal(await handshake({ token: viewerToken }), '40');
+});
+
+test('OpenSearch ngắt: biểu đồ dữ liệu mẫu xếp theo thời gian tăng dần và kết thúc ở mốc mới nhất', async () => {
+  const originalSearch = opensearchClient.search;
+  opensearchClient.search = async () => { throw new Error('OpenSearch offline'); };
+  try {
+    const stats = await getLogStats({});
+    const times = stats.over_time.map(p => new Date(p.timestamp).getTime());
+    assert.equal(stats.data_source, 'fallback');
+    assert.ok(times.length > 1 && times.length <= 30);
+    assert.deepEqual(times, [...times].sort((a, b) => a - b));
+
+    const dataset = JSON.parse(fs.readFileSync(path.resolve('datasets/real_logs_dataset.json'), 'utf-8'));
+    const newest = Math.max(...dataset.map(l => new Date(l.timestamp).getTime()));
+    assert.ok(newest - times.at(-1) < 60 * 1000, 'Điểm cuối phải là phút mới nhất của dữ liệu mẫu');
+  } finally {
+    opensearchClient.search = originalSearch;
+  }
+});
+
+test('OpenSearch ngắt: số liệu tính từ dữ liệu mẫu và được đánh dấu fallback', async () => {
+  const originalSearch = opensearchClient.search;
+  opensearchClient.search = async () => { throw new Error('OpenSearch offline'); };
+  const get = (route) => reqJson(`${apiBaseUrl}/${route}`, { headers: { Authorization: `Bearer ${viewerToken}` } });
+  try {
+    const kpi = (await get('stats/kpi')).body;
+    assert.equal(kpi.data_source, 'fallback');
+    assert.equal(kpi.avg_latency_ms, null);
+
+    const empty = (await get('anomalies/analytics?service=dich-vu-khong-ton-tai')).body;
+    assert.equal(empty.data_source, 'fallback');
+    assert.equal(empty.kpi.total_logs, 0, 'Không có log thì phải trả 0, không trả số dựng sẵn');
+    assert.equal(empty.kpi.anomaly_count, 0);
+    assert.deepEqual(empty.heatmap, []);
+  } finally {
+    opensearchClient.search = originalSearch;
+  }
+});
+
+test('Báo cáo 24h: phản ánh đúng kết quả gửi của từng kênh', async () => {
+  let webhookStatus = 204;
+  const webhook = http.createServer((req, res) => { req.resume(); res.writeHead(webhookStatus).end(); });
+  await new Promise((resolve) => webhook.listen(0, '127.0.0.1', resolve));
+  const saved = { ...alertConfig };
+  Object.assign(alertConfig, {
+    discordEnabled: true,
+    discordWebhookUrl: `http://127.0.0.1:${webhook.address().port}/`,
+    emailEnabled: false
+  });
+  const trigger = () => reqJson(`${apiBaseUrl}/reports/digest/trigger`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  const lastRun = () => db.prepare("SELECT * FROM lich_su_cron WHERE ten_tac_vu = 'DailyDigestReport' ORDER BY id DESC LIMIT 1").get();
+  try {
+    const ok = await trigger();
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data.channels, { discord: { status: 'sent' }, email: { status: 'disabled' } });
+    assert.equal(lastRun().trang_thai, 'SUCCESS');
+
+    webhookStatus = 404;
+    const failed = await trigger();
+    assert.equal(failed.status, 502);
+    assert.match(failed.body.error, /Discord: gửi lỗi/);
+    assert.equal(lastRun().trang_thai, 'FAILED');
+  } finally {
+    Object.assign(alertConfig, saved);
+    await new Promise((resolve) => webhook.close(resolve));
+  }
 });

@@ -2,7 +2,7 @@
  * Pipeline Health & Queue Metrics Service
  * Giám sát trạng thái hàng đợi BullMQ, thông lượng throughput và độ trễ pipeline.
  */
-import { rawLogsQueue, redisConnection, REDIS_HOST, REDIS_PORT } from '../queue/config.js';
+import { rawLogsQueue, redisConnection, REDIS_HOST, REDIS_PORT, PARSER_CONFIG } from '../queue/config.js';
 
 // Rolling window để tính Throughput (10 giây gần nhất)
 const WINDOW_SIZE_SEC = 10;
@@ -132,11 +132,7 @@ export async function getPipelineHealth() {
     latency: {
       avgLatencyMs: avgLatency
     },
-    config: {
-      concurrency: 5,
-      bulkSize: 10,
-      flushIntervalMs: 2000
-    },
+    config: { ...PARSER_CONFIG },
     updatedAt: new Date().toISOString()
   };
 }

@@ -136,12 +136,14 @@ export function computeHybridAnomalyScore({ ruleScore = 0, statScore = 0, mlScor
  * @param {number} options.errorThreshold - Ngưỡng Rule-based (mặc định 10)
  * @param {number} options.bucketMs    - Time bucket cho statistical (mặc định 60000ms)
  * @param {number} options.zThreshold  - Ngưỡng Z-Score (mặc định 2.5)
+ * @param {Object} options.errorRate   - Kết quả createErrorRateTracker().record() khi chạy realtime (thay cho thống kê trong lô)
  */
 export async function runAnomalyDetection(logs, {
   service = 'unknown',
   errorThreshold = 10,
   bucketMs = 60_000,
-  zThreshold = 2.5
+  zThreshold = 2.5,
+  errorRate = null
 } = {}) {
   const startTime = Date.now();
 
@@ -156,7 +158,7 @@ export async function runAnomalyDetection(logs, {
   results.detections.rule_based = detectRuleBased(logs, { errorThreshold, windowMs: bucketMs });
 
   // --- Tầng 2: Statistical ---
-  results.detections.statistical = detectStatistical(logs, {
+  results.detections.statistical = errorRate || detectStatistical(logs, {
     bucketMs,
     filterLevel: 'ERROR',
     zThreshold

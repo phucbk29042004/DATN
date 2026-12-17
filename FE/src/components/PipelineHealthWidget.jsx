@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Activity, RefreshCw, X, Server, Layers, Cpu, CheckCircle2, AlertTriangle, AlertOctagon, Clock, Zap } from 'lucide-react';
-import { API_BASE } from '../config.js';
+import { API_BASE, authHeaders } from '../config.js';
 import { getLocaleCode, formatNumberByLang, mapHealthStatus } from '../i18n.js';
 
 export default function PipelineHealthWidget({ isOpen, onClose, lang, addToast }) {
@@ -12,7 +12,7 @@ export default function PipelineHealthWidget({ isOpen, onClose, lang, addToast }
   const fetchHealth = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/pipeline/health`);
+      const res = await fetch(`${API_BASE}/pipeline/health`, { headers: authHeaders() });
       if (res.ok) {
         const json = await res.json();
         setData(json);

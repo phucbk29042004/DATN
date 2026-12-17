@@ -46,23 +46,23 @@ async function readLogFile(filePath) {
 }
 
 // ── Parse một dòng HDFS log → Standard Schema ──────────────────────────────
-function parseHdfsLine(rawLine) {
-  // Format: LineId Date Time Pid Level Component Content
-  const match = rawLine.match(/(\d+)\s+(\d{6})\s+(\d{6})\s+(\d+)\s+(\w+)\s+(\S+)\s+(.*)/);
+export function parseHdfsLine(rawLine) {
+  // Format: Date Time Pid Level Component: Content
+  const match = rawLine.match(/^\d{6}\s+\d{6}\s+\d+\s+(\w+)\s+\S+\s+(.*)/);
   if (!match) return null;
-  const [, , date, time, , level, , content] = match;
+  const [, level, content] = match;
   return {
     timestamp: new Date().toISOString(),
     service: 'hdfs-cluster',
     level: level === 'ERROR' ? 'ERROR' : level === 'FATAL' ? 'FATAL' : level === 'WARN' ? 'WARN' : 'INFO',
     message: content,
-    environment: 'dataset-hdfs',
+    environment: 'development',
     source_dataset: 'HDFS_2k'
   };
 }
 
 // ── Parse một dòng BGL log → Standard Schema ───────────────────────────────
-function parseBglLine(rawLine) {
+export function parseBglLine(rawLine) {
   // Format: Label Timestamp Date Node Time NodeRepeat Type Component Level Content
   const match = rawLine.match(/^(\S+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)/);
   if (!match) return null;
@@ -73,7 +73,7 @@ function parseBglLine(rawLine) {
     service: `bgl-${node.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 20)}`,
     level: isAnomaly ? 'FATAL' : (rawLevel === 'WARN' ? 'WARN' : 'INFO'),
     message: content,
-    environment: 'dataset-bgl',
+    environment: 'development',
     source_dataset: 'BGL_2k',
     anomaly_score: isAnomaly ? 0.92 : 0.05,
     rule_triggered: isAnomaly ? label : null
@@ -91,9 +91,14 @@ function sendBatch(logs) {
       'Content-Length': Buffer.byteLength(data)
     }
   }, (res) => {
-    res.resume();
+    let body = '';
+    res.on('data', (chunk) => { body += chunk; });
     res.on('end', () => {
-      console.log(`[Real Streamer] [STREAM] Gửi ${logs.length} dòng log thực tế → Collector (HTTP ${res.statusCode})`);
+      if (res.statusCode === 202) {
+        console.log(`[Real Streamer] [STREAM] Gửi ${logs.length} dòng log thực tế → Collector (HTTP 202)`);
+      } else {
+        console.error(`[Real Streamer] [ERROR] Collector từ chối ${logs.length} dòng log (HTTP ${res.statusCode}): ${body.slice(0, 200)}`);
+      }
     });
   });
 
@@ -122,8 +127,12 @@ async function main() {
   const hdfsParsed = hdfsRaw.map(parseHdfsLine).filter(Boolean);
   const bglParsed = bglRaw.map(parseBglLine).filter(Boolean);
 
-  // Trộn ngẫu nhiên cả hai dataset
-  const allLogs = [...hdfsParsed, ...bglParsed];
+  // Phát xen kẽ hai dataset để thấy cả log HDFS lẫn BGL ngay từ đầu
+  const allLogs = [];
+  for (let i = 0; i < Math.max(hdfsParsed.length, bglParsed.length); i++) {
+    if (hdfsParsed[i]) allLogs.push(hdfsParsed[i]);
+    if (bglParsed[i]) allLogs.push(bglParsed[i]);
+  }
 
   if (allLogs.length === 0) {
     console.error('[Real Streamer] [ERROR] Không có dữ liệu để stream. Kiểm tra lại file dataset.');
@@ -146,4 +155,6 @@ async function main() {
   }, SEND_INTERVAL_MS);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
+  main();
+}

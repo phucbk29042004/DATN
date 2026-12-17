@@ -20,9 +20,9 @@ import {
   recordRuntimeAnomaly
 } from './opensearchQueries.js';
 import { chatWithAI, explainLog } from './aiService.js';
-import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaintenanceMode, getMaintenanceMode, saveConfigToSqlite } from './alertService.js';
+import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaintenanceMode, getMaintenanceMode, saveConfigToSqlite, loadConfigFromSqlite } from './alertService.js';
 import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken, createDatabaseBackup, listDatabaseBackups, resolveBackupFilePath, restoreDatabaseFromBackup } from '../database/sqlite.js';
-import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, optionalAuth, JWT_SECRET } from './authService.js';
+import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
 import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, correlateAnomalyToIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
 import {
@@ -173,18 +173,14 @@ const io = new SocketIOServer(httpServer, {
   cors: corsOptions
 });
 
-// Xác thực JWT tùy chọn trên Socket.IO handshake (bắt buộc cho ghi/chat)
+// Bắt buộc JWT hợp lệ khi kết nối Socket.IO (kênh này phát log, sự cố và tin nhắn nội bộ)
 io.use((socket, next) => {
   const authHeader = socket.handshake.headers?.authorization;
   const token = socket.handshake.auth?.token || (authHeader && authHeader.split(' ')[1]);
-  if (token) {
-    try {
-      socket.user = jwt.verify(token, JWT_SECRET);
-    } catch {
-      socket.user = null;
-    }
-  } else {
-    socket.user = null;
+  try {
+    socket.user = jwt.verify(token || '', JWT_SECRET);
+  } catch {
+    return next(new Error('Yêu cầu đăng nhập để nhận dữ liệu thời gian thực'));
   }
   next();
 });
@@ -458,7 +454,7 @@ app.delete('/api/v1/users/:id', requireAdmin, (req, res) => {
 });
 
 // ── PIPELINE HEALTH & BULLMQ QUEUE METRICS ────────────────────────────────────
-app.get('/api/v1/pipeline/health', async (req, res) => {
+app.get('/api/v1/pipeline/health', authenticateToken, async (req, res) => {
   try {
     const health = await getPipelineHealth();
     return res.status(200).json(health);
@@ -472,7 +468,7 @@ app.get('/api/v1/pipeline/health', async (req, res) => {
 /**
  * Query params: q, level, service, from, to, page, size
  */
-app.get('/api/v1/logs/search', async (req, res) => {
+app.get('/api/v1/logs/search', authenticateToken, async (req, res) => {
   try {
     const { q, level, service, environment, from, to, page = 1, size = 50 } = req.query;
     const pageNum = Math.max(1, parseInt(page, 10));
@@ -497,7 +493,7 @@ app.get('/api/v1/logs/search', async (req, res) => {
 });
 
 // ── GET /api/v1/logs/stats ────────────────────────────────────────────────────
-app.get('/api/v1/logs/stats', async (req, res) => {
+app.get('/api/v1/logs/stats', authenticateToken, async (req, res) => {
   try {
     const {
       from = new Date(Date.now() - 60 * 60 * 1000).toISOString(),
@@ -518,7 +514,7 @@ app.get('/api/v1/logs/stats', async (req, res) => {
  * Trả về 4 KPI metrics cho Dashboard Overview:
  *   total_logs_24h, anomaly_count_1h, template_count, fatal_count_1h
  */
-app.get('/api/v1/stats/kpi', async (req, res) => {
+app.get('/api/v1/stats/kpi', authenticateToken, async (req, res) => {
   try {
     const { environment } = req.query;
     const kpi = await getKpiStats({ environment });
@@ -533,7 +529,7 @@ app.get('/api/v1/stats/kpi', async (req, res) => {
 /**
  * Query params: from, to, threshold (mặc định 0.5), size (mặc định 50), environment
  */
-app.get('/api/v1/anomalies', async (req, res) => {
+app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
   try {
     const {
       from = new Date(Date.now() - 60 * 60 * 1000).toISOString(),
@@ -746,7 +742,7 @@ app.patch('/api/v1/anomalies/:id/assignee', requireAdmin, (req, res) => {
 });
 
 // ── MAINTENANCE MODE (SILENCE ALERTS) ENDPOINTS ──────────────────────────────
-app.get('/api/v1/alerts/maintenance', (req, res) => {
+app.get('/api/v1/alerts/maintenance', authenticateToken, (req, res) => {
   return res.status(200).json(getMaintenanceMode());
 });
 
@@ -762,7 +758,7 @@ app.post('/api/v1/alerts/maintenance', requireAdmin, (req, res) => {
  * Lấy danh sách Drain templates đã khai phá từ OpenSearch
  * Query params: size (mặc định 100)
  */
-app.get('/api/v1/templates', async (req, res) => {
+app.get('/api/v1/templates', authenticateToken, async (req, res) => {
   try {
     const { size = 100 } = req.query;
     const result = await getDrainTemplates({ size: parseInt(size, 10) });
@@ -832,13 +828,6 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
   if (retentionDays !== undefined) cronConfig.retentionDays = parseInt(retentionDays, 10) || 30;
   if (autoCleanupEnabled !== undefined) cronConfig.autoCleanupEnabled = Boolean(autoCleanupEnabled);
 
-  // Tái nạp lại lịch trình các tác vụ Cron Jobs theo cấu hình mới
-  try {
-    reloadCronJobs();
-  } catch (err) {
-    console.warn('[Cron Reload Warning]:', err.message);
-  }
-
   // Lưu cấu hình vào SQLite và ghi nhật ký kiểm toán
   saveConfigToSqlite({
     anomalyThreshold,
@@ -856,8 +845,18 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
     correlationWindowMinutes: alertConfig.correlationWindowMinutes,
     slaEscalationEnabled: alertConfig.slaEscalationEnabled,
     slaEscalationMinutes: alertConfig.slaEscalationMinutes,
-    alertKeywords
+    alertKeywords,
+    ...(dailyDigestEnabled !== undefined ? { dailyDigestEnabled: cronConfig.dailyDigestEnabled } : {}),
+    ...(retentionDays !== undefined ? { retentionDays: cronConfig.retentionDays } : {}),
+    ...(autoCleanupEnabled !== undefined ? { autoCleanupEnabled: cronConfig.autoCleanupEnabled } : {})
   });
+
+  // Tái nạp lại lịch trình các tác vụ Cron Jobs theo cấu hình mới
+  try {
+    reloadCronJobs();
+  } catch (err) {
+    console.warn('[Cron Reload Warning]:', err.message);
+  }
 
   ghiNhatKyHeThong(
     req.user.displayName || req.user.username,
@@ -957,11 +956,17 @@ app.get('/api/v1/cron/history', requireAdmin, (req, res) => {
 app.post('/api/v1/reports/digest/trigger', requireAdmin, async (req, res) => {
   try {
     const data = await sendDailyDigestReport();
-    return res.status(200).json({
-      success: true,
-      message: 'Đã tổng hợp và gửi báo cáo tổng hợp hằng ngày thành công qua Discord và Email.',
-      data
-    });
+    const { discord, email } = data.channels;
+    const labels = { sent: 'đã gửi', failed: 'gửi lỗi', disabled: 'chưa bật hoặc thiếu cấu hình' };
+    const summary = [
+      `Discord: ${labels[discord.status]}`,
+      `Email: ${labels[email.status]}`,
+      ...(data.dataUnavailable ? ['không đọc được OpenSearch nên số liệu trong báo cáo là 0'] : [])
+    ].join('; ');
+    if (discord.status !== 'sent' && email.status !== 'sent') {
+      return res.status(502).json({ error: `Chưa gửi được báo cáo 24h. ${summary}.`, data });
+    }
+    return res.status(200).json({ success: true, message: `Báo cáo 24h — ${summary}.`, data });
   } catch (err) {
     console.error('[Trigger Digest Error]:', err.message);
     return res.status(500).json({ error: err.message || 'Không thể gửi báo cáo định kỳ' });
@@ -1023,6 +1028,8 @@ app.post('/api/v1/admin/backups/:filename/restore', requireAdmin, async (req, re
   try {
     const actor = req.user.displayName || req.user.username;
     const result = await restoreDatabaseFromBackup(req.params.filename, actor);
+    loadConfigFromSqlite();
+    reloadCronJobs();
     return res.status(200).json({ success: true, ...result });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -1034,7 +1041,7 @@ app.post('/api/v1/admin/backups/:filename/restore', requireAdmin, async (req, re
  * AI Chatbot — Hỏi đáp tự do về giám sát hệ thống (Hỗ trợ Multimodal Vision)
  * Body: { messages: [{role, content}], systemContext?: string, image?: { base64, mimeType } }
  */
-app.post('/api/v1/ai/chat', aiLimiter, optionalAuth, async (req, res) => {
+app.post('/api/v1/ai/chat', aiLimiter, authenticateToken, async (req, res) => {
   try {
     let { messages, query, systemContext, image } = req.body;
     if (!messages && query) {
@@ -1052,7 +1059,7 @@ app.post('/api/v1/ai/chat', aiLimiter, optionalAuth, async (req, res) => {
 });
 
 // Alias cho các client có thể còn gọi /api/v1/ai/query
-app.post('/api/v1/ai/query', aiLimiter, optionalAuth, (req, res) => {
+app.post('/api/v1/ai/query', aiLimiter, authenticateToken, (req, res) => {
   let { messages, query, systemContext, image } = req.body;
   if (!messages && query) {
     messages = [{ role: 'user', content: query }];
@@ -1077,15 +1084,12 @@ app.get('/api/v1/chat/users', authenticateToken, (req, res) => {
 /**
  * Lấy lịch sử tin nhắn nội bộ SRE (Kênh chung ?peer=ALL hoặc chat 1-1 ?peer=<username>)
  */
-app.get('/api/v1/chat/messages', optionalAuth, (req, res) => {
+app.get('/api/v1/chat/messages', authenticateToken, (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit || 50, 10), 100);
     const peer = (req.query.peer || 'ALL').toString().trim();
     const isChannelAll = !peer || peer.toUpperCase() === 'ALL';
-    if (!isChannelAll && !req.user) {
-      return res.status(401).json({ error: 'Yêu cầu đăng nhập để xem tin nhắn riêng tư' });
-    }
-    const msgs = layDanhSachTinNhanNoiBo(limit, req.user?.username || '', isChannelAll ? 'ALL' : peer);
+    const msgs = layDanhSachTinNhanNoiBo(limit, req.user.username, isChannelAll ? 'ALL' : peer);
     return res.status(200).json(msgs);
   } catch (err) {
     return res.status(500).json({ error: 'Không thể lấy danh sách tin nhắn' });
@@ -1188,7 +1192,7 @@ app.delete('/api/v1/notifications', authenticateToken, (req, res) => {
  * AI phân tích nguyên nhân 1 dòng log cụ thể
  * Body: { log: {message, level, service, anomaly_score, ...} }
  */
-app.post('/api/v1/ai/explain-log', aiLimiter, async (req, res) => {
+app.post('/api/v1/ai/explain-log', aiLimiter, authenticateToken, async (req, res) => {
   try {
     const { log } = req.body;
     if (!log || !log.message) {
@@ -1207,7 +1211,7 @@ app.post('/api/v1/ai/explain-log', aiLimiter, async (req, res) => {
  * Dữ liệu phân tích bất thường đa chiều cho Dashboard Analytics
  * Query params: from, to, service, level
  */
-app.get('/api/v1/anomalies/analytics', async (req, res) => {
+app.get('/api/v1/anomalies/analytics', authenticateToken, async (req, res) => {
   try {
     const {
       from = new Date(Date.now() - 60 * 60 * 1000).toISOString(),
@@ -1225,7 +1229,7 @@ app.get('/api/v1/anomalies/analytics', async (req, res) => {
 });
 
 // ── GET /api/v1/anomalies/heatmap/logs ────────────────────────────────────────
-app.get('/api/v1/anomalies/heatmap/logs', async (req, res) => {
+app.get('/api/v1/anomalies/heatmap/logs', authenticateToken, async (req, res) => {
   try {
     const {
       from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
@@ -1262,7 +1266,7 @@ app.get('/api/v1/anomalies/heatmap/logs', async (req, res) => {
  * Tự động phát sinh batch log mẫu đẩy tới Collector Ingestion API (port 4000)
  * Giúp người dùng kiểm thử trực tiếp trên Web mà không cần mở terminal
  */
-app.post('/api/v1/simulator/generate', async (req, res) => {
+app.post('/api/v1/simulator/generate', authenticateToken, async (req, res) => {
   try {
     const count = Math.min(Math.max(parseInt(req.body.count || 25, 10), 5), 100);
     const services = ['auth-service', 'payment-api', 'order-worker', 'inventory-db', 'search-api', 'gateway'];

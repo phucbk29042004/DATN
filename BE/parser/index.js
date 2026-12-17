@@ -1,19 +1,22 @@
 import { Worker } from 'bullmq';
 import dotenv from 'dotenv';
-import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
+import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL, PARSER_CONFIG } from '../queue/config.js';
 import { parseLog, sanitizeLogEntry } from './normalizer.js';
 import { createBatchBuffer } from './batchBuffer.js';
 import { bulkIndexLogs } from '../storage/opensearch.js';
 import { checkLogLineSingle, refreshDynamicKeywords } from '../anomaly-engine/rule-based/detector.js';
 import { runAnomalyDetection, computeHybridAnomalyScore } from '../anomaly-engine/index.js';
+import { createErrorRateTracker } from '../anomaly-engine/statistical/detector.js';
 
 dotenv.config();
 
 console.log('[Parser Worker] Đang khởi tạo Worker lắng nghe hàng đợi BullMQ...');
 
 // --- Bulk Buffer: gom log lại trước khi ghi OpenSearch ---
-const BULK_SIZE = 10;         // Số log tối đa trước khi flush
-const BULK_FLUSH_MS = 2000;   // Thời gian chờ tối đa trước khi flush (2 giây)
+const { bulkSize: BULK_SIZE, flushIntervalMs: BULK_FLUSH_MS } = PARSER_CONFIG;
+
+// Lịch sử số lỗi theo phút cho tầng Z-Score (giữ giữa các lô)
+const errorRateTracker = createErrorRateTracker();
 
 /**
  * Phân tích bất thường rồi ghi cả lô vào OpenSearch bằng Bulk API.
@@ -24,7 +27,7 @@ async function saveBatch(batch) {
   // Đồng bộ từ khóa cảnh báo động và chạy phân tích 3 tầng trước khi ghi OpenSearch & broadcast
   try {
     await refreshDynamicKeywords();
-    const result = await runAnomalyDetection(batch);
+    const result = await runAnomalyDetection(batch, { errorRate: errorRateTracker.record(batch) });
     if (result?.is_anomaly) {
       const mlScore = result.detections?.template_mining?.ml_prediction?.anomaly_score || 0;
       const statScore = result.detections?.statistical?.is_anomaly ? 0.75 : 0;
@@ -120,7 +123,7 @@ export const logParserWorker = new Worker(
   },
   {
     connection: redisConnection,
-    concurrency: BULK_SIZE * 2, // Phải >= BULK_SIZE: mỗi job chờ lô lưu xong nên ít hơn sẽ không bao giờ đầy lô
+    concurrency: PARSER_CONFIG.concurrency,
   }
 );
 

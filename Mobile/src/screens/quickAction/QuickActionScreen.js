@@ -15,7 +15,7 @@ import { Search, RotateCcw, Radio, Clock, ShieldAlert, X, SlidersHorizontal, Act
 import io from 'socket.io-client';
 import { useTheme } from '../../theme/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getAuthToken } from '../../api/client';
 import { getServerUrl } from '../../api/config';
 import FilterSheetModal from '../../components/FilterSheetModal';
 
@@ -120,10 +120,11 @@ export default function QuickActionScreen({ navigation }) {
     let socket;
     (async () => {
       try {
-        const serverUrl = await getServerUrl();
+        const [serverUrl, token] = await Promise.all([getServerUrl(), getAuthToken()]);
         socket = io(serverUrl, {
           transports: ['websocket', 'polling'],
           extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
+          auth: token ? { token } : undefined,
         });
 
         socket.on('new_log', (newLog) => {
