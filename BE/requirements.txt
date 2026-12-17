@@ -1,0 +1,11 @@
+# Python dependencies for BE/anomaly-engine/ml-models/ (ml_api.py & train_and_evaluate.py)
+# Tested on Python 3.14 with: fastapi==0.143.0, uvicorn==0.54.0, pydantic==2.14.0,
+# scikit-learn==1.9.1, joblib==1.6.0, numpy==2.4.6
+
+fastapi>=0.115.0
+uvicorn>=0.32.0
+pydantic>=2.9.0
+scikit-learn>=1.6.0
+joblib>=1.4.0
+numpy>=1.26.0
+

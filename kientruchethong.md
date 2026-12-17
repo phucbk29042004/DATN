@@ -22,7 +22,7 @@ graph TD
 | :--- | :--- | :--- | :--- |
 | **Collector Service** | Express.js | `4000` | Tiếp nhận log đa môi trường qua HTTP (`/api/v1/logs`, `/batch`); đẩy Redis BullMQ kèm timeout 2,5s và fallback lưu SQLite `log_du_phong` trả HTTP `202` khi Redis ngắt kết nối |
 | **Search API & WebSocket** | Express + Socket.IO | `5000` | Cung cấp RESTful Search API, phát sóng log realtime, quản lý cấu hình & phát cảnh báo đa kênh |
-| **Parser Service** | Worker Thread / BullMQ | N/A | Bóc tách cấu trúc log (Drain Mining trên 100% dữ liệu thật HDFS/BGL/OpenSearch, hỗ trợ Infinite Scroll 10 bản ghi), gắn Anomaly Score |
+| **Parser Service** | Worker Thread / BullMQ | N/A | Bóc tách cấu trúc log (Drain Mining trên 100% dữ liệu thật HDFS/BGL/OpenSearch, hỗ trợ Infinite Scroll 10 bản ghi), gắn Anomaly Score; gom lô 10 log / 2 giây và chỉ báo job hoàn thành sau khi lô đã lưu vào OpenSearch/SQLite |
 | **OpenSearch Storage** | OpenSearch Cluster | `9200` | Lưu trữ chỉ mục log và hỗ trợ tìm kiếm toàn văn |
 | **Frontend UI (Web)** | React + Vite + CSS | `3000` | Giao diện theo dõi log, biểu đồ trực quan, bộ lọc đa môi trường (`PROD`/`STG`/`DEV`), bảng chủ đạo xanh dương `#0284c7`, badge gom sự cố `xN` & `ESCALATED`, Tab Users/Cron, SRE Messenger 2 cột, Sao lưu/Phục hồi SQLite (`AdminSettingsModal`) |
 | **Mobile App (Expo)** | React Native + Expo | `8081` | Ứng dụng di động đa nền tảng 5 Tabs phẳng, Stack Navigation (`Templates`, `ChangePassword`, `AdminSettings`, `UserManagement`, `IncidentDetail`), badge `PROD`/`STG`/`DEV` · `xN` · `ESCALATED`, lọc môi trường, cấu hình SLA & Backup/Restore SQLite |

@@ -22,7 +22,8 @@ const { buildLiveIncidentAiContext, sanitizeAiPayloadText } = await import('../s
 const { sanitizeLogEntry, parseLog, normalizeEnvironment } = await import('../parser/normalizer.js');
 const { checkLogLineSingle, detectRuleBased } = await import('../anomaly-engine/rule-based/detector.js');
 const { computeHybridAnomalyScore } = await import('../anomaly-engine/index.js');
-const { replayPendingFallbackLogs } = await import('../storage/opensearch.js');
+const { replayPendingFallbackLogs, bulkIndexLogs, opensearchClient } = await import('../storage/opensearch.js');
+const { createBatchBuffer } = await import('../parser/batchBuffer.js');
 const { layLogDuPhongChuaDongBo, BACKUP_DIR } = await import('../database/sqlite.js');
 const { correlateAnomalyToIncident, checkAndEscalateOverdueIncidents } = await import('../search-api/incidentService.js');
 
@@ -861,4 +862,51 @@ test('Collector Redis-Offline Fallback: Lưu log dự phòng SQLite trả 202 kh
   } finally {
     delete collectorApp.locals.queueOverride;
   }
+});
+
+test('Parser Batch Buffer: Job chỉ hoàn thành sau khi lô đã lưu, log lưu lỗi thì job thất bại', async () => {
+  let finishSave;
+  const buffer = createBatchBuffer({
+    size: 2,
+    flushMs: 10_000,
+    saveBatch: () => new Promise((resolve) => { finishSave = resolve; })
+  });
+  const okLog = { hash_id: 'ok' };
+  const badLog = { hash_id: 'bad' };
+  let okDone = false;
+  const okJob = buffer.add(okLog).then(() => { okDone = true; });
+  const badJob = assert.rejects(buffer.add(badLog), /bad/);
+
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(okDone, false, 'Job không được hoàn thành khi lô chưa lưu xong');
+
+  finishSave([badLog]);
+  await Promise.all([okJob, badJob]);
+  assert.equal(okDone, true);
+
+  const timedBuffer = createBatchBuffer({ size: 10, flushMs: 10, saveBatch: async () => [] });
+  await timedBuffer.add({ hash_id: 'timer' });
+
+  const brokenBuffer = createBatchBuffer({ size: 1, flushMs: 10, saveBatch: async () => { throw new Error('storage down'); } });
+  await assert.rejects(brokenBuffer.add({ hash_id: 'x' }), /storage down/);
+});
+
+test('bulkIndexLogs: Trả về đúng log bị OpenSearch từ chối và coi log đã vào SQLite là đã lưu', async (t) => {
+  const ts = new Date().toISOString();
+  const logs = ['a', 'b'].map((k) => ({
+    hash_id: `bulk_${k}_${Date.now()}`, timestamp: ts, service_name: 'bulk-test', level: 'INFO', message: k
+  }));
+
+  const bulkMock = t.mock.method(opensearchClient, 'bulk', async () => ({
+    body: { items: [{ index: { status: 201 } }, { index: { status: 400, error: { type: 'mapper_parsing_exception' } } }] }
+  }));
+  const partial = await bulkIndexLogs(logs);
+  assert.deepEqual(partial.unsaved, [logs[1]]);
+  assert.equal(partial.indexed, 1);
+
+  bulkMock.mock.mockImplementation(async () => { throw new Error('ECONNREFUSED'); });
+  t.mock.method(opensearchClient, 'index', async () => { throw new Error('ECONNREFUSED'); });
+  const offline = await bulkIndexLogs(logs);
+  assert.equal(offline.fallback, true);
+  assert.deepEqual(offline.unsaved, []);
 });

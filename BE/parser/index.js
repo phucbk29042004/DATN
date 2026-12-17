@@ -2,6 +2,7 @@ import { Worker } from 'bullmq';
 import dotenv from 'dotenv';
 import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
 import { parseLog, sanitizeLogEntry } from './normalizer.js';
+import { createBatchBuffer } from './batchBuffer.js';
 import { bulkIndexLogs } from '../storage/opensearch.js';
 import { checkLogLineSingle, refreshDynamicKeywords } from '../anomaly-engine/rule-based/detector.js';
 import { runAnomalyDetection, computeHybridAnomalyScore } from '../anomaly-engine/index.js';
@@ -14,20 +15,12 @@ console.log('[Parser Worker] Đang khởi tạo Worker lắng nghe hàng đợi 
 const BULK_SIZE = 10;         // Số log tối đa trước khi flush
 const BULK_FLUSH_MS = 2000;   // Thời gian chờ tối đa trước khi flush (2 giây)
 
-let logBuffer = [];
-let flushTimer = null;
-
 /**
- * Flush toàn bộ buffer hiện tại vào OpenSearch bằng Bulk API.
- * Sau đó broadcast từng log lên Socket.IO.
+ * Phân tích bất thường rồi ghi cả lô vào OpenSearch bằng Bulk API.
+ * Sau đó broadcast các log đã lưu lên Socket.IO.
+ * Trả về các log không lưu được để job tương ứng được BullMQ thử lại.
  */
-async function flushBuffer() {
-  if (logBuffer.length === 0) return;
-
-  const batch = logBuffer.splice(0, logBuffer.length); // Lấy hết và reset buffer
-  clearTimeout(flushTimer);
-  flushTimer = null;
-
+async function saveBatch(batch) {
   // Đồng bộ từ khóa cảnh báo động và chạy phân tích 3 tầng trước khi ghi OpenSearch & broadcast
   try {
     await refreshDynamicKeywords();
@@ -65,34 +58,23 @@ async function flushBuffer() {
     console.warn(`[Anomaly Engine] Batch detection error: ${err.message}`);
   }
 
-  const { indexed, errors, fallback } = await bulkIndexLogs(batch);
+  const { indexed, errors, fallback, unsaved } = await bulkIndexLogs(batch);
   console.log(`[Parser Worker] Bulk flush: ${indexed} indexed, ${errors} errors, fallback=${fallback}`);
 
   // Broadcast từng log lên Frontend qua Redis Pub/Sub (Search API Socket.IO lắng nghe)
   for (const log of batch) {
+    if (unsaved.includes(log)) continue;
     try {
       redisPub.publish(REALTIME_LOG_CHANNEL, JSON.stringify(log));
     } catch (err) {
       console.warn('[Parser Worker] Lỗi publish realtime log qua Redis:', err.message);
     }
   }
+
+  return unsaved;
 }
 
-/**
- * Thêm 1 log vào buffer. Flush ngay nếu đủ BULK_SIZE,
- * hoặc đặt timer để flush sau BULK_FLUSH_MS.
- */
-function addToBuffer(normalizedLog) {
-  logBuffer.push(normalizedLog);
-
-  if (logBuffer.length >= BULK_SIZE) {
-    // Buffer đủ lớn → flush ngay lập tức
-    flushBuffer();
-  } else if (!flushTimer) {
-    // Đặt timer flush trễ để không chờ quá lâu khi log thưa
-    flushTimer = setTimeout(flushBuffer, BULK_FLUSH_MS);
-  }
-}
+const logBuffer = createBatchBuffer({ size: BULK_SIZE, flushMs: BULK_FLUSH_MS, saveBatch });
 
 // --- BullMQ Worker ---
 export const logParserWorker = new Worker(
@@ -126,19 +108,19 @@ export const logParserWorker = new Worker(
       }
     }
 
-    // 3. Đưa vào buffer — Bulk API sẽ ghi vào OpenSearch khi buffer đầy hoặc timer hết
+    // 3. Đưa vào buffer và chờ lô được lưu xong — job chỉ hoàn thành khi log đã nằm trong OpenSearch/SQLite
     try {
-      addToBuffer(normalizedLog);
-      console.log(`[Parser Worker] Buffered job ${job.id} (Hash: ${normalizedLog.hash_id}) — buffer: ${logBuffer.length}/${BULK_SIZE} | anomaly: ${normalizedLog.is_anomaly || false}`);
+      await logBuffer.add(normalizedLog);
+      console.log(`[Parser Worker] Saved job ${job.id} (Hash: ${normalizedLog.hash_id}) | anomaly: ${normalizedLog.is_anomaly || false}`);
     } catch (err) {
-      console.error(`[Parser Worker Error] Fail to buffer job ${job.id}:`, err.message);
+      console.error(`[Parser Worker Error] Fail to save job ${job.id}:`, err.message);
       // Ném lỗi để BullMQ kích hoạt cơ chế retry với backoff
       throw err;
     }
   },
   {
     connection: redisConnection,
-    concurrency: 5, // Xử lý song song 5 jobs một lúc
+    concurrency: BULK_SIZE * 2, // Phải >= BULK_SIZE: mỗi job chờ lô lưu xong nên ít hơn sẽ không bao giờ đầy lô
   }
 );
 
@@ -153,7 +135,7 @@ logParserWorker.on('failed', (job, err) => {
 // Đảm bảo flush buffer khi process tắt (graceful shutdown)
 process.on('SIGTERM', async () => {
   console.log('[Parser Worker] SIGTERM nhận được — đang flush buffer...');
-  await flushBuffer();
+  await logBuffer.flush();
   await logParserWorker.close();
   process.exit(0);
 });

@@ -2,6 +2,32 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [17/12/2026 23:46] — Bổ Sung Hướng Dẫn Graphify Vào `CLAUDE.md`
+- **Loại**: Cập nhật tài liệu hướng dẫn AI Agent
+- **File**: `CLAUDE.md`, `tiendo.md`
+- **Mô tả**: Thêm cách truy vấn graphify (từ khóa tiếng Anh/tên hàm, `explain`, `path`, xử lý `TRUNCATED`), lưu ý đồ thị không chứa `.md` và đường dẫn tới skill `/graphify`.
+- **Kết quả**: Đã chạy thử các lệnh ví dụ trên đồ thị hiện tại.
+
+### [17/12/2026 23:43] — Tạo `CLAUDE.md` Cho Claude Code
+- **Loại**: Bổ sung tài liệu hướng dẫn AI Agent
+- **File**: `CLAUDE.md`, `tiendo.md`
+- **Mô tả**: Tự nạp `rule.md` và `graphify.md`; thêm giới thiệu dự án, cấu trúc, luồng dữ liệu, lệnh thường dùng, điểm dễ làm hỏng và danh mục tài liệu.
+- **Kết quả**: Đã đối chiếu cổng và lệnh với code thực tế.
+
+### [17/12/2026 23:36] — Sửa Lỗi Mất Log Khi Parser Worker Bị Sập Giữa Lô
+- **Loại**: Khắc phục lỗi mất dữ liệu (Backend)
+- **File**: `BE/parser/index.js`, `BE/parser/batchBuffer.js`, `BE/storage/opensearch.js`, `BE/tests/api_security.test.js`, `kientruchethong.md`, `tiendo.md`
+- **Mô tả**:
+  1. Job BullMQ chỉ hoàn thành sau khi lô đã lưu vào OpenSearch/SQLite; lưu lỗi thì job thất bại để BullMQ thử lại (tối đa 3 lần). Tăng `concurrency` `5` → `20` để lô vẫn đủ 10 log.
+  2. `bulkIndexLogs()` trả thêm `unsaved` (log chưa nằm trong cả OpenSearch lẫn SQLite).
+- **Kết quả**: `BE npm test` đạt **21/21 pass**. Tắt ngang parser với 25 log (Redis thật, OpenSearch giả lập): code cũ mất `25/25`, code mới giữ đủ `25/25`, không ghi trùng, phục hồi sau khoảng `64 giây`.
+
+### [12/12/2026 09:47] — Tạo `BE/requirements.txt` Cho ML API & Huấn Luyện Mô Hình
+- **Loại**: Bổ sung danh sách thư viện Python chuẩn theo hồ sơ nộp ĐATN
+- **File**: `BE/requirements.txt`, `README.md`, `tiendo.md`
+- **Mô tả**: Tạo `BE/requirements.txt` liệt kê 6 thư viện dùng trực tiếp trong `ml_api.py` và `train_and_evaluate.py` (`fastapi`, `uvicorn`, `pydantic`, `scikit-learn`, `joblib`, `numpy`) kèm ghi chú phiên bản kiểm chứng trên Python 3.14; bổ sung lệnh `pip install -r requirements.txt` vào `README.md`.
+- **Kết quả**: Xác minh import đủ 6 gói thành công trên môi trường Python hiện tại.
+
 ### [12/12/2026 09:20] — Đồng Bộ Hóa Toàn Bộ Tài Liệu `.md` Theo Hệ Thống Thực Tế
 - **Loại**: Cập nhật tài liệu dự án (`README.md`, `nghiepvu.md`, `PROJECT_CONTEXT.md`, `Mobile/README.md`, `kientruchethong.md`)
 - **File**: `README.md`, `nghiepvu.md`, `PROJECT_CONTEXT.md`, `Mobile/README.md`, `kientruchethong.md`, `tiendo.md`
@@ -141,38 +167,3 @@
   5. Chi tiết Bản Đồ Nhiệt: Bổ sung `GET /api/v1/anomalies/heatmap/logs` và gọi API trực tiếp khi bấm ô Heatmap trên Web & Mobile.
 - **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules** (`7.29s`), Mobile `esbuild` JSX 4 file 0 lỗi.
 
-### [02/12/2026 09:48] — Gỡ Xuất CSV, Badge Tin Chưa Đọc Theo Người Gửi, Tăng Tông Viền & Chuẩn Hóa Văn Bản Audit Log
-- **Loại**: Nâng cấp trải nghiệm UI/UX, Chat & Dữ liệu Audit Log (Web + Backend + Mobile)
-- **File**: `FE/src/App.jsx`, `FE/src/i18n.js`, `FE/src/index.css`, `FE/src/custom_styles.css`, `FE/src/components/{AdminSettingsModal,CronTab,SreMessengerModal,TabHelpModal}.jsx`, `BE/search-api/index.js`, `BE/tests/api_security.test.js`, `Mobile/src/theme/colors.js`, `Mobile/src/context/AuthContext.js`, `Mobile/src/navigation/RootNavigator.js`, `Mobile/src/components/{CustomTabBar,SreMessengerModal}.js`, `Mobile/src/screens/chat/SreChatScreen.js`, `Mobile/src/screens/home/DashboardScreen.js`, `tiendo.md`
-- **Mô tả**:
-  1. Gỡ bỏ hoàn toàn tính năng xuất `.csv` trên Web (`App.jsx`, `AdminSettingsModal.jsx`, `TabHelpModal.jsx`, `i18n.js`), endpoint `/api/v1/export/csv` (`BE/search-api/index.js`) và test CSV tương ứng, giữ nguyên xuất Excel `.xlsx`.
-  2. Badge chưa đọc theo từng người gửi trong `Kênh trao đổi SRE` (`App.jsx`, `SreMessengerModal.jsx`, `AuthContext.js`, `RootNavigator.js`, `SreChatScreen.js`, `DashboardScreen.js`, `CustomTabBar.js`, `Mobile/SreMessengerModal.js`): lưu `unreadByPeer`, hiện số tin chưa đọc trên từng hội thoại và chỉ xóa khi mở đúng cuộc trò chuyện.
-  3. Tăng độ đậm viền tab, bảng, card, modal và input thêm 1 tông (`FE/src/index.css`, `FE/src/custom_styles.css`, `Mobile/src/theme/colors.js`).
-  4. Chuẩn hóa `hanh_dong` trong `/api/v1/audit/logs` (`BE/search-api/index.js`) trả về câu tiếng Việt (không trả mã `LOGIN_SUCCESS`), đồng bộ `mapAuditAction` (`FE/src/i18n.js`) và màu badge/tìm kiếm (`FE/src/components/CronTab.jsx`).
-- **Kết quả**: `BE npm test` đạt **14/14 pass**, `FE vite build` đạt **2341 modules**, Mobile `esbuild` JSX 7 file 0 lỗi.
-
-### [01/12/2026 11:30] — Chuẩn Hóa Ngôn Ngữ Giao Diện & API Toàn Hệ Thống (Web + Backend + Mobile)
-- **Loại**: Chuẩn hóa ngôn ngữ Việt / Anh theo bảng thuật ngữ thống nhất
-- **File**: Nhóm Web (`FE/src/i18n.js`, `FE/src/App.jsx` và 14 component); Nhóm Backend (`BE/search-api/*`, `BE/tests/api_security.test.js`); Nhóm Mobile (`Mobile/src/*` 16 file), `tiendo.md`
-- **Mô tả**:
-  1. Web (`FE/src`): Chuẩn hóa toàn bộ `i18n.js`, `App.jsx` và 14 component sang hai chế độ VI/EN thuần khiết; định dạng ngày giờ & số theo locale `lang`, thêm tooltip giải thích `P1/P2/P3`, ẩn nhãn `ADMIN/VIEWER` thô.
-  2. Backend (`BE/search-api`): Làm sạch nội dung cảnh báo Discord/Email, Daily Digest và lỗi API sang tiếng Việt thuần; đổi tiêu đề cột CSV sang tiếng Việt kèm UTF-8 BOM (`BE/search-api/index.js`) và cập nhật kiểm thử tương ứng trong `BE/tests/api_security.test.js`.
-  3. Mobile (`Mobile/src`): Làm sạch toàn bộ 16 màn hình/component sang tiếng Việt thuần theo bảng thuật ngữ (Quản trị viên / Người xem, Thông tin / Chú ý / Lỗi / Nghiêm trọng, giữ nguyên `Log`, `Pipeline`, `Collector`, `Parser Worker`).
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.91s`), Mobile `esbuild` JSX 16 file 0 lỗi; đã commit riêng 3 nhóm Web / Backend / Mobile.
-
-### [01/12/2026 10:23] — Bổ Sung Fallback Trích Xuất `Top Mẫu Log (Drain Mining)` Trong `Biểu Đồ Phân Tích`
-- **Loại**: Khắc phục dữ liệu trống card `Top Mẫu Log` khi thiếu field `.keyword` (`getAnomalyAnalytics`)
-- **File**: `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `browser_test_issues.md`, `tiendo.md`
-- **Mô tả**:
-  1. Trong `getAnomalyAnalytics` (`opensearchQueries.js`): Khi `aggs.top_templates.templates.buckets` rỗng nhưng `totalLogs > 0`, tự động truy vấn tối đa 250 log thô khớp bộ lọc (`from/to/service/level`) để trích xuất 8 mẫu nổi bật qua `buildTemplatesFromLogs(rawHits, 8)` (và fallback `getDrainTemplates({ size: 8 })`), đồng bộ dữ liệu cho cả Web và Mobile.
-  2. Bổ sung assertion kiểm tra luồng fallback này trong `BE/tests/api_security.test.js`.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**; đã khởi động Redis/OpenSearch/BE/FE (`browser` subagent chưa gắn được vào Chrome do tắt `remote-debugging`).
-
-### [30/11/2026 23:24] — Hoàn Thiện Nút `Pause/Resume`, Chống Đè Nút Gửi SRE Chat, Sửa i18n `EN` & Xác Minh E2E Toàn Hệ Thống
-- **Loại**: Khắc phục lỗi chức năng E2E & Kiểm thử hồi quy trình duyệt (`functional_e2e_fixes_plan.md`)
-- **File**: `FE/src/App.jsx`, `FE/src/components/SreMessengerModal.jsx`, `FE/src/components/AiAssistant.jsx`, `browser_test_issues.md`, `tiendo.md`
-- **Mô tả**:
-  1. `Pause / Resume` (`App.jsx`): Thêm `#btn-pause-realtime` và `#btn-pause-anomalies` kèm bộ đệm `+N mới` giúp đóng băng bảng log/sự cố khi đang mở chi tiết, thêm ghi chú hoặc phân công xử lý.
-  2. SRE Chat & AI Bubble (`SreMessengerModal.jsx`, `AiAssistant.jsx`): Điều chỉnh chiều cao tab chat `calc(100vh - 165px)` tránh `.ai-fab` đè nút `Send`; sửa hiển thị thẻ log đính kèm `[service || service_name || 'unknown']` hết `[]` rỗng và hoàn thiện các chuỗi `EN` còn sót trên tab `Tổng quan` / `Sự cố`.
-  3. Restart Backend `:5000` & Kiểm thử E2E (`browser` subagent): Xác minh `19,087+` log thực trên `Tổng quan`, `6h` (`19,680`), `24h` (`19,715`), `7d` (`38,418`), `Tìm Kiếm Log` (`19,865`), `12 TEMPLATES`, nhãn trục X `DD-MM HH:mm` rõ nét, cùng thao tác Ghi chú / Assignee thành công cho cả `admin` và `viewer`.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.65s`), E2E trình duyệt `175` requests `0` lỗi HTTP `4xx/5xx`, `0` JS Console errors.
