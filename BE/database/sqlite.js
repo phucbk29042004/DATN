@@ -24,7 +24,16 @@ if (!fs.existsSync(dbDir)) {
 const db = new Database(DB_PATH);
 
 // Tối ưu hóa hiệu năng và toàn vẹn dữ liệu
-db.pragma('journal_mode = WAL');
+// SQLite không tự chờ khóa khi chuyển sang WAL, nên phải thử lại nếu dịch vụ khác đang khởi tạo cùng CSDL
+for (let attempt = 1; ; attempt++) {
+  try {
+    db.pragma('journal_mode = WAL');
+    break;
+  } catch (err) {
+    if (err.code !== 'SQLITE_BUSY' || attempt >= 50) throw err;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
 db.pragma('foreign_keys = ON');
 
 /**
@@ -162,10 +171,13 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_thong_bao_user ON thong_bao(LOWER(nguoi_nhan), da_doc, thoi_gian_tao);
   `;
 
-  db.exec(schema);
-  ensureSchemaMigrations();
-  seedInitialData();
-  migrateOldIncidentsFile();
+  // Nhiều dịch vụ khởi động cùng lúc trên CSDL mới: giữ khóa ghi để chỉ một tiến trình tạo bảng và dữ liệu mặc định
+  db.transaction(() => {
+    db.exec(schema);
+    ensureSchemaMigrations();
+    seedInitialData();
+    migrateOldIncidentsFile();
+  }).immediate();
 }
 
 /**

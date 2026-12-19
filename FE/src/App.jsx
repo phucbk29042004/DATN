@@ -48,6 +48,14 @@ const LEVEL_COLORS = {
   INFO: '#3b82f6', WARN: '#f59e0b', ERROR: '#ef4444', FATAL: '#dc2626'
 };
 
+// Trạng thái thật của từng thành phần từ /pipeline/health: xanh = chạy, đỏ = ngừng, xám = chưa có dữ liệu
+function getServiceHealth(service, okDesc, isVi) {
+  if (service?.status === 'OK') return { status: 'OK', color: '#10b981', desc: okDesc };
+  if (service?.status === 'DOWN') return { status: 'DOWN', color: '#ef4444', desc: isVi ? 'Ngừng hoạt động' : 'Stopped' };
+  if (service?.status === 'IDLE') return { status: 'IDLE', color: '#9ca3af', desc: isVi ? 'Chưa có log mới' : 'No recent logs' };
+  return { status: 'UNKNOWN', color: '#9ca3af', desc: isVi ? 'Chưa có dữ liệu' : 'No data' };
+}
+
 // ── Vietnamese DateTime Helpers ───────────────────────────────────────────────
 function formatVnDateTime(timestamp) {
   if (!timestamp) return '—';
@@ -310,6 +318,17 @@ export default function App() {
   const [pipelineHealth, setPipelineHealth] = useState(null);
   const [pipelineHealthLoading, setPipelineHealthLoading] = useState(false);
 
+  const collectorHealth = getServiceHealth(pipelineHealth?.collector, `${pipelineHealth?.throughput?.currentLogsPerSec || 0} log/s`, isVi);
+  const parserHealth = getServiceHealth(pipelineHealth?.parser, `~${pipelineHealth?.latency?.avgLatencyMs || 0}ms`, isVi);
+
+  const sourceHealth = getServiceHealth(pipelineHealth?.sources, isVi ? 'Hoạt động' : 'Active', isVi);
+  const redisHealth = getServiceHealth(
+    pipelineHealth?.redis && { status: pipelineHealth.redis.status === 'connected' ? 'OK' : 'DOWN' },
+    `${pipelineHealth?.queue?.active || 0} ${isVi ? 'đang xử lý' : 'active'}`,
+    isVi
+  );
+  const storageHealth = getServiceHealth(pipelineHealth?.opensearch, isVi ? 'Sẵn sàng' : 'Ready', isVi);
+
   const fetchPipelineHealth = useCallback(async (showToast = false) => {
     setPipelineHealthLoading(true);
     try {
@@ -324,6 +343,7 @@ export default function App() {
         throw new Error(isVi ? 'Không thể tải trạng thái pipeline' : 'Unable to load pipeline status');
       }
     } catch (err) {
+      setPipelineHealth(null);
       if (showToast) {
         addToast(err.message || (isVi ? 'Lỗi khi cập nhật trạng thái pipeline' : 'Failed to refresh pipeline status'), 'error');
       }
@@ -1348,13 +1368,15 @@ export default function App() {
     fetchKpiStats();
     fetchStats();
     fetchMaintenance();
+    fetchPipelineHealth();
     const interval = setInterval(() => {
       fetchKpiStats();
       fetchStats();
       fetchMaintenance();
+      fetchPipelineHealth();
     }, 15000); // Refresh mỗi 15s
     return () => clearInterval(interval);
-  }, [currentUser?.username, fetchKpiStats, fetchStats, fetchMaintenance]);
+  }, [currentUser?.username, fetchKpiStats, fetchStats, fetchMaintenance, fetchPipelineHealth]);
 
   // ── Fetch Anomalies (khi chuyển tab) ────────────────────────────────────
   const fetchAnomalies = useCallback(async () => {
@@ -2370,8 +2392,8 @@ export default function App() {
                   </div>
                   <div className="pipeline-health-summary-grid">
                     {[
-                      { label: 'Collector', status: 'OK', color: '#10b981', desc: isVi ? 'Cổng 4000' : 'Port 4000' },
-                      { label: 'Parser Worker', status: 'OK', color: '#10b981', desc: isVi ? 'Hàng đợi BullMQ' : 'BullMQ Queue' },
+                      { label: 'Collector', ...getServiceHealth(pipelineHealth?.collector, isVi ? 'Cổng 4000' : 'Port 4000', isVi) },
+                      { label: 'Parser Worker', ...getServiceHealth(pipelineHealth?.parser, isVi ? 'Hàng đợi BullMQ' : 'BullMQ Queue', isVi) },
                       { label: 'OpenSearch', status: kpiStats.total_logs_24h > 0 && kpiStats.data_source !== 'fallback' ? 'OK' : 'WARN', color: kpiStats.total_logs_24h > 0 && kpiStats.data_source !== 'fallback' ? '#10b981' : '#f59e0b', desc: `${formatNumberByLang(kpiStats.total_logs_24h, lang)} ${isVi ? 'log' : 'logs'}` },
                     ].map(({ label, status, color, desc }) => (
                       <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.65rem 0.85rem', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
@@ -3935,7 +3957,7 @@ export default function App() {
                         {isVi ? 'Hạ Tầng Pipeline Xử Lý Dữ Liệu Lớn' : 'Big Data Pipeline Infrastructure'}
                       </h3>
                       <span className={`badge ${pipelineHealth?.status === 'HEALTHY' ? 'badge-info' : 'badge-warn'}`} style={{ fontSize: '0.75rem', fontWeight: 700 }}>
-                        {mapHealthStatus(pipelineHealth?.status || 'HEALTHY', lang)}
+                        {mapHealthStatus(pipelineHealth?.status, lang)}
                       </span>
                     </div>
                     <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
@@ -3985,8 +4007,8 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isVi ? '1. Nguồn Log' : '1. Log Sources'}</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>Microservices / Syslog</div>
-                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> {isVi ? 'Hoạt động' : 'Active'}
+                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: sourceHealth.color, fontWeight: 600 }}>
+                      {sourceHealth.status === 'OK' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {sourceHealth.desc}
                     </div>
                   </div>
 
@@ -3997,8 +4019,8 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>2. Collector</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Thu nạp Fluent Bit' : 'Fluent Bit Ingest'}</div>
-                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> {pipelineHealth?.throughput?.currentLogsPerSec || 0} log/s
+                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: collectorHealth.color, fontWeight: 600 }}>
+                      {collectorHealth.status === 'OK' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {collectorHealth.desc}
                     </div>
                   </div>
 
@@ -4009,8 +4031,8 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isVi ? '3. Hàng Đợi Redis' : '3. Redis Queue'}</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Bộ đệm BullMQ' : 'BullMQ Buffer'}</div>
-                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> {pipelineHealth?.queue?.active || 0} {isVi ? 'đang xử lý' : 'active'}
+                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: redisHealth.color, fontWeight: 600 }}>
+                      {redisHealth.status === 'OK' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {redisHealth.desc}
                     </div>
                   </div>
 
@@ -4021,8 +4043,8 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>4. {isVi ? 'Bộ Bóc Tách Drain' : 'Drain Parser'}</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Mẫu log & Bất thường' : 'Template & Anomaly'}</div>
-                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> ~{pipelineHealth?.latency?.avgLatencyMs || 0}ms
+                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: parserHealth.color, fontWeight: 600 }}>
+                      {parserHealth.status === 'OK' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {parserHealth.desc}
                     </div>
                   </div>
 
@@ -4033,8 +4055,8 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isVi ? '5. Kho Lưu Trữ' : '5. Storage'}</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>{isVi ? 'Cụm OpenSearch' : 'OpenSearch Cluster'}</div>
-                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>
-                      <CheckCircle2 size={12} /> {isVi ? 'Sẵn sàng' : 'Ready'}
+                    <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: storageHealth.color, fontWeight: 600 }}>
+                      {storageHealth.status === 'OK' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {storageHealth.desc}
                     </div>
                   </div>
                 </div>
@@ -4109,8 +4131,10 @@ export default function App() {
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px' }}>
                       <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{isVi ? 'Cụm bộ nhớ Redis:' : 'Redis In-Memory:'}</span>
-                      <span style={{ fontWeight: 600, color: '#10b981' }}>
-                        {pipelineHealth?.redis?.host || '127.0.0.1'}:{pipelineHealth?.redis?.port || 6379} ({isVi ? 'Đã kết nối' : 'Connected'})
+                      <span style={{ fontWeight: 600, color: redisHealth.color }}>
+                        {pipelineHealth?.redis
+                          ? `${pipelineHealth.redis.host}:${pipelineHealth.redis.port} (${redisHealth.status === 'OK' ? (isVi ? 'Đã kết nối' : 'Connected') : (isVi ? 'Mất kết nối' : 'Disconnected')})`
+                          : redisHealth.desc}
                       </span>
                     </div>
                   </div>

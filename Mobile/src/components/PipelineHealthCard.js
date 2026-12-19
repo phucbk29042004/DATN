@@ -9,17 +9,17 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
   const services = [
     {
       name: 'Collector',
-      status: healthData?.collector?.status || 'OK',
+      status: healthData?.collector?.status,
       desc: 'Cổng 4000',
     },
     {
       name: 'Parser Worker',
-      status: healthData?.parser?.status || 'OK',
+      status: healthData?.parser?.status,
       desc: 'Hàng đợi BullMQ',
     },
     {
       name: 'OpenSearch',
-      status: healthData?.opensearch?.status || 'OK',
+      status: healthData?.opensearch?.status,
       desc: 'Cụm 9200',
     },
   ];
@@ -42,6 +42,7 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
       <View style={styles.grid}>
         {services.map((s) => {
           const isOk = s.status === 'OK';
+          const isDown = s.status === 'DOWN';
           return (
             <View
               key={s.name}
@@ -54,14 +55,14 @@ export default function PipelineHealthCard({ healthData, onOpenDetails }) {
                 {isOk ? (
                   <CheckCircle2 size={13} color={colors.success} />
                 ) : (
-                  <AlertCircle size={13} color={colors.warning} />
+                  <AlertCircle size={13} color={isDown ? colors.danger : colors.textMuted} />
                 )}
                 <Text style={[styles.serviceName, { color: colors.text }]} numberOfLines={1}>
                   {s.name}
                 </Text>
               </View>
               <Text style={[styles.serviceDesc, { color: colors.textMuted }]} numberOfLines={1}>
-                {s.desc}
+                {isOk ? s.desc : isDown ? 'Ngừng hoạt động' : 'Chưa có dữ liệu'}
               </Text>
             </View>
           );

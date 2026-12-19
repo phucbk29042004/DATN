@@ -80,7 +80,7 @@ export default function DashboardScreen({ navigation }) {
 
       if (kpiRes) setKpi(kpiRes);
       if (statsRes) setStats(statsRes);
-      if (healthRes) setHealthData(healthRes);
+      setHealthData(healthRes);
       if (logsRes?.logs) setRecentLogs(logsRes.logs);
 
       if (isUserAction) {
@@ -184,6 +184,9 @@ export default function DashboardScreen({ navigation }) {
     await fetchDashboardData(true);
     setRefreshing(false);
   };
+
+  const getServiceColor = (service) =>
+    service?.status === 'OK' ? colors.success : service?.status === 'DOWN' ? colors.danger : colors.textMuted;
 
   // Tính throughput logs/phút từ over_time hoặc kpi
   const getLogsPerMinute = () => {
@@ -512,21 +515,21 @@ export default function DashboardScreen({ navigation }) {
               <View style={[styles.healthItem, { borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.healthItemTitle, { color: colors.text }]}>1. Trạng Thái Hệ Thống Tổng Thể</Text>
                 <Text style={[styles.healthItemStatus, { color: healthData?.status === 'DEGRADED' ? colors.danger : healthData?.status === 'WARNING' ? colors.warning : colors.success }]}>
-                  • {healthData?.status ? `Trạng thái: ${HEALTH_LABELS_VI[healthData.status] || healthData.status} | Thông lượng: ${healthData.throughput_per_sec ?? 0} log/s | Độ trễ: ${healthData.avg_latency_ms ?? 0} ms` : 'Đang chờ dữ liệu từ máy chủ...'}
+                  • {healthData?.status ? `Trạng thái: ${HEALTH_LABELS_VI[healthData.status] || healthData.status} | Thông lượng: ${healthData.throughput?.currentLogsPerSec ?? 0} log/s | Độ trễ: ${healthData.latency?.avgLatencyMs ?? 0} ms` : 'Đang chờ dữ liệu từ máy chủ...'}
                 </Text>
               </View>
 
               <View style={[styles.healthItem, { borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.healthItemTitle, { color: colors.text }]}>2. Parser Worker (BullMQ + Redis)</Text>
-                <Text style={[styles.healthItemStatus, { color: healthData?.redis_connected === false ? colors.danger : colors.success }]}>
-                  • {healthData?.queue ? `Chờ: ${healthData.queue.waiting ?? 0} | Đang xử lý: ${healthData.queue.active ?? 0} | Hoàn tất: ${healthData.queue.completed ?? 0} | Lỗi: ${healthData.queue.failed ?? 0}` : 'Chưa kết nối được hàng đợi Redis'}
+                <Text style={[styles.healthItemStatus, { color: getServiceColor(healthData?.parser) }]}>
+                  • {!healthData ? 'Đang chờ dữ liệu từ máy chủ...' : healthData.redis?.status !== 'connected' ? 'Chưa kết nối được hàng đợi Redis' : healthData.parser?.status === 'DOWN' ? `Parser Worker đang ngừng | Chờ: ${healthData.queue?.waiting ?? 0}` : `Chờ: ${healthData.queue.waiting ?? 0} | Đang xử lý: ${healthData.queue.active ?? 0} | Hoàn tất: ${healthData.queue.completed ?? 0} | Lỗi: ${healthData.queue.failed ?? 0}`}
                 </Text>
               </View>
 
               <View style={[styles.healthItem, { borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.healthItemTitle, { color: colors.text }]}>3. OpenSearch & Bộ Đệm Dự Phòng SQLite</Text>
-                <Text style={[styles.healthItemStatus, { color: healthData?.opensearch_connected === false ? colors.warning : colors.success }]}>
-                  • {healthData?.opensearch_connected ? 'Cụm OpenSearch đang trực tuyến (cổng 9200)' : 'OpenSearch ngoại tuyến — Đang dùng bộ đệm dự phòng'}
+                <Text style={[styles.healthItemStatus, { color: getServiceColor(healthData?.opensearch) }]}>
+                  • {!healthData?.opensearch ? 'Đang chờ dữ liệu từ máy chủ...' : healthData.opensearch.status === 'OK' ? 'Cụm OpenSearch đang trực tuyến (cổng 9200)' : 'OpenSearch ngoại tuyến — Đang dùng bộ đệm dự phòng'}
                 </Text>
               </View>
             </View>

@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import http from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const testDbPath = path.join(os.tmpdir(), `logpulse_test_${Date.now()}_${process.pid}.sqlite`);
 process.env.NODE_ENV = 'test';
@@ -18,6 +20,7 @@ const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, ge
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
 const { stopCronJobs, buildDailyDigestEmailHtml, cronConfig, loadCronConfigFromSqlite } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml, normalizeDeduplicationPattern, checkDeduplication, getEffectiveCooldownMs, markChannelAlertSent, resetAlertBackoff } = await import('../search-api/alertService.js');
+const { getPipelineHealth, recordPipelineLog } = await import('../search-api/pipelineMetrics.js');
 const { buildTemplatesFromLogs, getTimelineConfig, getLogStats } = await import('../search-api/opensearchQueries.js');
 const { buildLiveIncidentAiContext, sanitizeAiPayloadText } = await import('../search-api/aiService.js');
 const { sanitizeLogEntry, parseLog, normalizeEnvironment } = await import('../parser/normalizer.js');
@@ -30,6 +33,7 @@ const { createErrorRateTracker } = await import('../anomaly-engine/statistical/d
 const { layLogDuPhongChuaDongBo, BACKUP_DIR } = await import('../database/sqlite.js');
 const { correlateAnomalyToIncident, checkAndEscalateOverdueIncidents } = await import('../search-api/incidentService.js');
 
+const execFileAsync = promisify(execFile);
 let apiBaseUrl;
 let collectorServer;
 let collectorBaseUrl;
@@ -252,6 +256,66 @@ test('Pipeline Health: Trả về 0ms thay vì số giả lập cứng khi chưa
   });
   assert.equal(res.status, 200);
   assert.equal(res.body.latency.avgLatencyMs, 0);
+});
+
+test('SQLite: nhiều dịch vụ khởi động cùng lúc trên CSDL mới không bị lỗi trùng tài khoản', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logpulse_init_'));
+  const script = "const { default: db } = await import('./database/sqlite.js'); console.log('users=' + db.prepare('SELECT COUNT(*) AS c FROM nguoi_dung').get().c);";
+  try {
+    const runs = await Promise.all(Array.from({ length: 4 }, () => execFileAsync(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { env: { ...process.env, SQLITE_DB_PATH: path.join(dir, 'moi.sqlite') } }
+    )));
+    for (const { stdout } of runs) assert.match(stdout, /users=2/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Pipeline Health: Phản ánh đúng Collector, Parser Worker và OpenSearch đang chạy hay ngừng', async (t) => {
+  let collectorUp = true;
+  let workers = 1;
+  let openSearchUp = true;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'http://localhost:4000/health');
+    if (!collectorUp) throw new Error('ECONNREFUSED');
+    return { ok: true };
+  });
+  t.mock.method(opensearchClient, 'ping', async () => {
+    if (!openSearchUp) throw new Error('Connection Error');
+  });
+  t.mock.method(rawLogsQueue, 'getJobCounts', async () => ({ waiting: 0, active: 0, completed: 0, failed: 0, delayed: 0 }));
+  t.mock.method(rawLogsQueue, 'getWorkersCount', async () => workers);
+  const originalStatus = redisConnection.status;
+  redisConnection.status = 'ready';
+  try {
+    const healthy = await getPipelineHealth();
+    assert.equal(healthy.status, 'HEALTHY');
+    assert.deepEqual([healthy.collector.status, healthy.parser.status, healthy.opensearch.status], ['OK', 'OK', 'OK']);
+
+    openSearchUp = false;
+    assert.equal((await getPipelineHealth()).status, 'DEGRADED', 'OpenSearch ngừng thì trạng thái chung không được là ổn định');
+
+    recordPipelineLog({});
+    assert.equal((await getPipelineHealth()).sources.status, 'OK');
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61 * 1000 });
+    assert.equal((await getPipelineHealth()).sources.status, 'IDLE', 'Quá 60 giây không có log thì nguồn log không còn hoạt động');
+    t.mock.timers.reset();
+
+    collectorUp = false;
+    workers = 0;
+    const stopped = await getPipelineHealth();
+    assert.equal(stopped.status, 'DEGRADED');
+    assert.match(stopped.message, /Collector, Parser Worker, OpenSearch/);
+    assert.deepEqual([stopped.collector.status, stopped.parser.status, stopped.opensearch.status], ['DOWN', 'DOWN', 'DOWN']);
+
+    workers = 1;
+    redisConnection.status = 'end';
+    assert.equal((await getPipelineHealth()).parser.status, 'DOWN', 'Redis mất kết nối thì Parser không thể xử lý log');
+  } finally {
+    redisConnection.status = originalStatus;
+  }
 });
 
 test('Alert Config: Kế thừa SMTP / Receiver Email từ env khi SQLite rỗng', () => {

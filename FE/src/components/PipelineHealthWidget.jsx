@@ -157,7 +157,7 @@ export default function PipelineHealthWidget({ isOpen, onClose, lang, addToast }
             <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
               <li><strong>Redis AOF:</strong> {isVi ? 'Đệm hàng đợi bền vững chống mất dữ liệu khi khởi động lại.' : 'Persistent queue via Redis AOF.'}</li>
               <li><strong>Backpressure & Bulk Index:</strong> {isVi ? 'Gom bộ đệm 10 log/lô trước khi nạp OpenSearch.' : 'Buffer 10 logs/batch to maximize bulk throughput.'}</li>
-              <li><strong>Worker Concurrency:</strong> {isVi ? '5 luồng xử lý song song, thử lại tự động theo chu kỳ giãn.' : '5 parallel workers with exponential retry backoff.'}</li>
+              <li><strong>Worker Concurrency:</strong> {data?.config?.concurrency ?? '—'} {isVi ? 'luồng xử lý song song, thử lại tự động theo chu kỳ giãn.' : 'parallel workers with exponential retry backoff.'}</li>
             </ul>
           </div>
         </div>

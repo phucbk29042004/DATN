@@ -2,6 +2,24 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [18/12/2026 00:35] — Sửa Lỗi Khởi Động Trên CSDL Mới & Bỏ Trạng Thái Ghi Cứng Ở Tab Pipeline
+- **Loại**: Khắc phục lỗi (Backend, Web)
+- **File**: `BE/database/sqlite.js`, `BE/search-api/pipelineMetrics.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/components/PipelineHealthWidget.jsx`, `kientruchethong.md`
+- **Mô tả**:
+  1. `sqlite.js`: tạo bảng và dữ liệu mặc định trong một giao dịch có khóa ghi, thử lại khi bật WAL bị khóa; nhiều dịch vụ khởi động cùng lúc không còn lỗi trùng tài khoản.
+  2. `/pipeline/health` trả thêm `sources`; OpenSearch ngừng thì trạng thái chung là `DEGRADED`.
+  3. Web: ô Nguồn Log, Redis, Kho Lưu Trữ và dòng kết nối Redis hiện trạng thái thật; số luồng xử lý lấy từ cấu hình thay vì ghi cứng 5.
+- **Kết quả**: `BE npm test` đạt **31/31 pass**, `vite build` thành công. Khởi động đồng thời 150 lần x 4 tiến trình trên CSDL mới: 0 lỗi (trước khi sửa 24/32 tiến trình lỗi). Đã xem trạng thái thay đổi thật trên Web.
+
+### [18/12/2026 00:26] — Chấm Trạng Thái Collector, Parser Worker & OpenSearch Phản Ánh Đúng Thực Tế (Web + BE + Mobile)
+- **Loại**: Khắc phục lỗi (Backend, Web, Mobile)
+- **File**: `BE/search-api/pipelineMetrics.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `Mobile/src/components/PipelineHealthCard.js`, `Mobile/src/screens/home/DashboardScreen.js`, `kientruchethong.md`
+- **Mô tả**:
+  1. `/pipeline/health` trả thêm trạng thái thật của `collector`, `parser`, `opensearch`; Collector hoặc Parser ngừng thì trạng thái chung là `DEGRADED`.
+  2. Web: chấm ở Tổng quan và ô Collector, Drain Parser ở tab Pipeline hiện xanh/đỏ/xám, cập nhật mỗi 15 giây.
+  3. Mobile: bỏ mặc định "OK", bảng chi tiết đọc đúng tên trường thông lượng, độ trễ, Redis và OpenSearch.
+- **Kết quả**: `BE npm test` đạt **30/30 pass**, `vite build` thành công. Đã bật/tắt thật Collector, Parser, Redis (dữ liệu tạm) và xem trên Web. Mobile mới kiểm tra cú pháp.
+
 ### [18/12/2026 00:19] — Sửa ML API Không Khởi Động Khi Ghi Output Ra File, Thứ Tự Biểu Đồ Mẫu & Mô Tả Push FCM
 - **Loại**: Khắc phục lỗi & cập nhật tài liệu (Backend)
 - **File**: `BE/anomaly-engine/ml-models/ml_api.py`, `BE/search-api/opensearchQueries.js`, `BE/tests/api_security.test.js`, `nghiepvu.md`
@@ -148,21 +166,3 @@
   1. Bổ sung import `getLocaleCode` từ `./i18n.js` trong `FE/src/App.jsx` để tránh `ReferenceError` làm sập màn hình khi bấm xem chi tiết ô Bản đồ nhiệt có log lỗi.
   2. Trong `handleAddNote` (`FE/src/App.jsx`), bổ sung helper `mergeNotes` ưu tiên `data.incident.notes` từ API hoặc khử trùng theo `note.id`, loại bỏ lỗi render trùng 2 dòng ghi chú và cảnh báo duplicate React key tại `IncidentNoteModal`.
 - **Kết quả**: `FE vite build` thành công (**2341 modules**, `6.95s`); xác minh live trình duyệt chưa hoàn tất do các service `:3000/:5000` đã dừng trước khi hoàn thành kiểm tra lại.
-
-### [02/12/2026 13:42] — Chống Mất Danh Sách Sự Cố Khi Chạy Lâu & Giãn Tần Suất Cảnh Báo Discord / Email (Web + BE + Mobile)
-- **Loại**: Khắc phục trôi state realtime & Tối ưu chống spam cảnh báo đa kênh
-- **File**: `FE/src/{App.jsx,components/AdminSettingsModal.jsx}`, `BE/search-api/{alertService,index}.js`, `BE/tests/api_security.test.js`, `Mobile/src/screens/profile/AdminSettingsScreen.js`, `tiendo.md`
-- **Mô tả**:
-  1. Web (`App.jsx`): Khi `socket.on('new_log')` hoặc `Tiếp tục` chèn log mới, tách riêng và bảo toàn toàn bộ các bản ghi đã có `assigned_to`, `incident_status !== 'NEW'` hoặc có ghi chú, chỉ giới hạn `.slice(0, 100)` trên phần log `NEW` chưa theo dõi.
-  2. Backend (`alertService.js`, `index.js`): Nâng cooldown cơ bản lên `60s` (Discord) và `300s` (Email), chuẩn hóa mẫu khử trùng `<IP>/<UUID>/<HEX>/<NUM>` trong `180s`, bổ sung **Exponential Backoff** (`1x→2x→4x→8x→16x`, tối đa 30p/60p) và tùy chọn `emailFatalOnly`.
-  3. Cài đặt Quản trị (`AdminSettingsModal.jsx`, `AdminSettingsScreen.js`): Bổ sung ô chỉnh giãn cách tối thiểu Discord/Email (giây) và công tắc `Chỉ gửi Email mức Nghiêm trọng (FATAL)`.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`7.69s`), Mobile `esbuild` JSX 0 lỗi.
-
-### [02/12/2026 13:13] — Ưu Tiên Log Đã Gán Khi Làm Mới, Tăng Tốc AI Chatbot Theo Dữ Liệu SQLite, Đồng Bộ Chiều Cao Chuông & Nút `Danh Sách Log Đã Gán` (Web + BE + Mobile)
-- **Loại**: Khắc phục luồng gán log/thông báo, tối ưu AI Chatbot & đồng bộ UX bộ lọc đa nền tảng
-- **File**: `BE/search-api/{incidentService,aiService,index}.js`, `BE/tests/api_security.test.js`, `FE/src/{i18n,index.css,App.jsx,components/AiAssistant.jsx}`, `Mobile/src/screens/{anomalies/AnomaliesScreen,home/DashboardScreen}.js`, `tiendo.md`
-- **Mô tả**:
-  1. Backend (`index.js`, `incidentService.js`): Ưu tiên sắp xếp các sự cố đã gán / tiếp nhận / có ghi chú lên đầu danh sách ở `GET /api/v1/anomalies` và tự backfill `tom_tat_log` cho bản ghi cũ; khởi động lại `search-api/index.js` để kích hoạt bảng `thong_bao` & API mới.
-  2. AI Chatbot (`aiService.js`, `index.js`, `AiAssistant.jsx`): Đưa `llama-3.1-8b-instant` lên đầu kèm timeout `8s` & tăng tốc typewriter FE; gắn `optionalAuth` + `buildLiveIncidentAiContext(user)` đọc trực tiếp SQLite `su_co`/`ghi_chu_su_co` để trả lời chính xác danh sách log đã gán cho `@viewer` theo role.
-  3. Header & Bộ lọc (`index.css`, `i18n.js`, `App.jsx`, `AnomaliesScreen.js`, `DashboardScreen.js`): Cân bằng chiều cao `36px` đồng bộ cho nút Chuông/Theme/Tài khoản; đổi 4 nút trạng thái sang Sentence case giữ màu UX sắc nét khi chưa chọn; thêm nút `Danh sách log đã gán` (kèm lọc theo từng nhân sự) cho Admin trên cả Web & Mobile.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**, `FE vite build` đạt **2341 modules** (`6.89s`), Mobile `esbuild` JSX 3 file 0 lỗi, đã restart `search-api`.
