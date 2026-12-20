@@ -11,7 +11,10 @@ const LEVEL_LABELS_VI = {
   FATAL: 'Nghiêm trọng',
 };
 
-export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onAddNote, onPress }) {
+// React.memo: thẻ chỉ vẽ lại khi dữ liệu của chính nó đổi, không vẽ lại cả danh sách mỗi khi màn hình cập nhật
+export default React.memo(AnomalyCard);
+
+function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onAddNote, onPress }) {
   const { colors } = useTheme();
   const { currentUser } = useAuth();
   const isAssignedToMe = Boolean(
@@ -58,7 +61,7 @@ export default function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onA
   return (
     <TouchableOpacity
       activeOpacity={0.88}
-      onPress={onPress}
+      onPress={() => onPress?.(item)}
       style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
       {/* Header: Service + Level + Score */}
@@ -201,6 +204,7 @@ const styles = StyleSheet.create({
   serviceRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
     flex: 1,
   },
@@ -230,6 +234,8 @@ const styles = StyleSheet.create({
   scoreText: {
     fontSize: 13.5,
     fontWeight: '800',
+    flexShrink: 0,
+    marginLeft: 8,
   },
   messageText: {
     fontSize: 12.5,

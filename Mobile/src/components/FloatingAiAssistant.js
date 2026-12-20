@@ -8,8 +8,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Image,
 } from 'react-native';
 import { Terminal, X, Send, Activity, Image as ImageIcon } from 'lucide-react-native';
@@ -18,11 +16,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
+import useKeyboardHeight from '../hooks/useKeyboardHeight';
 
 export default function FloatingAiAssistant() {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { currentUser } = useAuth();
+  const keyboardHeight = useKeyboardHeight();
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
@@ -49,7 +49,8 @@ export default function FloatingAiAssistant() {
         const asset = result.assets[0];
         setSelectedImage({
           uri: asset.uri,
-          base64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
+          base64: asset.base64 || null,
+          mimeType: asset.mimeType || 'image/jpeg',
         });
       }
     } catch (err) {
@@ -59,8 +60,11 @@ export default function FloatingAiAssistant() {
 
   const handleSend = async () => {
     if ((!input.trim() && !selectedImage) || loading) return;
-    const userQuery = input.trim() || 'Hãy phân tích hình ảnh lỗi hệ thống này giúp tôi.';
-    const imgBase64 = selectedImage?.base64 || null;
+    const userQuery = input.trim() || 'Hãy mô tả và phân tích hình ảnh này giúp tôi.';
+    // Backend cần dạng { base64, mimeType } (giống Web), gửi chuỗi trần thì ảnh bị bỏ qua
+    const imgPayload = selectedImage?.base64
+      ? { base64: selectedImage.base64, mimeType: selectedImage.mimeType }
+      : null;
     const imgUri = selectedImage?.uri || null;
     setSelectedImage(null);
     setInput('');
@@ -72,9 +76,10 @@ export default function FloatingAiAssistant() {
     try {
       const res = await apiClient('/api/v1/ai/chat', {
         method: 'POST',
+        timeoutMs: imgPayload ? 60000 : 30000,
         body: JSON.stringify({
           messages: [{ role: 'user', content: userQuery }],
-          image: imgBase64,
+          image: imgPayload,
           systemContext: `Người dùng: ${currentUser?.displayName || 'Ẩn danh'} (${currentUser?.role || 'viewer'})`,
         }),
       });
@@ -121,17 +126,14 @@ export default function FloatingAiAssistant() {
 
       {/* AI Assistant Modal */}
       <Modal visible={isOpen} animationType="slide" transparent onRequestClose={() => setIsOpen(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight }]}>
           <View
             style={[
               styles.drawerContainer,
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                paddingBottom: Math.max(insets.bottom, 16),
+                paddingBottom: keyboardHeight > 0 ? 10 : Math.max(insets.bottom, 16),
               },
             ]}
           >
@@ -243,7 +245,7 @@ export default function FloatingAiAssistant() {
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </>
   );
@@ -372,8 +374,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   msgImage: {
-    width: '100%',
-    height: 140,
+    width: 200,
+    height: 150,
     borderRadius: 10,
     marginBottom: 8,
   },

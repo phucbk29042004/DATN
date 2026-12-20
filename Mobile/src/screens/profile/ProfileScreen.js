@@ -18,7 +18,6 @@ import {
   Sun,
   LogOut,
   ChevronRight,
-  Info,
   ShieldCheck,
   Users,
   Camera,
@@ -28,6 +27,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiClient } from '../../api/client';
 import UserAvatar from '../../components/UserAvatar';
+import ChangePasswordModal from '../../components/ChangePasswordModal';
 
 export default function ProfileScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -36,6 +36,7 @@ export default function ProfileScreen({ navigation }) {
   const { showToast } = useToast();
   const activeBlue = colors.link || colors.primary;
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   const handleChangeAvatar = async () => {
     if (uploadingAvatar) return;
@@ -175,7 +176,7 @@ export default function ProfileScreen({ navigation }) {
 
           <TouchableOpacity
             style={styles.menuItem}
-            onPress={() => navigation.navigate('ChangePassword')}
+            onPress={() => setShowChangePassword(true)}
             activeOpacity={0.75}
           >
             <View style={styles.menuItemLeft}>
@@ -237,24 +238,6 @@ export default function ProfileScreen({ navigation }) {
           </>
         )}
 
-        {/* Thông tin */}
-        <Text style={[styles.sectionHeading, { color: colors.textMuted }]}>ỨNG DỤNG</Text>
-        <View style={[styles.menuGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.menuItem}>
-            <View style={styles.menuItemLeft}>
-              <View style={[styles.menuIconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Info size={16} color={colors.textSecondary} />
-              </View>
-              <View style={styles.menuTextCol}>
-                <Text style={[styles.menuItemText, { color: colors.text }]}>LogPulse SRE Mobile</Text>
-                <Text style={[styles.menuItemSub, { color: colors.textMuted }]}>
-                  Phiên bản v2.0.0 · Đồng bộ Web & Mobile
-                </Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
         {/* Logout Pill CTA */}
         <TouchableOpacity
           style={[
@@ -268,6 +251,8 @@ export default function ProfileScreen({ navigation }) {
           <Text style={[styles.logoutBtnText, { color: colors.danger }]}>Đăng Xuất Tài Khoản</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <ChangePasswordModal visible={showChangePassword} onClose={() => setShowChangePassword(false)} />
     </View>
   );
 }

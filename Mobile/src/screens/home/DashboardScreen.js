@@ -22,12 +22,12 @@ import {
   MessageSquare,
   Bell,
 } from 'lucide-react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
-import io from 'socket.io-client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient, getAuthToken } from '../../api/client';
-import { getServerUrl } from '../../api/config';
+import { apiClient } from '../../api/client';
+import { onLogBatch } from '../../services/realtime';
 import KpiCard from '../../components/KpiCard';
 import PipelineHealthCard from '../../components/PipelineHealthCard';
 import NotificationModal from '../../components/NotificationModal';
@@ -38,6 +38,14 @@ const LEVEL_LABELS_VI = {
   WARN: 'Chú ý',
   ERROR: 'Lỗi',
   FATAL: 'Nghiêm trọng',
+};
+
+// Log bất thường cùng sự cố có chung `id` (mã sự cố), nên nhận diện từng log bằng `hash_id`
+const getLogKey = (log, index) => log?.hash_id || log?.id || `log-${index}`;
+const addUniqueLog = (list, log, max) => {
+  const key = log?.hash_id || log?.id;
+  if (key && list.some((item) => (item.hash_id || item.id) === key)) return list;
+  return [log, ...list].slice(0, max);
 };
 
 const HEALTH_LABELS_VI = {
@@ -62,8 +70,7 @@ export default function DashboardScreen({ navigation }) {
   const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
-  const lastSyncRef = useRef(0);
-  const syncTimerRef = useRef(null);
+  const isFocused = useIsFocused();
 
   const fetchDashboardData = useCallback(async (isUserAction = false) => {
     try {
@@ -103,81 +110,49 @@ export default function DashboardScreen({ navigation }) {
     };
   }, [navigation, fetchDashboardData]);
 
+  // Chỉ nhận log realtime và tải lại theo chu kỳ khi tab đang mở; mở lại tab thì listener 'focus' ở trên tải lại
   useEffect(() => {
-    let active = true;
-    let socket = null;
+    if (!isFocused) return undefined;
 
-    const connectRealtime = async () => {
-      try {
-        const [serverUrl, token] = await Promise.all([getServerUrl(), getAuthToken()]);
-        if (!active || !serverUrl) return;
+    const unsubscribe = onLogBatch((batch) => {
+      setRecentLogs((prev) => batch.reduce((list, log) => addUniqueLog(list, log, 15), prev));
 
-        socket = io(serverUrl, {
-          transports: ['websocket', 'polling'],
-          extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
-          auth: token ? { token } : undefined,
-        });
+      const levelCounts = {};
+      let anomalyCount = 0;
+      for (const logEntry of batch) {
+        const lvl = String(logEntry.level || 'INFO').toUpperCase();
+        levelCounts[lvl] = (levelCounts[lvl] || 0) + 1;
+        if (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7) anomalyCount += 1;
+      }
+      setKpi((prev) =>
+        prev
+          ? {
+              ...prev,
+              total_logs_24h: (prev.total_logs_24h ?? 0) + batch.length,
+              anomaly_count_1h: (prev.anomaly_count_1h ?? 0) + anomalyCount,
+              fatal_count_1h: (prev.fatal_count_1h ?? 0) + (levelCounts.FATAL || 0),
+            }
+          : prev
+      );
+      setStats((prev) => {
+        if (!prev || !Array.isArray(prev.by_level)) return prev;
+        const nextLevels = prev.by_level.map((b) =>
+          levelCounts[b.level] ? { ...b, count: (b.count || 0) + levelCounts[b.level] } : b
+        );
+        for (const lvl of Object.keys(levelCounts)) {
+          if (!nextLevels.some((b) => b.level === lvl)) nextLevels.push({ level: lvl, count: levelCounts[lvl] });
+        }
+        return { ...prev, by_level: nextLevels };
+      });
+    });
 
-        socket.on('new_log', (logEntry) => {
-          if (!active || !logEntry) return;
-          setRecentLogs((prev) => [logEntry, ...prev].slice(0, 15));
-
-          const lvl = String(logEntry.level || 'INFO').toUpperCase();
-          const isAnomaly = Boolean(logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7);
-          setKpi((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  total_logs_24h: (prev.total_logs_24h ?? 0) + 1,
-                  anomaly_count_1h: isAnomaly ? (prev.anomaly_count_1h ?? 0) + 1 : prev.anomaly_count_1h,
-                  fatal_count_1h: lvl === 'FATAL' ? (prev.fatal_count_1h ?? 0) + 1 : prev.fatal_count_1h,
-                }
-              : prev
-          );
-          setStats((prev) => {
-            if (!prev || !Array.isArray(prev.by_level)) return prev;
-            let matched = false;
-            const nextLevels = prev.by_level.map((b) => {
-              if (b.level === lvl) {
-                matched = true;
-                return { ...b, count: (b.count || 0) + 1 };
-              }
-              return b;
-            });
-            if (!matched) nextLevels.push({ level: lvl, count: 1 });
-            return { ...prev, by_level: nextLevels };
-          });
-
-          const now = Date.now();
-          if (now - lastSyncRef.current >= 5000) {
-            lastSyncRef.current = now;
-            fetchDashboardData(false);
-          } else if (!syncTimerRef.current) {
-            syncTimerRef.current = setTimeout(() => {
-              syncTimerRef.current = null;
-              lastSyncRef.current = Date.now();
-              if (active) fetchDashboardData(false);
-            }, 5000);
-          }
-        });
-      } catch {}
-    };
-
-    connectRealtime();
-    const intervalId = setInterval(() => {
-      if (active) fetchDashboardData(false);
-    }, 10000);
+    const intervalId = setInterval(() => fetchDashboardData(false), 10000);
 
     return () => {
-      active = false;
+      unsubscribe();
       clearInterval(intervalId);
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-      if (socket) socket.disconnect();
     };
-  }, [fetchDashboardData]);
+  }, [isFocused, fetchDashboardData]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -405,7 +380,7 @@ export default function DashboardScreen({ navigation }) {
                 const lvlColor = getLevelColor(log.level);
                 return (
                   <TouchableOpacity
-                    key={log.id || `log-${index}`}
+                    key={getLogKey(log, index)}
                     style={[
                       styles.logRow,
                       {

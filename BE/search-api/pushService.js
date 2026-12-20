@@ -1,5 +1,5 @@
 /**
- * Firebase Cloud Messaging (FCM HTTP v1) Push Service
+ * Push Service: Firebase Cloud Messaging (FCM HTTP v1) cho Android, dịch vụ push của Expo cho iPhone chạy Expo Go.
  * Gửi thông báo đẩy trực tiếp tới từng thiết bị theo đúng tài khoản đang đăng nhập.
  */
 import crypto from 'crypto';
@@ -140,11 +140,68 @@ async function sendFcmSingle({ creds, accessToken, deviceToken, title, body, dat
   return true;
 }
 
+const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_BATCH_SIZE = 100; // Expo nhận tối đa 100 thông báo mỗi lần gọi
+
+// iPhone chạy Expo Go đăng ký mã Expo (ExponentPushToken[...]) thay vì mã FCM
+export function isExpoPushToken(token) {
+  return /^Expo(nent)?PushToken\[.+\]$/.test(String(token || ''));
+}
+
+/**
+ * Gửi qua dịch vụ push của Expo (không cần cấu hình Firebase).
+ * Mã nào Expo báo DeviceNotRegistered thì xóa khỏi SQLite.
+ */
+export async function sendExpoPush(entries, { title, body, data = {} }) {
+  let sent = 0;
+  for (let i = 0; i < entries.length; i += EXPO_BATCH_SIZE) {
+    const batch = entries.slice(i, i + EXPO_BATCH_SIZE);
+    try {
+      const res = await fetch(EXPO_PUSH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(batch.map((entry) => ({
+          to: entry.token,
+          title,
+          body,
+          data,
+          sound: 'default',
+          priority: 'high',
+          channelId: 'sre-alerts'
+        })))
+      });
+      if (!res.ok) {
+        console.warn(`[Expo Push] Máy chủ Expo trả HTTP ${res.status}`);
+        continue;
+      }
+      const tickets = (await res.json())?.data || [];
+      batch.forEach((entry, idx) => {
+        const ticket = tickets[idx];
+        if (ticket?.status === 'ok') sent += 1;
+        else if (ticket?.details?.error === 'DeviceNotRegistered') removePushToken(entry.token);
+      });
+    } catch (err) {
+      console.warn('[Expo Push Error]:', err.message);
+    }
+  }
+  return sent;
+}
+
 export async function dispatchPushNotification({ targetUsername = null, excludeUsername = null, title, body, data = {} }) {
   if (process.env.NODE_ENV === 'test') return { sent: 0, skipped: true };
 
-  const tokens = getPushTokens({ targetUsername, excludeUsername });
-  if (!tokens || tokens.length === 0) return { sent: 0 };
+  const allTokens = getPushTokens({ targetUsername, excludeUsername });
+  if (!allTokens || allTokens.length === 0) return { sent: 0 };
+
+  const stringData = Object.fromEntries(
+    Object.entries(data || {}).map(([k, v]) => [String(k), String(v ?? '')])
+  );
+  const expoTokens = allTokens.filter((entry) => isExpoPushToken(entry.token));
+  const tokens = allTokens.filter((entry) => !isExpoPushToken(entry.token));
+  const expoSent = expoTokens.length > 0
+    ? await sendExpoPush(expoTokens, { title, body, data: stringData })
+    : 0;
+  if (tokens.length === 0) return { sent: expoSent };
 
   const creds = loadFirebaseCredentials();
   if (!creds) {
@@ -152,12 +209,12 @@ export async function dispatchPushNotification({ targetUsername = null, excludeU
       warnedMissingCreds = true;
       console.warn('[FCM Push] Chưa cấu hình Firebase Service Account, bỏ qua gửi push FCM.');
     }
-    return { sent: 0, skipped: true };
+    return { sent: expoSent, skipped: true };
   }
 
   try {
     const accessToken = await getGoogleAccessToken(creds);
-    let sent = 0;
+    let sent = expoSent;
     await Promise.all(
       tokens.map(async (entry) => {
         const ok = await sendFcmSingle({
@@ -174,7 +231,7 @@ export async function dispatchPushNotification({ targetUsername = null, excludeU
     return { sent };
   } catch (err) {
     console.warn('[FCM Push Error]:', err.message);
-    return { sent: 0, error: err.message };
+    return { sent: expoSent, error: err.message };
   }
 }
 

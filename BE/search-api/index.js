@@ -230,22 +230,44 @@ export function broadcastNewLog(logEntry) {
   dispatchAlerts(enrichedEntry);
 }
 
-setSlaEscalationHook(async (rec) => {
-  io.emit('incident_updated', {
-    incidentId: rec.id,
-    incident: rec.incident,
-    actor: 'SLA-Watcher',
-    action: 'ESCALATION'
-  });
+// Nhận cả lượt sự cố vừa leo thang: cập nhật từng thẻ qua socket, nhưng chỉ tạo 1 thông báo cho mỗi người nhận
+setSlaEscalationHook(async (records) => {
+  const list = Array.isArray(records) ? records : [records];
+  if (list.length === 0) return;
   const recipients = new Set(getUsernamesByRole('admin'));
-  if (rec.assignedTo) recipients.add(rec.assignedTo);
-  const svcTag = rec.snapshot?.service ? `[${rec.snapshot.service}] ` : '';
+  for (const rec of list) {
+    io.emit('incident_updated', {
+      incidentId: rec.id,
+      incident: rec.incident,
+      actor: 'SLA-Watcher',
+      action: 'ESCALATION'
+    });
+    if (rec.assignedTo) recipients.add(rec.assignedTo);
+  }
+
+  if (list.length === 1) {
+    const rec = list[0];
+    const svcTag = rec.snapshot?.service ? `[${rec.snapshot.service}] ` : '';
+    createAndEmitNotifications(io, Array.from(recipients), {
+      type: 'INCIDENT_ESCALATED',
+      title: `[SLA Escalation P1] Sự cố quá hạn ${rec.ageMinutes} phút`,
+      body: `${svcTag}${rec.snapshot?.message || `Mã sự cố #${rec.id}`}`.slice(0, 140),
+      targetTab: 'anomalies',
+      metadata: { incidentId: rec.id, priority: 'P1', service: rec.snapshot?.service || null }
+    });
+    return;
+  }
+
+  const services = [...new Set(list.map(r => r.snapshot?.service).filter(Boolean))];
+  const svcText = services.length > 0
+    ? `Dịch vụ: ${services.slice(0, 3).join(', ')}${services.length > 3 ? ` và ${services.length - 3} dịch vụ khác` : ''}.`
+    : '';
   createAndEmitNotifications(io, Array.from(recipients), {
     type: 'INCIDENT_ESCALATED',
-    title: `[SLA Escalation P1] Sự cố quá hạn ${rec.ageMinutes} phút`,
-    body: `${svcTag}${rec.snapshot?.message || `Mã sự cố #${rec.id}`}`.slice(0, 140),
+    title: `[SLA Escalation P1] ${list.length} sự cố quá hạn tiếp nhận`,
+    body: `${list.length} sự cố đã tự động nâng lên P1. ${svcText}`.trim().slice(0, 140),
     targetTab: 'anomalies',
-    metadata: { incidentId: rec.id, priority: 'P1', service: rec.snapshot?.service || null }
+    metadata: { priority: 'P1', count: list.length }
   });
 });
 

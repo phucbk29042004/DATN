@@ -4,7 +4,7 @@ import {
   Clock, Mail, MessageSquare, Database, Sparkles, Send, History
 } from 'lucide-react';
 import { API_BASE } from '../config.js';
-import { mapAuditAction, mapCronStatus } from '../i18n.js';
+import { mapAuditAction, mapCronStatus, mapCronJobName } from '../i18n.js';
 
 export default function CronJobsModal({
   isOpen,
@@ -301,7 +301,7 @@ export default function CronJobsModal({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', maxHeight: '130px', overflowY: 'auto' }}>
                       {cronHistory.map((item) => (
                         <div key={item.id} style={{ fontSize: '0.73rem', display: 'flex', justifyContent: 'space-between', gap: '0.4rem', borderBottom: '1px dashed var(--border-color-subtle)', paddingBottom: '0.2rem' }}>
-                          <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{item.ten_tac_vu}</span>
+                          <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{mapCronJobName(item.ten_tac_vu, lang)}</span>
                           <span style={{ color: item.trang_thai === 'SUCCESS' ? '#10b981' : '#ef4444', fontWeight: 700 }}>{mapCronStatus(item.trang_thai, lang)}</span>
                         </div>
                       ))}

@@ -16,7 +16,8 @@ process.env.ENABLE_DEMO_STREAMER = 'false';
 const { httpServer, io } = await import('../search-api/index.js');
 const { app: collectorApp, validateLogPayload } = await import('../collector/index.js');
 const { redisConnection, redisPub, redisSub, rawLogsQueue } = await import('../queue/config.js');
-const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, getPushTokens } = await import('../database/sqlite.js');
+const { default: db, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, getPushTokens, upsertPushToken, removePushToken } = await import('../database/sqlite.js');
+const { isExpoPushToken, sendExpoPush } = await import('../search-api/pushService.js');
 const { vectorizeWithFrozenVocab } = await import('../anomaly-engine/template-mining/vectorizer.js');
 const { stopCronJobs, buildDailyDigestEmailHtml, cronConfig, loadCronConfigFromSqlite } = await import('../search-api/cronService.js');
 const { alertConfig, loadConfigFromSqlite, buildAlertEmailHtml, normalizeDeduplicationPattern, checkDeduplication, getEffectiveCooldownMs, markChannelAlertSent, resetAlertBackoff } = await import('../search-api/alertService.js');
@@ -464,6 +465,47 @@ test('User Management CRUD & RBAC, Incident Assignee, SRE 1-1 DM & Minimalist Em
   });
   assert.ok(digestHtml.includes('TỔNG HỢP 24H'));
   assert.equal(digestHtml.includes('#6366f1'), false);
+});
+
+test('Push qua Expo: mã iPhone gửi tới máy chủ Expo, mã hết hạn bị xóa, mã FCM không đi đường này', async (t) => {
+  const liveToken = `ExponentPushToken[live-${Date.now()}]`;
+  const deadToken = `ExponentPushToken[dead-${Date.now()}]`;
+  assert.equal(isExpoPushToken(liveToken), true);
+  assert.equal(isExpoPushToken('fcm_android_token_abc'), false, 'Mã FCM của Android vẫn phải gửi qua FCM');
+
+  for (const token of [liveToken, deadToken]) upsertPushToken({ token, username: 'viewer', platform: 'ios' });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, messages: JSON.parse(options.body) });
+    return {
+      ok: true,
+      json: async () => ({
+        data: [{ status: 'ok', id: 'ticket-1' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }]
+      })
+    };
+  });
+
+  const sent = await sendExpoPush(
+    [{ token: liveToken }, { token: deadToken }],
+    { title: 'Tin nhắn riêng từ admin', body: 'Xin chào', data: { type: 'sre_chat', peer: 'admin' } }
+  );
+
+  assert.equal(sent, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://exp.host/--/api/v2/push/send');
+  assert.deepEqual(calls[0].messages[0], {
+    to: liveToken,
+    title: 'Tin nhắn riêng từ admin',
+    body: 'Xin chào',
+    data: { type: 'sre_chat', peer: 'admin' },
+    sound: 'default',
+    priority: 'high',
+    channelId: 'sre-alerts'
+  });
+  const remaining = getPushTokens({ targetUsername: 'viewer' }).map(e => e.token);
+  assert.equal(remaining.includes(liveToken), true);
+  assert.equal(remaining.includes(deadToken), false, 'Expo báo DeviceNotRegistered thì phải xóa mã');
+  removePushToken(liveToken);
 });
 
 test('API JSON 404 & Push Token: Chuyển quyền sở hữu token khi đổi tài khoản và gỡ khi logout', async () => {
@@ -1129,5 +1171,55 @@ test('Báo cáo 24h: phản ánh đúng kết quả gửi của từng kênh', a
   } finally {
     Object.assign(alertConfig, saved);
     await new Promise((resolve) => webhook.close(resolve));
+  }
+});
+
+test('SLA leo thang: cả lượt kiểm tra chỉ gửi 1 tin Discord và 1 thông báo cho mỗi người nhận', async (t) => {
+  const { runSlaEscalationCheck } = await import('../search-api/cronService.js');
+  const { getMaintenanceMode, setMaintenanceMode } = await import('../search-api/alertService.js');
+  if (getMaintenanceMode().enabled) setMaintenanceMode({ enabled: false });
+  const saved = { ...alertConfig };
+  const webhookUrl = 'http://127.0.0.1:9/sla-test-webhook';
+  Object.assign(alertConfig, {
+    slaEscalationEnabled: true,
+    slaEscalationMinutes: 15,
+    discordEnabled: true,
+    discordWebhookUrl: webhookUrl,
+    emailEnabled: false
+  });
+
+  const discordBodies = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === webhookUrl) discordBodies.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ data: [] }) };
+  });
+
+  const oldIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const tag = Date.now();
+  const insert = db.prepare(`
+    INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, first_seen, last_seen, escalated, tom_tat_log)
+    VALUES (?, 'NEW', 'P2', ?, ?, ?, 0, ?)
+  `);
+  for (let i = 0; i < 3; i++) {
+    insert.run(`sla_batch_${tag}_${i}`, oldIso, oldIso, oldIso, JSON.stringify({ service: `svc-${i}`, message: `loi ${i}` }));
+  }
+  const countAdminNotifs = () => db.prepare(
+    "SELECT COUNT(*) c FROM thong_bao WHERE nguoi_nhan = 'admin' AND loai = 'INCIDENT_ESCALATED'"
+  ).get().c;
+  const before = countAdminNotifs();
+
+  try {
+    const escalated = await runSlaEscalationCheck();
+    const ours = escalated.filter(e => String(e.id).startsWith(`sla_batch_${tag}_`));
+    assert.equal(ours.length, 3, 'Cả 3 sự cố quá hạn đều phải được nâng P1');
+    assert.equal(discordBodies.length, 1, 'Chỉ gửi 1 tin Discord cho cả lượt');
+    assert.match(discordBodies[0].embeds[0].title, new RegExp(`${escalated.length} sự cố quá hạn`));
+    assert.equal(countAdminNotifs() - before, 1, 'Admin chỉ nhận 1 thông báo gộp');
+    const latest = db.prepare(
+      "SELECT tieu_de FROM thong_bao WHERE nguoi_nhan = 'admin' AND loai = 'INCIDENT_ESCALATED' ORDER BY thoi_gian_tao DESC, rowid DESC LIMIT 1"
+    ).get();
+    assert.match(latest.tieu_de, new RegExp(`${escalated.length} sự cố quá hạn tiếp nhận`));
+  } finally {
+    Object.assign(alertConfig, saved);
   }
 });

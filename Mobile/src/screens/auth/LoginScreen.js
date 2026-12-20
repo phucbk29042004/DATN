@@ -6,8 +6,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Alert,
   TouchableWithoutFeedback,
   Keyboard,
@@ -16,11 +14,15 @@ import { Lock, User, Eye, EyeOff, Activity } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import useKeyboardHeight from '../../hooks/useKeyboardHeight';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { login } = useAuth();
+  const { showToast } = useToast();
+  const keyboardHeight = useKeyboardHeight();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -34,7 +36,8 @@ export default function LoginScreen() {
     }
     setLoading(true);
     try {
-      await login(username.trim(), password.trim());
+      const user = await login(username.trim(), password.trim());
+      showToast(`Xin chào, ${user?.displayName || user?.username || username.trim()}!`, 'success');
     } catch (err) {
       Alert.alert('Đăng nhập thất bại', err.message || 'Sai tài khoản hoặc mật khẩu.');
     } finally {
@@ -44,10 +47,7 @@ export default function LoginScreen() {
 
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={[styles.container, { backgroundColor: colors.background }]}
-      >
+      <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: keyboardHeight }]}>
         {/* Top Bar Header */}
         <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
           <View style={[styles.badgeBrand, { backgroundColor: colors.primaryLight }]}>
@@ -123,7 +123,7 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </TouchableWithoutFeedback>
   );
 }

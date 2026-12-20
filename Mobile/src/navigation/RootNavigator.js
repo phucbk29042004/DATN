@@ -1,12 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
-import io from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
-import { getAuthToken } from '../api/client';
-import { getServerUrl } from '../api/config';
 import { ensureNotificationPermission, showLocalNotification } from '../services/pushNotifications';
+import { startRealtime, stopRealtime, onRealtime } from '../services/realtime';
 
 import AuthStackNavigator from './AuthStackNavigator';
 import AppStackNavigator from './AppStackNavigator';
@@ -16,26 +14,20 @@ function GlobalNotificationBridge({ username }) {
   const { recordIncomingChatPeer, recordIncomingNotification } = useAuth();
   const seenIdsRef = useRef(new Set());
 
+  // Kết nối realtime dùng chung chỉ phụ thuộc tài khoản: mở khi đăng nhập, đóng khi đăng xuất
   useEffect(() => {
     if (!username) return undefined;
-    let isMounted = true;
-    let activeSocket = null;
+    ensureNotificationPermission();
+    startRealtime();
+    return () => stopRealtime();
+  }, [username]);
 
-    (async () => {
-      await ensureNotificationPermission();
-      const serverUrl = await getServerUrl();
-      const token = await getAuthToken();
-      if (!isMounted || !token) return;
+  useEffect(() => {
+    if (!username) return undefined;
 
-      activeSocket = io(serverUrl, {
-        transports: ['websocket', 'polling'],
-        reconnectionAttempts: 5,
-        reconnectionDelay: 1500,
-        auth: { token },
-      });
-
-      activeSocket.on('sre_chat_message', (msg) => {
-        if (!isMounted || !msg) return;
+    const unsubscribers = [
+      onRealtime('sre_chat_message', (msg) => {
+        if (!msg) return;
         const msgId = String(msg.id || `${msg.nguoi_gui}_${msg.thoi_gian}`);
         if (seenIdsRef.current.has(msgId)) return;
         seenIdsRef.current.add(msgId);
@@ -60,31 +52,25 @@ function GlobalNotificationBridge({ username }) {
           body: preview,
           data: { type: 'sre_chat', peer: peerKey },
         });
-      });
+      }),
 
-      activeSocket.on('incident_assigned', (payload) => {
-        if (!isMounted || !payload?.assignee) return;
+      onRealtime('incident_assigned', (payload) => {
+        if (!payload?.assignee) return;
         if (String(payload.assignee).toLowerCase() !== username.toLowerCase()) return;
         showLocalNotification({
           title: 'Phân công xử lý sự cố mới',
           body: `${payload.assignedBy || 'Quản trị viên'} đã giao sự cố ${String(payload.incidentId || '').slice(0, 18)} cho bạn.`,
           data: { type: 'incident_assigned', incidentId: payload.incidentId },
         });
-      });
+      }),
 
-      activeSocket.on('new_notification', (notif) => {
-        if (!isMounted || !notif?.id) return;
+      onRealtime('new_notification', (notif) => {
+        if (!notif?.id) return;
         recordIncomingNotification(notif);
-      });
-    })();
+      }),
+    ];
 
-    return () => {
-      isMounted = false;
-      if (activeSocket) {
-        activeSocket.disconnect();
-        activeSocket = null;
-      }
-    };
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, [username, recordIncomingChatPeer, recordIncomingNotification]);
 
   return null;

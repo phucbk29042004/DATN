@@ -52,15 +52,18 @@ export async function runSlaEscalationCheck({ nowMs = Date.now() } = {}) {
   const t0 = Date.now();
   const escalated = await checkAndEscalateOverdueIncidents({
     escalateMinutes: alertConfig.slaEscalationMinutes || 15,
-    nowMs,
-    onEscalate: async (rec) => {
-      await sendEscalationAlert(rec).catch(() => {});
-      if (slaEscalationHook) {
-        await slaEscalationHook(rec);
-      }
-    }
+    nowMs
   });
   if (escalated.length > 0) {
+    // Gộp cả lượt kiểm tra thành 1 cảnh báo để tránh bão thông báo và cạn hạn mức Gmail
+    await sendEscalationAlert(escalated).catch(() => {});
+    if (slaEscalationHook) {
+      try {
+        await slaEscalationHook(escalated);
+      } catch (err) {
+        console.warn('[SLA Escalation Hook Warning]:', err.message);
+      }
+    }
     ghiLichSuCron('SlaEscalationCheck', 'SUCCESS', Date.now() - t0, { escalatedCount: escalated.length });
   }
   return escalated;

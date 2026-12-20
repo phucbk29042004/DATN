@@ -124,6 +124,7 @@ export default function FilterSheetModal({
                                 fontWeight: selected ? '700' : '500',
                               },
                             ]}
+                            numberOfLines={1}
                           >
                             {opt.label}
                           </Text>
@@ -238,6 +239,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   optionPill: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

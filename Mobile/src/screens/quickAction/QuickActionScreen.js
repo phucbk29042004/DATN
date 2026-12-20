@@ -12,11 +12,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, RotateCcw, Radio, Clock, ShieldAlert, X, SlidersHorizontal, Activity, MessageSquare } from 'lucide-react-native';
-import io from 'socket.io-client';
+import { useIsFocused } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient, getAuthToken } from '../../api/client';
-import { getServerUrl } from '../../api/config';
+import { apiClient } from '../../api/client';
+import { onLogBatch } from '../../services/realtime';
 import FilterSheetModal from '../../components/FilterSheetModal';
 
 const TIME_RANGES = [
@@ -32,6 +32,13 @@ const LEVEL_LABELS_VI = {
   WARN: 'Chú ý',
   ERROR: 'Lỗi',
   FATAL: 'Nghiêm trọng',
+};
+
+// Log bất thường cùng sự cố có chung `id` (mã sự cố), nên nhận diện từng log bằng `hash_id`
+const addUniqueLog = (list, log, max) => {
+  const key = log?.hash_id || log?.id;
+  if (key && list.some((item) => (item.hash_id || item.id) === key)) return list;
+  return [log, ...list].slice(0, max);
 };
 
 export default function QuickActionScreen({ navigation }) {
@@ -54,15 +61,18 @@ export default function QuickActionScreen({ navigation }) {
 
   const initialSearchDone = useRef(false);
   const skipNextDebounceRef = useRef(false);
+  const isFocused = useIsFocused();
+  const logsRef = useRef(logs);
+  logsRef.current = logs;
 
   // Tìm kiếm logs qua API
-  const executeSearch = useCallback(async (isManual = false, overrides = null) => {
+  const executeSearch = useCallback(async (isManual = false, overrides = null, { keepRealtime = false } = {}) => {
     const activeQuery = overrides && 'query' in overrides ? overrides.query : query;
     const activeLevel = overrides && 'level' in overrides ? overrides.level : level;
     const activeTimeRange = overrides && 'timeRange' in overrides ? overrides.timeRange : timeRange;
 
     setLoading(true);
-    setIsRealtime(false);
+    if (!keepRealtime) setIsRealtime(false);
     try {
       let endpoint = `/logs/search?size=40`;
       if (activeQuery.trim()) endpoint += `&q=${encodeURIComponent(activeQuery.trim())}`;
@@ -114,34 +124,33 @@ export default function QuickActionScreen({ navigation }) {
     return () => clearTimeout(timer);
   }, [query, level, timeRange, executeSearch]);
 
-  // Socket realtime stream (chỉ khi bật chế độ Realtime)
+  // Luồng realtime (chỉ khi bật Realtime và tab đang mở), nhận log theo lô từ kết nối dùng chung
   useEffect(() => {
-    if (!isRealtime) return;
-    let socket;
-    (async () => {
-      try {
-        const [serverUrl, token] = await Promise.all([getServerUrl(), getAuthToken()]);
-        socket = io(serverUrl, {
-          transports: ['websocket', 'polling'],
-          extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
-          auth: token ? { token } : undefined,
-        });
-
-        socket.on('new_log', (newLog) => {
-          if (isRealtime) {
-            setLogs((prev) => [newLog, ...prev].slice(0, 50));
-            setTotalCount((c) => c + 1);
-          }
-        });
-      } catch (e) {
-        console.warn('Socket connect error:', e);
+    if (!isRealtime || !isFocused) return undefined;
+    return onLogBatch((batch) => {
+      // Chỉ cộng tổng với log thật sự mới, so với danh sách đang hiển thị
+      let next = logsRef.current;
+      let added = 0;
+      for (const newLog of batch) {
+        const updated = addUniqueLog(next, newLog, 50);
+        if (updated !== next) added += 1;
+        next = updated;
       }
-    })();
+      if (added === 0) return;
+      logsRef.current = next;
+      setLogs(next);
+      setTotalCount((c) => c + added);
+    });
+  }, [isRealtime, isFocused]);
 
-    return () => {
-      if (socket) socket.disconnect();
-    };
-  }, [isRealtime]);
+  // Mở lại tab khi đang bật Realtime: tải lại để bù phần log bị bỏ qua lúc tab ẩn
+  const wasFocusedRef = useRef(isFocused);
+  useEffect(() => {
+    if (isFocused && !wasFocusedRef.current && isRealtime) {
+      executeSearch(false, null, { keepRealtime: true });
+    }
+    wasFocusedRef.current = isFocused;
+  }, [isFocused, isRealtime, executeSearch]);
 
   const handleReset = () => {
     setQuery('');
@@ -323,7 +332,7 @@ export default function QuickActionScreen({ navigation }) {
       ) : (
         <FlatList
           data={logs}
-          keyExtractor={(item, idx) => item.id || `${item.timestamp}-${idx}`}
+          keyExtractor={(item, idx) => item.hash_id || item.id || `${item.timestamp}-${idx}`}
           contentContainerStyle={{ paddingVertical: 8, paddingBottom: 95 }}
           renderItem={({ item, index }) => {
             const lvl = (item.level || 'INFO').toUpperCase();

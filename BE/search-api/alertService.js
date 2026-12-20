@@ -514,35 +514,71 @@ export function dispatchAlerts(logEntry) {
   }
 }
 
-/**
- * Gửi cảnh báo leo thang SLA (khi sự cố NEW quá hạn tiếp nhận được nâng lên P1)
- */
-export async function sendEscalationAlert(escalatedRecord) {
-  const currentMaint = getMaintenanceMode();
-  if (currentMaint.enabled || !escalatedRecord) return { sent: false, reason: 'maintenance_or_empty' };
+const ESCALATION_LIST_LIMIT = 5;
 
-  const snap = escalatedRecord.snapshot || {};
-  const serviceName = snap.service || 'system-incident';
-  const envName = snap.environment || 'production';
-  const msg = snap.message || `Mã sự cố #${escalatedRecord.id}`;
-  const ageMin = escalatedRecord.ageMinutes ?? alertConfig.slaEscalationMinutes;
+function describeEscalated(rec) {
+  const snap = rec.snapshot || {};
+  return {
+    id: rec.id,
+    serviceName: snap.service || 'system-incident',
+    envName: snap.environment || 'production',
+    msg: snap.message || `Mã sự cố #${rec.id}`,
+    ageMin: rec.ageMinutes ?? alertConfig.slaEscalationMinutes,
+    assignedTo: rec.assignedTo || null
+  };
+}
+
+/**
+ * Gửi cảnh báo leo thang SLA: cả lượt kiểm tra gộp thành 1 tin Discord và 1 email.
+ * @param {Object|Object[]} escalatedRecords - 1 bản ghi hoặc danh sách sự cố vừa leo thang
+ */
+export async function sendEscalationAlert(escalatedRecords) {
+  const list = (Array.isArray(escalatedRecords) ? escalatedRecords : [escalatedRecords]).filter(Boolean);
+  const currentMaint = getMaintenanceMode();
+  if (currentMaint.enabled || list.length === 0) return { sent: false, reason: 'maintenance_or_empty' };
+
+  const items = list.map(describeEscalated);
+  const isSingle = items.length === 1;
+  const first = items[0];
+  const shown = items.slice(0, ESCALATION_LIST_LIMIT);
+  const moreCount = items.length - shown.length;
+  const { serviceName, envName, msg, ageMin } = first;
   const results = { discord: false, email: false };
 
   if (alertConfig.discordEnabled && alertConfig.discordWebhookUrl) {
     try {
-      const embed = {
-        title: `[SLA ESCALATION - P1] Sự cố quá hạn tiếp nhận tại ${serviceName}`,
-        description: `Sự cố chưa được xác nhận sau ${ageMin} phút và đã tự động nâng lên mức ưu tiên **P1**.`,
-        color: 14423100,
-        fields: [
-          { name: 'Mã sự cố', value: `\`${escalatedRecord.id}\``, inline: true },
-          { name: 'Môi trường', value: `\`${envName}\``, inline: true },
-          { name: 'Phụ trách', value: `\`${escalatedRecord.assignedTo || 'Chưa phân công'}\``, inline: true },
-          { name: 'Nội dung Log', value: `\`\`\`${String(msg).slice(0, 500)}\`\`\``, inline: false }
-        ],
-        footer: { text: 'LogPulse SLA Watcher • Leo thang tự động' },
-        timestamp: new Date().toISOString()
-      };
+      const embed = isSingle
+        ? {
+          title: `[SLA ESCALATION - P1] Sự cố quá hạn tiếp nhận tại ${serviceName}`,
+          description: `Sự cố chưa được xác nhận sau ${ageMin} phút và đã tự động nâng lên mức ưu tiên **P1**.`,
+          color: 14423100,
+          fields: [
+            { name: 'Mã sự cố', value: `\`${first.id}\``, inline: true },
+            { name: 'Môi trường', value: `\`${envName}\``, inline: true },
+            { name: 'Phụ trách', value: `\`${first.assignedTo || 'Chưa phân công'}\``, inline: true },
+            { name: 'Nội dung Log', value: `\`\`\`${String(msg).slice(0, 500)}\`\`\``, inline: false }
+          ],
+          footer: { text: 'LogPulse SLA Watcher • Leo thang tự động' },
+          timestamp: new Date().toISOString()
+        }
+        : {
+          title: `[SLA ESCALATION - P1] ${items.length} sự cố quá hạn tiếp nhận`,
+          description: `${items.length} sự cố chưa được xác nhận đúng hạn và đã tự động nâng lên mức ưu tiên **P1**.`,
+          color: 14423100,
+          fields: [
+            {
+              name: 'Sự cố tiêu biểu',
+              value: shown
+                .map(it => `• \`${String(it.id).slice(0, 24)}\` · ${it.serviceName} (${it.envName}) · quá hạn ${it.ageMin}p`)
+                .join('\n')
+                .slice(0, 1000),
+              inline: false
+            },
+            ...(moreCount > 0 ? [{ name: 'Còn lại', value: `+${moreCount} sự cố khác`, inline: false }] : [])
+          ],
+          footer: { text: 'LogPulse SLA Watcher • Leo thang tự động (gộp theo lượt kiểm tra)' },
+          timestamp: new Date().toISOString()
+        };
       const res = await fetch(alertConfig.discordWebhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -568,10 +604,12 @@ export async function sendEscalationAlert(escalatedRecord) {
           pass: (alertConfig.smtpPass || '').replace(/\s+/g, '')
         }
       });
-      const bodyHtml = `<p style="margin:0 0 12px 0;color:#b91c1c;font-weight:700;">Sự cố <strong>#${escapeHtml(escalatedRecord.id)}</strong> (${escapeHtml(envName)}) quá hạn tiếp nhận <strong>${ageMin} phút</strong> và đã leo thang lên <strong>P1</strong>.</p><div style="background:#f8fafc;border:1px solid #cbd5e1;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;">${escapeHtml(msg)}</div>`;
+      const bodyHtml = isSingle
+        ? `<p style="margin:0 0 12px 0;color:#b91c1c;font-weight:700;">Sự cố <strong>#${escapeHtml(first.id)}</strong> (${escapeHtml(envName)}) quá hạn tiếp nhận <strong>${ageMin} phút</strong> và đã leo thang lên <strong>P1</strong>.</p><div style="background:#f8fafc;border:1px solid #cbd5e1;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;">${escapeHtml(msg)}</div>`
+        : `<p style="margin:0 0 12px 0;color:#b91c1c;font-weight:700;"><strong>${items.length} sự cố</strong> quá hạn tiếp nhận và đã leo thang lên <strong>P1</strong>.</p><ul style="margin:0;padding-left:18px;font-size:12.5px;">${shown.map(it => `<li style="margin-bottom:4px;"><span style="font-family:monospace;">${escapeHtml(String(it.id).slice(0, 24))}</span> · ${escapeHtml(it.serviceName)} (${escapeHtml(it.envName)}) · quá hạn ${it.ageMin} phút</li>`).join('')}</ul>${moreCount > 0 ? `<p style="margin:10px 0 0 0;font-size:12.5px;color:#6e6e73;">+${moreCount} sự cố khác</p>` : ''}`;
       const htmlContent = renderOperationalEmailShell({
-        title: `[SLA ESCALATION - P1] ${serviceName}`,
-        subtitle: `Cảnh báo leo thang tự động • Môi trường ${envName}`,
+        title: isSingle ? `[SLA ESCALATION - P1] ${serviceName}` : `[SLA ESCALATION - P1] ${items.length} sự cố quá hạn`,
+        subtitle: isSingle ? `Cảnh báo leo thang tự động • Môi trường ${envName}` : 'Cảnh báo leo thang tự động • Gộp theo lượt kiểm tra',
         accentColor: '#dc2626',
         bodyHtml,
         footerText: 'LogPulse SLA Watcher • Vui lòng tiếp nhận và xử lý ngay trên Dashboard.'
@@ -579,7 +617,9 @@ export async function sendEscalationAlert(escalatedRecord) {
       await transporter.sendMail({
         from: `"LogPulse SLA Watcher" <${alertConfig.smtpUser}>`,
         to: alertConfig.receiverEmail,
-        subject: `[SLA ESCALATION P1] ${serviceName} (${envName}) quá hạn ${ageMin}p`,
+        subject: isSingle
+          ? `[SLA ESCALATION P1] ${serviceName} (${envName}) quá hạn ${ageMin}p`
+          : `[SLA ESCALATION P1] ${items.length} sự cố quá hạn tiếp nhận`,
         html: htmlContent
       });
       results.email = true;

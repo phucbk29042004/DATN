@@ -2,6 +2,57 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [19/12/2026 12:00] — Mobile: Bàn Phím Không Che Ô Nhập Ở Chat SRE, Trợ Lý AI, Đăng Nhập & Đổi Mật Khẩu
+- **Loại**: Khắc phục lỗi giao diện (Mobile)
+- **File**: `Mobile/src/components/{SreMessengerModal,FloatingAiAssistant,ChangePasswordModal}.js`, `Mobile/src/screens/auth/LoginScreen.js`
+- **Mô tả**: Bỏ `KeyboardAvoidingView`, dùng hook `useKeyboardHeight` chừa đúng chiều cao bàn phím, chạy được cả Android tràn viền (Expo SDK 58) lẫn iOS. Chat SRE thay khoảng chừa thanh tab bằng chiều cao bàn phím khi đang gõ.
+- **Kết quả**: 4 file không lỗi cú pháp, không còn `KeyboardAvoidingView` trong app. Chưa thử trên thiết bị.
+
+### [19/12/2026 11:40] — Mobile: Ô Ghi Chú Không Bị Bàn Phím Che (Cả 2 Role) & Gộp Tải Lại Tab Sự Cố
+- **Loại**: Khắc phục lỗi & hiệu năng (Mobile)
+- **File**: `Mobile/src/hooks/useKeyboardHeight.js` (mới), `Mobile/src/screens/anomalies/{IncidentDetailScreen,AnomaliesScreen}.js`
+- **Mô tả**:
+  1. Thay `KeyboardAvoidingView` bằng hook đo chiều cao bàn phím (Android tràn viền ở Expo SDK 58 không tự co màn hình); "Nhật ký điều tra" tự cuộn để ô nhập nằm trên bàn phím; áp dụng cả modal ghi chú và modal hoàn tất.
+  2. Tab Sự cố gộp các sự kiện `incident_updated`/`incident_assigned` liên tiếp thành 1 lần tải lại sau 1,5 giây.
+- **Kết quả**: 3 file Mobile không lỗi cú pháp. Chưa thử trên thiết bị.
+
+### [19/12/2026 11:10] — Gộp Cảnh Báo SLA Theo Lượt, Tên Tác Vụ Cron Theo Ngôn Ngữ, Mẫu Drain & Bàn Phím Ô Ghi Chú (BE + Web + Mobile)
+- **Loại**: Khắc phục lỗi & giảm tải cảnh báo
+- **File**: `BE/search-api/{cronService,alertService,index}.js`, `BE/tests/api_security.test.js`, `FE/src/i18n.js` (`mapCronJobName`), `FE/src/components/{CronTab,CronJobsModal}.jsx`, `Mobile/src/screens/anomalies/{AnomaliesScreen,IncidentDetailScreen}.js`
+- **Mô tả**:
+  1. Mỗi lượt quét SLA gộp các sự cố vừa leo thang thành 1 Discord, 1 email, 1 thông báo/người nhận (trước đây 156 sự cố sinh 156 tin, làm Gmail hết hạn mức và Báo cáo hằng ngày thất bại ở kênh email).
+  2. Lịch sử cron trên Web hiện tên tác vụ theo VI/ENG.
+  3. Thẻ Top mẫu Drain trên Mobile hiện đủ mẫu và có nút "Xem tất cả mẫu log".
+  4. Ô ghi chú ở chi tiết sự cố, modal ghi chú và modal hoàn tất không còn bị bàn phím che.
+- **Kết quả**: `BE npm test` đạt **33/33 pass**; `FE npm run build` thành công; Mobile không lỗi cú pháp. Chưa thử trên iPhone.
+
+### [19/12/2026 10:05] — Mobile: Thẻ Sự Cố Không Tràn Điểm %, Đổi Mật Khẩu Dạng Modal & Sửa Chatbot Gửi Ảnh
+- **Loại**: Khắc phục lỗi & giao diện (Mobile)
+- **File**: `Mobile/src/components/{AnomalyCard,FloatingAiAssistant,ChangePasswordModal}.js` (modal mới), `Mobile/src/screens/profile/ProfileScreen.js`, `Mobile/src/navigation/AppStackNavigator.js`; xóa `Mobile/src/screens/profile/ChangePasswordScreen.js`
+- **Mô tả**:
+  1. Hàng huy hiệu thẻ sự cố xuống dòng khi chật; điểm % không bị đẩy ra ngoài.
+  2. Đổi mật khẩu mở modal ngay tại tab Tài khoản; bỏ nhóm "Ứng dụng".
+  3. Chatbot gửi ảnh dạng `{ base64, mimeType }` như Web (trước đây ảnh bị backend bỏ qua); ảnh hiện trong khung chat; timeout 60 giây khi có ảnh.
+- **Kết quả**: 5 file Mobile không lỗi cú pháp, không còn tham chiếu `ChangePasswordScreen`. Chưa thử trên iPhone.
+
+### [19/12/2026 09:18] — Mobile: Push Cho iPhone Qua Expo, Kết Nối Realtime Dùng Chung & Giảm Giật Lag
+- **Loại**: Khắc phục lỗi & hiệu năng (Mobile + BE)
+- **File**: `Mobile/src/services/realtime.js` (mới), `Mobile/src/services/pushNotifications.js`, `Mobile/src/navigation/RootNavigator.js`, `Mobile/src/screens/{home/DashboardScreen,anomalies/AnomaliesScreen,quickAction/QuickActionScreen}.js`, `Mobile/src/components/{SreMessengerModal,AnomalyCard}.js`, `Mobile/package.json` (`expo-constants`), `BE/search-api/pushService.js`, `BE/tests/api_security.test.js`, `README.md`, `kientruchethong.md`
+- **Mô tả**:
+  1. iPhone (Expo Go) đăng ký mã Expo; backend gửi mã này qua Expo Push API, xóa mã khi Expo báo `DeviceNotRegistered`. App đang mở thì bỏ qua push từ máy chủ để không hiện 2 lần.
+  2. Gộp 5 kết nối Socket.IO thành 1 kết nối dùng chung; log mới giao theo lô 1,5 giây; tab ẩn không xử lý và không tải lại theo chu kỳ; bỏ tải lại sau từng log.
+  3. `AnomalyCard` dùng `React.memo`, danh sách tin nhắn không vẽ lại khi gõ phím; sửa hàng lọc môi trường bị cắt chữ; Tra cứu chỉ cộng tổng với log mới thật.
+- **Kết quả**: `BE npm test` đạt **32/32 pass**. `realtime.js` qua 7 tình huống với máy chủ Socket.IO thật. 10 file Mobile không lỗi cú pháp và không có tên chưa khai báo. Chưa thử trên iPhone; cần chạy `npx eas-cli@latest init`.
+
+### [19/12/2026 08:51] — Mobile: Lời Chào Khi Đăng Nhập, Nút Lọc Tab Sự Cố Không Xuống Dòng & Sửa Lỗi Trùng Key
+- **Loại**: Tính năng nhỏ & khắc phục lỗi (Mobile)
+- **File**: `Mobile/src/screens/auth/LoginScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/components/FilterSheetModal.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/quickAction/QuickActionScreen.js`
+- **Mô tả**:
+  1. Đăng nhập thành công hiện toast "Xin chào, {tên hiển thị}!".
+  2. Nút lọc ở tab Sự cố và bộ lọc biểu đồ giữ chữ trên 1 dòng; bỏ `maxHeight` làm cắt hàng lọc môi trường.
+  3. Tổng quan và Tra cứu lọc trùng log realtime theo `hash_id` và dùng `hash_id` làm key, vì log cùng sự cố có chung `id`.
+- **Kết quả**: 5 file qua kiểm tra cú pháp esbuild, hàm lọc trùng chạy đúng, `BE npm test` đạt **31/31 pass**. Chưa thử trên điện thoại.
+
 ### [18/12/2026 00:35] — Sửa Lỗi Khởi Động Trên CSDL Mới & Bỏ Trạng Thái Ghi Cứng Ở Tab Pipeline
 - **Loại**: Khắc phục lỗi (Backend, Web)
 - **File**: `BE/database/sqlite.js`, `BE/search-api/pipelineMetrics.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/components/PipelineHealthWidget.jsx`, `kientruchethong.md`
@@ -117,52 +168,3 @@
   2. Tải dữ liệu Loghub chính thức (`BGL_2k`, `HDFS_2k`, `HDFS_100k_seq` với `7,940` sequences); che dữ liệu nhạy cảm trước khi gọi Groq/Gemini (`sanitizeAiPayloadText`/`maskSensitiveData`), cập nhật model Groq/Gemini còn hiệu lực (`openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `gemini-2.5-flash`) + nâng `maxOutputTokens`/`timeout` cho RCA (`1,164 ms`), và thêm `replayPendingFallbackLogs()` tự đồng bộ bảng `log_du_phong` mỗi 60s.
   3. Đo lại thực nghiệm: Drain Grouping Accuracy **95.75%** (HDFS_2k) / **96.25%** (BGL_2k); Hybrid 3-Tier F1 **0.7600** (HDFS_100k) và **0.9143** (BGL_2k); Che secret AI **100%** (`9/9`, Groq RCA live `1,164 ms`); E2E qua Redis BullMQ thật đạt `302 logs/s` (p99 `223 ms`, `0%` mất log), giảm nhiễu cảnh báo **98.5%**, Replay `50/50` bản ghi không trùng lặp.
 - **Kết quả**: `BE npm test` đạt **17/17 pass** (`8.67s`).
-
-### [05/12/2026 12:09] — Sửa Lỗi Hụt Cảnh Báo Email, Chống Log Injection, Che Secret & Quét Log Chứa Mã Độc
-- **Loại**: Khắc phục lỗi cảnh báo Email & Bổ sung lớp bảo mật Log (Backend)
-- **File**: `BE/search-api/alertService.js`, `BE/parser/normalizer.js`, `BE/parser/index.js`, `BE/anomaly-engine/rule-based/detector.js`, `BE/tests/api_security.test.js`, `tiendo.md`
-- **Mô tả**:
-  1. Email Alert (`alertService.js`): Tách `checkDeduplication` độc lập theo kênh (`discord`/`email`) tránh Discord chặn chéo Email, đặt mốc reset backoff theo `lastSentAt` từng kênh và bổ sung timeout SMTP `10s–15s`.
-  2. Bảo mật Log (`normalizer.js`, `parser/index.js`, `detector.js`): Thêm `sanitizeLogEntry()` lọc ký tự điều khiển CRLF/ANSI chống Log Injection và che `Bearer token`/`password`/`api_key` thành `***REDACTED***`; thêm `detectMaliciousPayload()` quét XSS, SQLi, Command Injection, Log4Shell, Path Traversal với điểm cảnh báo `0.88–0.98`.
-- **Kết quả**: `BE npm test` đạt **16/16 pass** (`3.01s`).
-
-### [02/12/2026 19:09] — Gửi Cảnh Báo Discord & Email Cho Cả Log Mức `ERROR` Và `FATAL`
-- **Loại**: Cập nhật điều kiện phát cảnh báo đa kênh (`BE/search-api/alertService.js`)
-- **File**: `BE/search-api/alertService.js`, `tiendo.md`
-- **Mô tả**: Mở rộng `dispatchAlerts()` kích hoạt gửi cảnh báo qua Discord và Email khi `level` là `ERROR`, `FATAL` hoặc `anomaly_score >= anomalyThreshold`.
-- **Kết quả**: `BE npm test` đạt **15/15 pass**.
-
-### [02/12/2026 17:35] — Sửa Crash `ScrollView`/`Platform`, Bật Realtime Dashboard/Sự Cố, Fix Layout 5 Nút & 4 KPI Biểu Đồ, Auto-Search & Mở Rộng RCA (Mobile + BE)
-- **Loại**: Khắc phục lỗi runtime, đồng bộ dữ liệu thời gian thực & tối ưu UX Mobile (`desgin.md`)
-- **File**: `Mobile/src/components/SreMessengerModal.js`, `Mobile/src/screens/home/DashboardScreen.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/quickAction/QuickActionScreen.js`, `BE/search-api/aiService.js`, `tiendo.md`
-- **Mô tả**:
-  1. Runtime Crash: Bổ sung import `ScrollView` thiếu tại `SreMessengerModal.js` và `Platform` thiếu tại `AnomaliesScreen.js`.
-  2. Realtime Tổng quan & Sự cố: Gắn Socket.IO (`new_log`, `incident_updated`, `incident_assigned`), listener `focus` và chu kỳ 10s tại `DashboardScreen.js` & `AnomaliesScreen.js` để tự động cập nhật KPI, log và sự cố mà không cần bấm làm mới.
-  3. Layout Sự cố & Biểu đồ (`AnomaliesScreen.js`): Đổi 5 nút trạng thái sang `flexWrap: 'wrap'` kèm bộ đếm `(N)` tránh cắt ngang chữ; sửa 4 thẻ KPI Biểu đồ từ `Dimensions` lệch padding sang grid 2x2 `width: '48.5%'` cân đối chuẩn `desgin.md`.
-  4. Tra cứu & RCA (`QuickActionScreen.js`, `aiService.js`): Gỡ nút `Tìm` bên ngoài, tự động tìm kiếm ngay khi bấm `Áp dụng` bộ lọc hoặc nhấn Search bàn phím; mở rộng Modal Chi tiết/RCA lên `88%` màn hình kèm `selectable` và tăng `max_tokens: 1000` cho `callGroq()`.
-- **Kết quả**: `esbuild` kiểm tra **32/32** file Mobile JS đạt 0 lỗi; `BE npm test` đạt **15/15 pass**.
-
-### [02/12/2026 17:13] — Thiết Kế Lại Toàn Bộ UI/UX Mobile Chuẩn Apple Minimal (`desgin.md`) & Đồng Bộ Avatar Chat SRE (Mobile + Web)
-- **Loại**: Redesign toàn diện 11 màn hình & component Mobile, thống nhất bộ lọc Bottom-Sheet, bổ sung RCA/Chat và đồng bộ Avatar Chat Web/Mobile
-- **File**: `Mobile/src/theme/colors.js`, `Mobile/src/components/{UserAvatar,FilterSheetModal,CustomTabBar,KpiCard,PipelineHealthCard,AnomalyCard,SreMessengerModal,NotificationModal}.js`, `Mobile/src/screens/{home/DashboardScreen,anomalies/AnomaliesScreen,anomalies/IncidentDetailScreen,quickAction/QuickActionScreen,templates/DrainTemplatesScreen,chat/SreChatScreen,profile/ProfileScreen,profile/UserManagementScreen,profile/AdminSettingsScreen,profile/ChangePasswordScreen,auth/LoginScreen}.js`, `FE/src/components/SreMessengerModal.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Hệ thống theme & component chung: Làm đậm viền thẻ/input (`borderWidth: 1.2`, `colors.border`), dùng bảng màu Apple minimal (`#0066cc`/`#2997ff`), bổ sung `<UserAvatar />` (fallback ký tự viết tắt) và `<FilterSheetModal />` Bottom-Sheet thống nhất cho mọi bộ lọc Mobile.
-  2. Tổng quan, Sự cố, Tra cứu & Mẫu Log: Tinh gọn `DashboardScreen`, sửa lỗi cắt chữ 5 nút trạng thái trên `AnomaliesScreen` (bỏ `flex: 1` trong `ScrollView`), gom bộ lọc Biểu đồ phân tích, Tra cứu Log, Drain Templates & Quản lý tài khoản vào thanh compact + Bottom-Sheet; bổ sung 2 nút **Phân tích (RCA)** (`POST /ai/explain-log`) và **Trao đổi Chat SRE** (`taggedLog`) trong Chi tiết Log (`QuickActionScreen`).
-  3. Chat SRE & Tài khoản: Sửa khung nhập tin nhắn (`inputBar`) bị che dưới `CustomTabBar` trên tab Trao đổi (`SreMessengerModal.js`), hiển thị `avatarUrl` thật trên cả Mobile và Web (`SreMessengerModal.jsx`); thiết kế lại `ProfileScreen` (Hero card + nhóm cài đặt) và `UserManagementScreen` (tìm kiếm + lọc vai trò + thẻ UserAvatar 2 tầng).
-- **Kết quả**: `esbuild` kiểm tra JSX toàn bộ **32/32** file JS Mobile đạt 0 lỗi; `FE vite build` đạt **2341 modules** (`6.86s`).
-
-### [02/12/2026 16:33] — Mặc Định URL Ngrok Cho Mobile & Gỡ UX Nhập Link Trên `LoginScreen`
-- **Loại**: Cập nhật cấu hình kết nối Mobile qua ngrok
-- **File**: `Mobile/src/api/config.js`, `Mobile/src/screens/auth/LoginScreen.js`, `tiendo.md`
-- **Mô tả**:
-  1. Đổi `DEFAULT_API_BASE = NGROK_SERVER_URL` (`https://job-observing-corporal.ngrok-free.dev`) và tự bỏ qua giá trị IP LAN cũ lưu trong `AsyncStorage` tại `getServerUrl()`.
-  2. Gỡ nút bánh răng, state/handler và modal nhập **Địa Chỉ Máy Chủ API** khỏi `LoginScreen.js`.
-- **Kết quả**: `esbuild` parse JSX 2 file `config.js` & `LoginScreen.js` đạt 0 lỗi.
-
-### [02/12/2026 16:23] — Sửa Lỗi Crash Heatmap Modal (`getLocaleCode`) & Trùng Ghi Chú Sự Cố (`BUG-01`, `BUG-02`)
-- **Loại**: Khắc phục lỗi Frontend phát hiện qua kiểm thử QA (`TEST_REPORT.md`)
-- **File**: `FE/src/App.jsx`, `tiendo.md`
-- **Mô tả**:
-  1. Bổ sung import `getLocaleCode` từ `./i18n.js` trong `FE/src/App.jsx` để tránh `ReferenceError` làm sập màn hình khi bấm xem chi tiết ô Bản đồ nhiệt có log lỗi.
-  2. Trong `handleAddNote` (`FE/src/App.jsx`), bổ sung helper `mergeNotes` ưu tiên `data.incident.notes` từ API hoặc khử trùng theo `note.id`, loại bỏ lỗi render trùng 2 dòng ghi chú và cảnh báo duplicate React key tại `IncidentNoteModal`.
-- **Kết quả**: `FE vite build` thành công (**2341 modules**, `6.95s`); xác minh live trình duyệt chưa hoàn tất do các service `:3000/:5000` đã dừng trước khi hoàn thành kiểm tra lại.

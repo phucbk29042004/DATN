@@ -1,19 +1,39 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 import { apiClient } from '../api/client';
 
 const PUSH_TOKEN_KEY = 'logpulse_mobile_fcm_token';
 const CHANNEL_ID = 'sre-alerts';
 
+// Khi app đang mở, thông báo đã được hiện qua Socket.IO (showLocalNotification),
+// nên bỏ qua push từ máy chủ để không hiện 2 lần. App chạy ngầm thì hệ điều hành tự hiện push.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const isRemotePush = notification?.request?.trigger?.type === 'push';
+    return {
+      shouldShowBanner: !isRemotePush,
+      shouldShowList: !isRemotePush,
+      shouldPlaySound: !isRemotePush,
+      shouldSetBadge: false,
+    };
+  },
 });
+
+/**
+ * iPhone chạy Expo Go không có mã FCM, nên dùng mã Expo (backend gửi qua dịch vụ push của Expo).
+ * Cần projectId do `npx eas-cli init` ghi vào app.json.
+ */
+async function getIosExpoPushToken() {
+  const projectId = Constants?.expoConfig?.extra?.eas?.projectId ?? Constants?.easConfig?.projectId;
+  if (!projectId) {
+    console.warn('[Push Notification] Chưa có EAS projectId. Chạy `npx eas-cli@latest init` trong thư mục Mobile.');
+    return null;
+  }
+  const tokenObj = await Notifications.getExpoPushTokenAsync({ projectId });
+  return tokenObj?.data ? String(tokenObj.data) : null;
+}
 
 export async function ensureNotificationPermission() {
   try {
@@ -50,8 +70,12 @@ export async function registerPushDeviceForUser(username) {
 
   let deviceToken = null;
   try {
-    const tokenObj = await Notifications.getDevicePushTokenAsync();
-    deviceToken = tokenObj?.data ? String(tokenObj.data) : null;
+    if (Platform.OS === 'ios') {
+      deviceToken = await getIosExpoPushToken();
+    } else {
+      const tokenObj = await Notifications.getDevicePushTokenAsync();
+      deviceToken = tokenObj?.data ? String(tokenObj.data) : null;
+    }
   } catch {
     // Expo Go SDK 53+ không hỗ trợ remote FCM token trực tiếp; tiếp tục dùng local notification qua Socket.IO
     return null;

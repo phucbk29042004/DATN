@@ -19,7 +19,7 @@ import {
   Check
 } from 'lucide-react';
 import { API_BASE, safeParseJson } from '../config.js';
-import { getLocaleCode, formatNumberByLang, mapCronStatus, mapAuditAction } from '../i18n.js';
+import { getLocaleCode, formatNumberByLang, mapCronStatus, mapCronJobName, mapAuditAction } from '../i18n.js';
 import CustomSelect from './CustomSelect.jsx';
 import CustomDateTimePicker from './CustomDateTimePicker.jsx';
 
@@ -628,14 +628,14 @@ export default function CronTab({
                       key={`cron-${item.id}`}
                       onClick={() => {
                         setDetailModalData({ type: 'cron', item });
-                        addToast(isVi ? `Đang xem chi tiết lượt chạy "${item.ten_tac_vu}"` : `Viewing cron run "${item.ten_tac_vu}"`, 'info');
+                        addToast(isVi ? `Đang xem chi tiết lượt chạy "${mapCronJobName(item.ten_tac_vu, lang)}"` : `Viewing cron run "${mapCronJobName(item.ten_tac_vu, lang)}"`, 'info');
                       }}
                     >
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.81rem' }}>{dt.date}</div>
                         <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>{dt.time}</div>
                       </td>
-                      <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{item.ten_tac_vu}</td>
+                      <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{mapCronJobName(item.ten_tac_vu, lang)}</td>
                       <td>
                         <span
                           style={{
@@ -669,7 +669,7 @@ export default function CronTab({
                           onClick={(e) => {
                             e.stopPropagation();
                             setDetailModalData({ type: 'cron', item });
-                            addToast(isVi ? `Đang xem chi tiết lượt chạy "${item.ten_tac_vu}"` : `Viewing cron run "${item.ten_tac_vu}"`, 'info');
+                            addToast(isVi ? `Đang xem chi tiết lượt chạy "${mapCronJobName(item.ten_tac_vu, lang)}"` : `Viewing cron run "${mapCronJobName(item.ten_tac_vu, lang)}"`, 'info');
                           }}
                         >
                           <Eye size={14} />
@@ -1033,7 +1033,7 @@ export default function CronTab({
                     <div className="modal-detail-grid">
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Tên tác vụ' : 'Job name'}</div>
-                        <div className="modal-detail-value">{detailModalData.item.ten_tac_vu}</div>
+                        <div className="modal-detail-value">{mapCronJobName(detailModalData.item.ten_tac_vu, lang)}</div>
                       </div>
                       <div className="modal-detail-card">
                         <div className="modal-detail-label">{isVi ? 'Thời gian thực thi' : 'Executed at'}</div>

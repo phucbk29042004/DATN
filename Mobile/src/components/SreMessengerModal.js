@@ -9,7 +9,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -26,12 +25,12 @@ import {
   Search,
   ChevronRight,
 } from 'lucide-react-native';
-import io from 'socket.io-client';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { apiClient, getAuthToken } from '../api/client';
-import { getServerUrl } from '../api/config';
+import { apiClient } from '../api/client';
+import { onRealtime } from '../services/realtime';
+import useKeyboardHeight from '../hooks/useKeyboardHeight';
 import UserAvatar from './UserAvatar';
 
 const LEVEL_LABELS_VI = {
@@ -82,6 +81,7 @@ export default function SreMessengerModal({
   onInspectLog,
 }) {
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const { colors } = useTheme();
   const {
     currentUser,
@@ -107,7 +107,6 @@ export default function SreMessengerModal({
   const [activeTaggedLog, setActiveTaggedLog] = useState(taggedLog);
 
   const flatListRef = useRef(null);
-  const socketRef = useRef(null);
   const activePeerRef = useRef(activePeer);
   const viewModeRef = useRef(viewMode);
   const isActiveRef = useRef(isActive);
@@ -205,45 +204,28 @@ export default function SreMessengerModal({
     fetchMessages(activePeerRef.current);
 
     let isMounted = true;
-    (async () => {
-      const serverUrl = await getServerUrl();
-      const token = await getAuthToken();
-      if (!isMounted) return;
+    // Dùng kết nối realtime chung của app thay vì mở thêm một kết nối riêng
+    const unsubscribe = onRealtime('sre_chat_message', async (msg) => {
+      if (!isMounted || !msg) return;
+      const threadKey = resolveThreadKey(msg, myUsername);
+      const cached = await readThreadCache(myUsername, threadKey);
+      if (!cached.some((m) => m.id === msg.id)) {
+        await writeThreadCache(myUsername, threadKey, [...cached, msg]);
+      }
 
-      const socket = io(serverUrl, {
-        transports: ['websocket', 'polling'],
-        reconnectionAttempts: 5,
-        reconnectionDelay: 1000,
-        ...(token ? { auth: { token } } : {}),
-      });
+      const isViewingThread =
+        isActiveRef.current &&
+        viewModeRef.current === 'chat' &&
+        threadKey.toLowerCase() === activePeerRef.current.toLowerCase();
 
-      socket.on('sre_chat_message', async (msg) => {
-        if (!isMounted || !msg) return;
-        const threadKey = resolveThreadKey(msg, myUsername);
-        const cached = await readThreadCache(myUsername, threadKey);
-        if (!cached.some((m) => m.id === msg.id)) {
-          await writeThreadCache(myUsername, threadKey, [...cached, msg]);
-        }
-
-        const isViewingThread =
-          isActiveRef.current &&
-          viewModeRef.current === 'chat' &&
-          threadKey.toLowerCase() === activePeerRef.current.toLowerCase();
-
-        if (isViewingThread) {
-          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        }
-      });
-
-      socketRef.current = socket;
-    })();
+      if (isMounted && isViewingThread) {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      }
+    });
 
     return () => {
       isMounted = false;
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
+      unsubscribe();
     };
   }, [visible, embedded, myUsername, fetchChatUsers, fetchMessages]);
 
@@ -319,7 +301,8 @@ export default function SreMessengerModal({
     ? null
     : chatUsers.find((u) => u.username.toLowerCase() === activePeer.toLowerCase());
 
-  const renderMessageItem = ({ item }) => {
+  // useCallback: gõ phím chỉ đổi `input`, không làm FlatList vẽ lại toàn bộ tin nhắn
+  const renderMessageItem = useCallback(({ item }) => {
     const senderUsername = item.nguoi_gui || item.sender_name || item.sender || '';
     const senderDisplay = item.ten_hien_thi || item.sender_name || senderUsername || 'Người dùng';
     const senderRole = (item.vai_tro || item.sender_role || 'viewer').toLowerCase();
@@ -401,7 +384,7 @@ export default function SreMessengerModal({
         </View>
       </View>
     );
-  };
+  }, [myUsername, chatUsers, currentUser?.avatarUrl, colors, activeBlue, onInspectLog]);
 
   const renderConversationList = () => {
     const conversations = [
@@ -512,6 +495,8 @@ export default function SreMessengerModal({
   };
 
   const bottomTabInset = embedded ? 66 + Math.max(insets.bottom, 8) : insets.bottom;
+  // Bàn phím mở thì che cả thanh tab: chừa đúng chiều cao bàn phím thay cho khoảng chừa thanh tab
+  const bottomSpace = keyboardHeight > 0 ? keyboardHeight + 8 : bottomTabInset;
 
   const content = (
     <View
@@ -520,15 +505,11 @@ export default function SreMessengerModal({
         {
           backgroundColor: colors.background,
           paddingTop: insets.top,
-          paddingBottom: bottomTabInset,
+          paddingBottom: bottomSpace,
         },
       ]}
     >
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={embedded ? 8 : 0}
-      >
+      <View style={{ flex: 1 }}>
         {viewMode === 'list' ? (
           renderConversationList()
         ) : (
@@ -684,7 +665,7 @@ export default function SreMessengerModal({
             </View>
           </View>
         )}
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import useKeyboardHeight from '../../hooks/useKeyboardHeight';
 import {
   ArrowLeft,
   Clock,
@@ -70,6 +71,18 @@ export default function IncidentDetailScreen({ route, navigation }) {
 
   // Add Note state
   const [newNoteText, setNewNoteText] = useState('');
+  const scrollRef = useRef(null);
+  const noteFocusedRef = useRef(false);
+  const keyboardHeight = useKeyboardHeight();
+
+  // Bàn phím vừa mở khi đang gõ ghi chú: cuộn xuống cuối để ô nhập nằm ngay trên bàn phím
+  useEffect(() => {
+    if (keyboardHeight > 0 && noteFocusedRef.current) {
+      const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [keyboardHeight]);
   const [submittingNote, setSubmittingNote] = useState(false);
 
   // Admin Resolve Modal state
@@ -268,7 +281,13 @@ export default function IncidentDetailScreen({ route, navigation }) {
         <View style={{ width: 32 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      {/* Chừa chỗ bằng chiều cao bàn phím để ô ghi chú cuối trang không bị che (cả Admin lẫn kỹ sư trực) */}
+      <View style={{ flex: 1, paddingBottom: keyboardHeight }}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Status Card */}
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.cardRow}>
@@ -529,6 +548,8 @@ export default function IncidentDetailScreen({ route, navigation }) {
               placeholderTextColor={colors.textMuted}
               value={newNoteText}
               onChangeText={setNewNoteText}
+              onFocus={() => { noteFocusedRef.current = true; }}
+              onBlur={() => { noteFocusedRef.current = false; }}
             />
             <TouchableOpacity
               style={[styles.btnSendNote, { backgroundColor: colors.primary }]}
@@ -541,10 +562,11 @@ export default function IncidentDetailScreen({ route, navigation }) {
           </View>
         </View>
       </ScrollView>
+      </View>
 
       {/* MODAL HOÀN TẤT BIÊN BẢN (ADMIN RESOLVE MODAL) */}
       <Modal visible={resolveModalOpen} transparent animationType="slide" onRequestClose={() => setResolveModalOpen(false)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { paddingBottom: keyboardHeight }]}>
           <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

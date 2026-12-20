@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,8 +12,9 @@ import {
   Alert,
   Platform,
 } from 'react-native';
-import io from 'socket.io-client';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
+import useKeyboardHeight from '../../hooks/useKeyboardHeight';
 import {
   AlertTriangle,
   Filter,
@@ -31,12 +32,13 @@ import {
   Clock,
   CheckCircle2,
   SlidersHorizontal,
+  ChevronRight,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiClient, getAuthToken } from '../../api/client';
-import { getServerUrl } from '../../api/config';
+import { apiClient } from '../../api/client';
+import { onLogBatch, onRealtime } from '../../services/realtime';
 import AnomalyCard from '../../components/AnomalyCard';
 import SvgLineChart from '../../components/SvgLineChart';
 import FilterSheetModal from '../../components/FilterSheetModal';
@@ -66,6 +68,8 @@ export default function AnomaliesScreen({ navigation, route }) {
   const { colors, isDark } = useTheme();
   const { currentUser, isAdmin } = useAuth();
   const { showToast } = useToast();
+  const isFocused = useIsFocused();
+  const keyboardHeight = useKeyboardHeight();
 
   // Sub-Tab Switcher: 'list' | 'charts'
   const [subTab, setSubTab] = useState('list');
@@ -172,64 +176,49 @@ export default function AnomaliesScreen({ navigation, route }) {
     }
   }, [subTab, fetchAnalytics]);
 
+  // Chỉ nhận realtime và tải lại theo chu kỳ khi tab đang mở; mở lại tab thì listener 'focus' ở trên tải lại
   useEffect(() => {
-    let active = true;
-    let socket = null;
-    let syncTimeout = null;
+    if (!isFocused) return undefined;
 
-    const scheduleSync = () => {
-      if (syncTimeout) return;
-      syncTimeout = setTimeout(() => {
-        syncTimeout = null;
-        if (active) fetchAnomalies();
-      }, 2000);
+    // Gộp nhiều sự kiện sự cố liên tiếp (vd. hàng trăm sự cố leo thang SLA cùng lúc) thành 1 lần tải lại
+    let reloadTimer = null;
+    const scheduleReload = () => {
+      if (reloadTimer) return;
+      reloadTimer = setTimeout(() => {
+        reloadTimer = null;
+        fetchAnomalies();
+      }, 1500);
     };
 
-    const connectRealtime = async () => {
-      try {
-        const [serverUrl, token] = await Promise.all([getServerUrl(), getAuthToken()]);
-        if (!active || !serverUrl) return;
-
-        socket = io(serverUrl, {
-          transports: ['websocket', 'polling'],
-          extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
-          auth: token ? { token } : undefined,
+    const unsubscribers = [
+      onLogBatch((batch) => {
+        const incoming = batch.filter((logEntry) =>
+          (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7) &&
+          (envFilter === 'ALL' || logEntry.environment === envFilter)
+        );
+        if (incoming.length === 0) return;
+        setAnomalies((prev) => {
+          let next = prev;
+          for (const logEntry of incoming) {
+            const newId = logEntry.id || logEntry.hash_id;
+            if (newId && next.some((item) => (item.id || item.hash_id) === newId)) continue;
+            next = [{ ...logEntry, incident_status: logEntry.incident_status || 'NEW' }, ...next];
+          }
+          return next;
         });
+      }),
+      onRealtime('incident_updated', scheduleReload),
+      onRealtime('incident_assigned', scheduleReload),
+    ];
 
-        socket.on('new_log', (logEntry) => {
-          if (!active || !logEntry) return;
-          const isAnomaly = Boolean(logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7);
-          if (!isAnomaly) return;
-          const newId = logEntry.id || logEntry.hash_id;
-          setAnomalies((prev) => {
-            if (newId && prev.some((item) => (item.id || item.hash_id) === newId)) return prev;
-            return [{ ...logEntry, incident_status: logEntry.incident_status || 'NEW' }, ...prev];
-          });
-          scheduleSync();
-        });
-
-        socket.on('incident_updated', () => {
-          if (active) fetchAnomalies();
-        });
-
-        socket.on('incident_assigned', () => {
-          if (active) fetchAnomalies();
-        });
-      } catch {}
-    };
-
-    connectRealtime();
-    const intervalId = setInterval(() => {
-      if (active) fetchAnomalies();
-    }, 10000);
+    const intervalId = setInterval(() => fetchAnomalies(), 10000);
 
     return () => {
-      active = false;
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
       clearInterval(intervalId);
-      if (syncTimeout) clearTimeout(syncTimeout);
-      if (socket) socket.disconnect();
+      if (reloadTimer) clearTimeout(reloadTimer);
     };
-  }, [fetchAnomalies]);
+  }, [isFocused, envFilter, fetchAnomalies]);
 
   const onRefreshList = () => {
     setRefreshing(true);
@@ -354,6 +343,22 @@ export default function AnomaliesScreen({ navigation, route }) {
     ? anomalies.filter((a) => a.assigned_to && String(a.assigned_to).toLowerCase() === String(currentUser.username).toLowerCase()).length
     : 0;
 
+  // Hàm truyền vào AnomalyCard phải cố định giữa các lần vẽ, để React.memo bỏ qua thẻ không đổi
+  const handleUpdateStatusRef = useRef(handleUpdateStatus);
+  handleUpdateStatusRef.current = handleUpdateStatus;
+  const onCardUpdateStatus = useCallback((...args) => handleUpdateStatusRef.current(...args), []);
+  const onCardAddNote = useCallback((item) => setNoteModalItem(item), []);
+  const onCardPress = useCallback((item) => navigation.navigate('IncidentDetail', { anomaly: item }), [navigation]);
+  const renderAnomalyItem = useCallback(({ item }) => (
+    <AnomalyCard
+      item={item}
+      isAdmin={isAdmin}
+      onUpdateStatus={onCardUpdateStatus}
+      onAddNote={onCardAddNote}
+      onPress={onCardPress}
+    />
+  ), [isAdmin, onCardUpdateStatus, onCardAddNote, onCardPress]);
+
   const filterButtons = [
     { key: 'ALL', label: `Tất cả (${anomalies.length})` },
     { key: 'NEW', label: `Mới (${newCount})` },
@@ -391,6 +396,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                 styles.subTabText,
                 { color: subTab === 'list' ? '#ffffff' : colors.textSecondary, fontWeight: subTab === 'list' ? '600' : '400' },
               ]}
+              numberOfLines={1}
             >
               Danh Sách Sự Cố
             </Text>
@@ -410,6 +416,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                 styles.subTabText,
                 { color: subTab === 'charts' ? '#ffffff' : colors.textSecondary, fontWeight: subTab === 'charts' ? '600' : '400' },
               ]}
+              numberOfLines={1}
             >
               Biểu Đồ Phân Tích
             </Text>
@@ -456,6 +463,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                         fontWeight: isSelected ? '700' : '600',
                       },
                     ]}
+                    numberOfLines={1}
                   >
                     {btn.label}
                   </Text>
@@ -492,6 +500,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                           fontWeight: assignedListOnly ? '700' : '600',
                         },
                       ]}
+                      numberOfLines={1}
                     >
                       {`Đã gán (${totalAssigned})`}
                     </Text>
@@ -523,6 +532,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                       fontWeight: assignedToMeOnly ? '700' : '600',
                     },
                   ]}
+                  numberOfLines={1}
                 >
                   {`Giao cho tôi (${assignedToMeCount})`}
                 </Text>
@@ -534,7 +544,7 @@ export default function AnomaliesScreen({ navigation, route }) {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, maxHeight: 38 }}
+            style={{ flexGrow: 0, flexShrink: 0 }}
             contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 4, gap: 6, alignItems: 'center' }}
           >
             {[
@@ -557,7 +567,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                     },
                   ]}
                 >
-                  <Text style={[styles.filterTabText, { fontSize: 11, color: active ? '#fff' : colors.textSecondary }]}>
+                  <Text style={[styles.filterTabText, { fontSize: 11, color: active ? '#fff' : colors.textSecondary }]} numberOfLines={1}>
                     {eb.label}
                   </Text>
                 </TouchableOpacity>
@@ -573,7 +583,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  style={{ flexGrow: 0 }}
+                  style={{ flexGrow: 0, flexShrink: 0 }}
                   contentContainerStyle={[styles.filterBar, { borderBottomColor: colors.borderSubtle, backgroundColor: colors.surfaceVariant, paddingVertical: 6 }]}
                 >
                   <TouchableOpacity
@@ -586,7 +596,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                       },
                     ]}
                   >
-                    <Text style={[styles.filterTabText, { color: assignedUserFilter === 'ALL' ? '#fff' : colors.text }]}>
+                    <Text style={[styles.filterTabText, { color: assignedUserFilter === 'ALL' ? '#fff' : colors.text }]} numberOfLines={1}>
                       Tất cả nhân sự
                     </Text>
                   </TouchableOpacity>
@@ -605,7 +615,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                           },
                         ]}
                       >
-                        <Text style={[styles.filterTabText, { color: active ? '#fff' : colors.text }]}>
+                        <Text style={[styles.filterTabText, { color: active ? '#fff' : colors.text }]} numberOfLines={1}>
                           @{u} ({cnt})
                         </Text>
                       </TouchableOpacity>
@@ -639,15 +649,7 @@ export default function AnomaliesScreen({ navigation, route }) {
             <FlatList
               data={filteredList}
               keyExtractor={(item, index) => item.id || item.hash_id || index.toString()}
-              renderItem={({ item }) => (
-                <AnomalyCard
-                  item={item}
-                  isAdmin={isAdmin}
-                  onUpdateStatus={handleUpdateStatus}
-                  onAddNote={(it) => setNoteModalItem(it)}
-                  onPress={() => navigation.navigate('IncidentDetail', { anomaly: item })}
-                />
-              )}
+              renderItem={renderAnomalyItem}
               contentContainerStyle={{ paddingVertical: 8, paddingBottom: 110 }}
               refreshing={refreshing}
               onRefresh={onRefreshList}
@@ -1098,7 +1100,7 @@ export default function AnomaliesScreen({ navigation, route }) {
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 20 }} />
             ) : (analyticsData?.topTemplates || analyticsData?.top_templates || []).length > 0 ? (
               <View style={{ marginTop: 8 }}>
-                {(analyticsData?.topTemplates || analyticsData?.top_templates || []).slice(0, 5).map((tpl, idx) => (
+                {(analyticsData?.topTemplates || analyticsData?.top_templates || []).map((tpl, idx) => (
                   <View key={idx} style={[styles.templateCard, { backgroundColor: colors.surfaceVariant, borderColor: colors.borderSubtle }]}>
                     <View style={styles.templateHeader}>
                       <Text style={[styles.templateId, { color: colors.primary }]}>{tpl.template_id || `T${idx + 1}`}</Text>
@@ -1120,13 +1122,21 @@ export default function AnomaliesScreen({ navigation, route }) {
             ) : (
               <Text style={[styles.emptyHint, { color: colors.textMuted }]}>Chưa có dữ liệu khai phá mẫu log</Text>
             )}
+            <TouchableOpacity
+              style={[styles.viewAllTemplatesBtn, { borderColor: colors.border }]}
+              onPress={() => navigation.navigate('Templates')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.viewAllTemplatesText, { color: colors.link || colors.primary }]}>Xem tất cả mẫu log</Text>
+              <ChevronRight size={15} color={colors.link || colors.primary} />
+            </TouchableOpacity>
           </View>
         </ScrollView>
       )}
 
       {/* Note Modal */}
       <Modal visible={!!noteModalItem} transparent animationType="fade" onRequestClose={() => setNoteModalItem(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { paddingBottom: 20 + keyboardHeight }]}>
           <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle }]}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm Ghi Chú Xử Lý</Text>
@@ -1301,6 +1311,7 @@ const styles = StyleSheet.create({
   },
   subTabText: {
     fontSize: 12,
+    flexShrink: 1,
   },
   filterBar: {
     flexDirection: 'row',
@@ -1312,6 +1323,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1.2,
   },
   filterTab: {
+    flexShrink: 0,
     paddingHorizontal: 12,
     paddingVertical: 6.5,
     borderRadius: 9999,
@@ -1693,6 +1705,20 @@ const styles = StyleSheet.create({
   },
   templateCount: {
     fontSize: 11,
+  },
+  viewAllTemplatesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    marginTop: 8,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  viewAllTemplatesText: {
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   emptyHint: {
     fontSize: 12,

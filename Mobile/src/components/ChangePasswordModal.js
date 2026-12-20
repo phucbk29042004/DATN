@@ -7,21 +7,30 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  Modal,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, KeyRound, Lock, Check } from 'lucide-react-native';
-import { useTheme } from '../../theme/ThemeContext';
-import { useAuth } from '../../context/AuthContext';
+import { KeyRound, Lock, Check, X } from 'lucide-react-native';
+import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import useKeyboardHeight from '../hooks/useKeyboardHeight';
 
-export default function ChangePasswordScreen({ navigation }) {
-  const insets = useSafeAreaInsets();
+export default function ChangePasswordModal({ visible, onClose }) {
   const { colors } = useTheme();
   const { changePassword } = useAuth();
+  const keyboardHeight = useKeyboardHeight();
 
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const resetAndClose = () => {
+    if (loading) return;
+    setOldPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    onClose?.();
+  };
 
   const handleSubmit = async () => {
     if (!oldPassword || !newPassword || !confirmPassword) {
@@ -40,29 +49,29 @@ export default function ChangePasswordScreen({ navigation }) {
     setLoading(true);
     try {
       await changePassword(oldPassword, newPassword);
-      Alert.alert('Thành công', 'Đổi mật khẩu thành công!', [
-        { text: 'Đóng', onPress: () => navigation.goBack() },
-      ]);
-    } catch (err) {
-      Alert.alert('Lỗi đổi mật khẩu', err.message || 'Không thể đổi mật khẩu.');
-    } finally {
       setLoading(false);
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      onClose?.();
+      Alert.alert('Thành công', 'Đổi mật khẩu thành công!');
+    } catch (err) {
+      setLoading(false);
+      Alert.alert('Lỗi đổi mật khẩu', err.message || 'Không thể đổi mật khẩu.');
     }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <ArrowLeft size={20} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Đổi Mật Khẩu</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      <View style={styles.content}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={resetAndClose}>
+      <View style={[styles.overlay, { paddingBottom: keyboardHeight }]}>
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.header}>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>Đổi Mật Khẩu</Text>
+            <TouchableOpacity onPress={resetAndClose} style={styles.closeBtn} disabled={loading}>
+              <X size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+
           <Text style={[styles.label, { color: colors.textSecondary }]}>Mật khẩu hiện tại</Text>
           <View style={[styles.inputWrapper, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
             <Lock size={16} color={colors.textMuted} style={styles.icon} />
@@ -118,37 +127,35 @@ export default function ChangePasswordScreen({ navigation }) {
           </TouchableOpacity>
         </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  overlay: {
     flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1.2,
-  },
-  backBtn: {
-    padding: 6,
-  },
-  headerTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.25,
-  },
-  content: {
-    padding: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'center',
+    paddingHorizontal: 18,
   },
   card: {
     padding: 16,
     borderRadius: 18,
     borderWidth: 1.2,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  headerTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.25,
+  },
+  closeBtn: {
+    padding: 4,
   },
   label: {
     fontSize: 12.5,
@@ -190,4 +197,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-

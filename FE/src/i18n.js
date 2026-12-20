@@ -102,6 +102,24 @@ export function mapCronStatus(status, lang = 'vi') {
   return map[lang]?.[s] || status || '—';
 }
 
+export function mapCronJobName(name, lang = 'vi') {
+  const map = {
+    vi: {
+      DailyDigestReport: 'Báo cáo tổng hợp hàng ngày',
+      SlaEscalationCheck: 'Kiểm tra leo thang SLA',
+      LogRetentionCleanup: 'Dọn log quá hạn lưu trữ',
+      FallbackLogReplay: 'Đẩy lại log dự phòng'
+    },
+    en: {
+      DailyDigestReport: 'Daily digest report',
+      SlaEscalationCheck: 'SLA escalation check',
+      LogRetentionCleanup: 'Log retention cleanup',
+      FallbackLogReplay: 'Fallback log replay'
+    }
+  };
+  return map[lang]?.[name] || name || '—';
+}
+
 export function mapAuditAction(action, lang = 'vi') {
   const raw = String(action || '').trim();
   const a = raw.toUpperCase();
