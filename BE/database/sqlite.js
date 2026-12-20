@@ -215,6 +215,10 @@ function ensureSchemaMigrations() {
   if (!incidentCols.includes('escalated')) {
     db.exec('ALTER TABLE su_co ADD COLUMN escalated INTEGER DEFAULT 0');
   }
+  if (!incidentCols.includes('thoi_gian_tao')) {
+    // Giờ máy chủ lúc tạo sự cố: SLA tính từ mốc này, không tin timestamp do client gửi trong log
+    db.exec('ALTER TABLE su_co ADD COLUMN thoi_gian_tao DATETIME');
+  }
   if (!incidentCols.includes('escalated_at')) {
     db.exec('ALTER TABLE su_co ADD COLUMN escalated_at DATETIME');
   }
@@ -224,6 +228,10 @@ function ensureSchemaMigrations() {
   const userCols = db.prepare('PRAGMA table_info(nguoi_dung)').all().map(c => c.name);
   if (!userCols.includes('avatar_url')) {
     db.exec('ALTER TABLE nguoi_dung ADD COLUMN avatar_url TEXT');
+  }
+  if (!userCols.includes('token_version')) {
+    // Tăng mỗi lần đổi mật khẩu: JWT mang số cũ sẽ bị từ chối
+    db.exec('ALTER TABLE nguoi_dung ADD COLUMN token_version INTEGER DEFAULT 0');
   }
 }
 
@@ -487,8 +495,11 @@ export function luuLogDuPhong(logEntry) {
   try {
     const logId = logEntry.id || logEntry.hash_id || `fb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     db.prepare(`
-      INSERT OR IGNORE INTO log_du_phong (id, timestamp, service, level, message, raw_payload, da_dong_bo)
+      INSERT INTO log_du_phong (id, timestamp, service, level, message, raw_payload, da_dong_bo)
       VALUES (?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT(id) DO UPDATE SET
+        raw_payload = excluded.raw_payload,
+        da_dong_bo = 0
     `).run(
       logId,
       logEntry.timestamp || new Date().toISOString(),

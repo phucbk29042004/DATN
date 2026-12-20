@@ -77,6 +77,7 @@ export default function SreMessengerModal({
   onClose,
   taggedLog,
   onClearTaggedLog,
+  onClearInitialPeer,
   initialPeer = null,
   onInspectLog,
 }) {
@@ -151,6 +152,8 @@ export default function SreMessengerModal({
       setViewMode('chat');
       markChatPeerRead(targetPeer);
       fetchMessages(targetPeer);
+      // Xóa tham số đã dùng: thông báo sau từ cùng người gửi vẫn mở đúng hội thoại
+      if (onClearInitialPeer) onClearInitialPeer();
     }
   }, [initialPeer]); // eslint-disable-line react-hooks/exhaustive-deps
 

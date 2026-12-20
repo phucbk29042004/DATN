@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient, setAuthToken, setSessionExpiredHandler } from '../api/client';
 import { registerPushDeviceForUser, unregisterPushDevice } from '../services/pushNotifications';
+import { startRealtime, stopRealtime } from '../services/realtime';
 
 const USER_STORAGE_KEY = 'logpulse_mobile_auth_user';
 
@@ -173,10 +174,23 @@ export const AuthProvider = ({ children }) => {
   }, [fetchNotifications]);
 
   useEffect(() => {
+    let expiring = false;
     setSessionExpiredHandler(async () => {
-      await setAuthToken(null);
-      await AsyncStorage.removeItem(USER_STORAGE_KEY).catch(() => {});
-      setCurrentUser(null);
+      if (expiring) return;
+      expiring = true;
+      try {
+        // Gỡ mã push khỏi tài khoản cũ (máy chủ nhận mã thiết bị làm bằng chứng, không cần JWT còn hạn)
+        await unregisterPushDevice();
+        await setAuthToken(null);
+        await AsyncStorage.removeItem(USER_STORAGE_KEY).catch(() => {});
+      } finally {
+        setUnreadByPeer({});
+        setNotifications([]);
+        setUnreadNotifCount(0);
+        activeChatPeerRef.current = null;
+        setCurrentUser(null);
+        expiring = false;
+      }
     });
     return () => setSessionExpiredHandler(null);
   }, []);
@@ -222,10 +236,17 @@ export const AuthProvider = ({ children }) => {
   };
 
   const changePassword = async (oldPassword, newPassword) => {
-    return await apiClient('/api/v1/auth/change-password', {
+    const res = await apiClient('/api/v1/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword: oldPassword, oldPassword, newPassword }),
     });
+    // Token cũ đã bị thu hồi: lưu token mới, rồi mở lại kết nối realtime bằng token đó
+    if (res?.token) {
+      await setAuthToken(res.token);
+      stopRealtime();
+      startRealtime();
+    }
+    return res;
   };
 
   return (

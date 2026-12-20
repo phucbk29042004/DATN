@@ -22,9 +22,9 @@ import {
 import { chatWithAI, explainLog } from './aiService.js';
 import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaintenanceMode, getMaintenanceMode, saveConfigToSqlite, loadConfigFromSqlite } from './alertService.js';
 import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken, createDatabaseBackup, listDatabaseBackups, resolveBackupFilePath, restoreDatabaseFromBackup } from '../database/sqlite.js';
-import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, JWT_SECRET } from './authService.js';
+import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, resolveTokenUser, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
-import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, correlateAnomalyToIncident, enrichAnomaliesWithIncidentState } from './incidentService.js';
+import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, correlateAnomalyToIncident, enrichAnomaliesWithIncidentState, getIncidentStatusCounts } from './incidentService.js';
 import {
   createAndEmitNotifications,
   getUsernamesByRole,
@@ -34,7 +34,7 @@ import {
   deleteNotificationById,
   clearAllNotifications
 } from './notificationService.js';
-import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs, setSlaEscalationHook, runSlaEscalationCheck } from './cronService.js';
+import { cronConfig, sendDailyDigestReport, runLogRetentionCleanup, initCronJobs, reloadCronJobs, setSlaEscalationHook, runSlaEscalationCheck, clampRetentionDays } from './cronService.js';
 import { sendChatPushNotification, sendIncidentAssignedPush } from './pushService.js';
 import { uploadAvatarToCloudinary } from './cloudinaryService.js';
 import { redisSub, REALTIME_LOG_CHANNEL } from '../queue/config.js';
@@ -92,6 +92,9 @@ function startCloudLogStreamer() {
 }
 
 const app = express();
+// Sau ngrok/Render, req.ip phải là IP thật của client (lấy từ X-Forwarded-For) thay vì IP của proxy.
+// Chỉ tin proxy nội bộ (loopback/mạng riêng) để client ngoài không giả mạo được header.
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal');
 const httpServer = http.createServer(app);
 
 // --- CORS cho FE dev server (port 3000), Vercel & Mobile (ngrok tunnel) ---
@@ -138,11 +141,15 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Lightweight in-memory rate limiter cho Auth & AI endpoints
-function createRateLimiter({ windowMs, max, message }) {
+function createRateLimiter({ windowMs, max, message, keyFn = null }) {
   const hits = new Map();
   return (req, res, next) => {
-    const key = req.ip || req.socket?.remoteAddress || 'unknown';
+    const key = (keyFn && keyFn(req)) || req.ip || req.socket?.remoteAddress || 'unknown';
     const now = Date.now();
+    // Dọn các bản ghi đã hết hạn để Map không phình mãi
+    if (hits.size > 1000) {
+      for (const [k, v] of hits) if (now > v.resetAt) hits.delete(k);
+    }
     const record = hits.get(key);
     if (!record || now > record.resetAt) {
       hits.set(key, { count: 1, resetAt: now + windowMs });
@@ -165,7 +172,9 @@ const authLimiter = createRateLimiter({
 const aiLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: parseInt(process.env.AI_RATE_LIMIT_MAX || '30', 10),
-  message: 'Đã vượt giới hạn gọi Trợ lý AI, vui lòng thử lại sau.'
+  message: 'Đã vượt giới hạn gọi Trợ lý AI, vui lòng thử lại sau.',
+  // Giới hạn AI theo từng tài khoản (chạy sau authenticateToken)
+  keyFn: (req) => (req.user?.username ? `user:${String(req.user.username).toLowerCase()}` : null)
 });
 
 // --- Socket.IO setup ---
@@ -178,7 +187,8 @@ io.use((socket, next) => {
   const authHeader = socket.handshake.headers?.authorization;
   const token = socket.handshake.auth?.token || (authHeader && authHeader.split(' ')[1]);
   try {
-    socket.user = jwt.verify(token || '', JWT_SECRET);
+    socket.user = resolveTokenUser(jwt.verify(token || '', JWT_SECRET));
+    if (!socket.user) throw new Error('Tài khoản không còn tồn tại');
   } catch {
     return next(new Error('Yêu cầu đăng nhập để nhận dữ liệu thời gian thực'));
   }
@@ -198,10 +208,11 @@ export function broadcastNewLog(logEntry) {
   const normalizedEnv = normalizeEnvironment(logEntry.environment ?? logEntry.env, 'production') || 'production';
   const enrichedEntry = { ...logEntry, environment: normalizedEnv };
 
+  // Chỉ gom thành sự cố khi thực sự bất thường (khớp điều kiện hiển thị ở /anomalies).
+  // Log ERROR/FATAL không có điểm bất thường vẫn được dispatchAlerts xử lý riêng.
   const isAnomaly = Boolean(
     enrichedEntry.is_anomaly ||
-    (enrichedEntry.anomaly_score ?? enrichedEntry.anomalyScore ?? 0) >= alertConfig.anomalyThreshold ||
-    ['ERROR', 'FATAL'].includes(String(enrichedEntry.level || '').toUpperCase())
+    (enrichedEntry.anomaly_score ?? enrichedEntry.anomalyScore ?? 0) >= alertConfig.anomalyThreshold
   );
   if (isAnomaly && (enrichedEntry.id || enrichedEntry.hash_id)) {
     try {
@@ -226,8 +237,9 @@ export function broadcastNewLog(logEntry) {
   // Ghi nhận số liệu thông lượng và độ trễ pipeline
   recordPipelineLog(enrichedEntry);
 
-  // Kích hoạt cảnh báo đa kênh (Discord + Email) nếu là FATAL hoặc vượt ngưỡng Anomaly
-  dispatchAlerts(enrichedEntry);
+  // Kích hoạt cảnh báo đa kênh (Discord + Email) nếu là FATAL hoặc vượt ngưỡng Anomaly.
+  // Log mẫu của trình giả lập không được gửi cảnh báo thật.
+  if (!enrichedEntry.simulated) dispatchAlerts(enrichedEntry);
 }
 
 // Nhận cả lượt sự cố vừa leo thang: cập nhật từng thẻ qua socket, nhưng chỉ tạo 1 thông báo cho mỗi người nhận
@@ -317,6 +329,31 @@ function emitSreChatMessage(saved) {
   sendChatPushNotification(saved).catch(() => {});
 }
 
+// Tạo mục chuông thông báo cho người nhận tin chat (dùng chung cho REST và socket)
+function notifyChatRecipients(saved, sender) {
+  if (!saved) return;
+  try {
+    const senderU = sender?.username || saved.nguoi_gui;
+    const senderDisplay = sender?.displayName || saved.ten_hien_thi || senderU;
+    const recipient = String(saved.nguoi_nhan || 'ALL');
+    const isDm = recipient.toUpperCase() !== 'ALL';
+    const recipients = isDm ? [recipient] : getUsernamesByRole(null, senderU);
+    const preview = (saved.noi_dung || 'Đã đính kèm thẻ log sự cố').slice(0, 120);
+    createAndEmitNotifications(io, recipients, {
+      type: 'SRE_CHAT',
+      title: isDm ? `Tin nhắn mới từ ${senderDisplay}` : `[Kênh SRE Chung] ${senderDisplay}`,
+      body: preview,
+      targetTab: 'sre-chat',
+      metadata: {
+        peer: isDm ? senderU : 'ALL',
+        sender: senderU
+      }
+    });
+  } catch (err) {
+    console.warn('[SRE Chat] Lỗi tạo thông báo:', err.message);
+  }
+}
+
 io.on('connection', (socket) => {
   console.log(`[Socket.IO] Client kết nối: ${socket.id}`);
 
@@ -354,6 +391,7 @@ io.on('connection', (socket) => {
       });
       if (saved) {
         emitSreChatMessage(saved);
+        notifyChatRecipients(saved, socket.user);
       }
     } catch (err) {
       socket.emit('sre_chat_error', { error: err.message });
@@ -428,11 +466,22 @@ app.post('/api/v1/upload/avatar', authenticateToken, async (req, res) => {
   }
 });
 
+// Đổi mật khẩu thì ngắt socket đang mở của tài khoản; client còn token hợp lệ sẽ tự kết nối lại
+function disconnectUserSockets(username) {
+  if (!username) return;
+  try {
+    io.in(`user:${String(username).toLowerCase()}`).disconnectSockets(true);
+  } catch (err) {
+    console.warn('[Auth] Không ngắt được socket sau khi đổi mật khẩu:', err.message);
+  }
+}
+
 app.post('/api/v1/auth/change-password', authenticateToken, async (req, res) => {
   try {
     const { currentPassword, oldPassword, newPassword } = req.body;
     const currentPass = currentPassword || oldPassword;
-    const result = await changePassword(req.user.id, currentPass, newPassword);
+    const { username, ...result } = await changePassword(req.user.id, currentPass, newPassword);
+    disconnectUserSockets(username);
     return res.status(200).json(result);
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -459,7 +508,10 @@ app.post('/api/v1/users', requireAdmin, (req, res) => {
 
 app.patch('/api/v1/users/:id', requireAdmin, (req, res) => {
   try {
+    const before = db.prepare('SELECT vai_tro FROM nguoi_dung WHERE id = ?').get(req.params.id);
     const updated = updateUser(req.params.id, req.body || {}, req.user);
+    // Đặt lại mật khẩu hoặc đổi role: ngắt socket để lần bắt tay sau đọc lại quyền (token cũ thì bị từ chối)
+    if (req.body?.newPassword || (before && before.vai_tro !== updated.role)) disconnectUserSockets(updated.username);
     return res.status(200).json({ success: true, user: updated });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -469,6 +521,7 @@ app.patch('/api/v1/users/:id', requireAdmin, (req, res) => {
 app.delete('/api/v1/users/:id', requireAdmin, (req, res) => {
   try {
     const removed = deleteUser(req.params.id, req.user);
+    disconnectUserSockets(removed.username);
     return res.status(200).json(removed);
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -621,9 +674,17 @@ app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
       return 0;
     });
 
+    let statusCounts = null;
+    try {
+      statusCounts = getIncidentStatusCounts({ environment, username: req.user?.username });
+    } catch (err) {
+      console.warn('[Anomalies API] Lỗi đếm sự cố theo trạng thái:', err.message);
+    }
+
     return res.status(200).json({
       total: Math.max(result.total || 0, enriched.length),
-      anomalies: enriched
+      anomalies: enriched,
+      status_counts: statusCounts
     });
   } catch (error) {
     console.error('[Anomalies API Error]:', error.message);
@@ -638,10 +699,28 @@ app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
  * - Admin: thao tác mọi chuyển trạng thái
  * - Viewer được phân công: được phép chuyển NEW -> ACKNOWLEDGED (Tiếp nhận xử lý)
  */
-app.patch('/api/v1/anomalies/:id/status', authenticateToken, (req, res) => {
+/**
+ * Snapshot sự cố được phép ghi theo người gọi.
+ * Admin: dùng snapshot client gửi. Người khác: không được ghi đè snapshot đã có;
+ * sự cố chưa có trong SQLite phải là log thật trong OpenSearch, snapshot lấy từ máy chủ.
+ */
+async function resolveActorSnapshot(id, user, clientSnapshot) {
+  if (user?.role === 'admin') return clientSnapshot || null;
+  if (db.prepare('SELECT 1 FROM su_co WHERE id = ?').get(id)) return null;
+  const [found] = await getAnomaliesByIds([id]);
+  if (!found) {
+    const err = new Error('Không tìm thấy sự cố hoặc log tương ứng');
+    err.statusCode = 404;
+    throw err;
+  }
+  return found;
+}
+
+app.patch('/api/v1/anomalies/:id/status', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, note, priority, root_cause, action_taken, snapshot } = req.body;
+    const { status, note, priority, root_cause, action_taken } = req.body;
+    const snapshot = await resolveActorSnapshot(id, req.user, req.body?.snapshot);
     const updated = updateIncidentStatus(id, status, req.user, note, { priority, root_cause, action_taken, snapshot });
     const actorName = req.user.displayName || req.user.username;
     io.emit('incident_updated', {
@@ -674,7 +753,7 @@ app.patch('/api/v1/anomalies/:id/status', authenticateToken, (req, res) => {
 
     return res.status(200).json({ success: true, incident: updated });
   } catch (err) {
-    const statusCode = /Chỉ Quản trị viên/i.test(err.message) ? 403 : 400;
+    const statusCode = err.statusCode || (/Chỉ Quản trị viên/i.test(err.message) ? 403 : 400);
     return res.status(statusCode).json({ error: err.message });
   }
 });
@@ -683,10 +762,14 @@ app.patch('/api/v1/anomalies/:id/status', authenticateToken, (req, res) => {
  * Thêm ghi chú xử lý sự cố (Incident Notes — Admin & Viewer đã xác thực)
  * POST /api/v1/anomalies/:id/notes
  */
-app.post('/api/v1/anomalies/:id/notes', authenticateToken, (req, res) => {
+app.post('/api/v1/anomalies/:id/notes', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const { note, type = 'NOTE', snapshot } = req.body;
+    const { note } = req.body;
+    // Loại ghi chú do máy chủ kiểm soát: RESOLUTION chỉ dành cho admin
+    const allowedTypes = req.user?.role === 'admin' ? ['NOTE', 'INVESTIGATION', 'RESOLUTION'] : ['NOTE', 'INVESTIGATION'];
+    const type = allowedTypes.includes(String(req.body?.type || '').toUpperCase()) ? String(req.body.type).toUpperCase() : 'NOTE';
+    const snapshot = await resolveActorSnapshot(id, req.user, req.body?.snapshot);
     const newNote = addIncidentNote(id, req.user, note, type, snapshot);
     const updated = getIncidentState(id);
     const actorName = req.user.displayName || req.user.username;
@@ -714,7 +797,7 @@ app.post('/api/v1/anomalies/:id/notes', authenticateToken, (req, res) => {
 
     return res.status(200).json({ success: true, note: newNote, incident: updated });
   } catch (err) {
-    return res.status(400).json({ error: err.message });
+    return res.status(err.statusCode || 400).json({ error: err.message });
   }
 });
 
@@ -847,7 +930,7 @@ app.post('/api/v1/config', requireAdmin, (req, res) => {
   if (Array.isArray(alertKeywords)) alertConfig.alertKeywords = alertKeywords;
   
   if (dailyDigestEnabled !== undefined) cronConfig.dailyDigestEnabled = Boolean(dailyDigestEnabled);
-  if (retentionDays !== undefined) cronConfig.retentionDays = parseInt(retentionDays, 10) || 30;
+  if (retentionDays !== undefined) cronConfig.retentionDays = clampRetentionDays(retentionDays, 30);
   if (autoCleanupEnabled !== undefined) cronConfig.autoCleanupEnabled = Boolean(autoCleanupEnabled);
 
   // Lưu cấu hình vào SQLite và ghi nhật ký kiểm toán
@@ -932,7 +1015,8 @@ const AUDIT_ACTION_TEXT_VI = {
   DB_BACKUP: 'Sao lưu CSDL SQLite',
   DB_RESTORE: 'Phục hồi CSDL SQLite',
   RUN_RETENTION_CLEANUP: 'Chạy dọn dẹp log cũ',
-  TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày'
+  TRIGGER_DAILY_DIGEST: 'Gửi báo cáo tổng hợp hằng ngày',
+  BULK_CLOSE_NOISE_INCIDENTS: 'Đóng hàng loạt sự cố tạo nhầm'
 };
 
 function formatAuditActionText(action) {
@@ -1000,7 +1084,7 @@ app.post('/api/v1/reports/digest/trigger', requireAdmin, async (req, res) => {
  */
 app.post('/api/v1/storage/retention/cleanup', requireAdmin, async (req, res) => {
   const { days } = req.body;
-  const targetDays = days ? parseInt(days, 10) : cronConfig.retentionDays;
+  const targetDays = days !== undefined && days !== null && days !== '' ? clampRetentionDays(days, cronConfig.retentionDays) : cronConfig.retentionDays;
   const result = await runLogRetentionCleanup(targetDays);
   return res.status(200).json(result);
 });
@@ -1063,7 +1147,7 @@ app.post('/api/v1/admin/backups/:filename/restore', requireAdmin, async (req, re
  * AI Chatbot — Hỏi đáp tự do về giám sát hệ thống (Hỗ trợ Multimodal Vision)
  * Body: { messages: [{role, content}], systemContext?: string, image?: { base64, mimeType } }
  */
-app.post('/api/v1/ai/chat', aiLimiter, authenticateToken, async (req, res) => {
+app.post('/api/v1/ai/chat', authenticateToken, aiLimiter, async (req, res) => {
   try {
     let { messages, query, systemContext, image } = req.body;
     if (!messages && query) {
@@ -1081,7 +1165,7 @@ app.post('/api/v1/ai/chat', aiLimiter, authenticateToken, async (req, res) => {
 });
 
 // Alias cho các client có thể còn gọi /api/v1/ai/query
-app.post('/api/v1/ai/query', aiLimiter, authenticateToken, (req, res) => {
+app.post('/api/v1/ai/query', authenticateToken, aiLimiter, (req, res) => {
   let { messages, query, systemContext, image } = req.body;
   if (!messages && query) {
     messages = [{ role: 'user', content: query }];
@@ -1111,7 +1195,9 @@ app.get('/api/v1/chat/messages', authenticateToken, (req, res) => {
     const limit = Math.min(parseInt(req.query.limit || 50, 10), 100);
     const peer = (req.query.peer || 'ALL').toString().trim();
     const isChannelAll = !peer || peer.toUpperCase() === 'ALL';
-    const msgs = layDanhSachTinNhanNoiBo(limit, req.user.username, isChannelAll ? 'ALL' : peer);
+    // CURRENT_TIMESTAMP của SQLite là giờ UTC không có 'Z': chuẩn hóa ISO để client không hiểu nhầm là giờ địa phương (lệch 7h)
+    const msgs = layDanhSachTinNhanNoiBo(limit, req.user.username, isChannelAll ? 'ALL' : peer)
+      .map(m => ({ ...m, thoi_gian: normalizeSqliteTimestamp(m.thoi_gian) }));
     return res.status(200).json(msgs);
   } catch (err) {
     return res.status(500).json({ error: 'Không thể lấy danh sách tin nhắn' });
@@ -1140,21 +1226,7 @@ app.post('/api/v1/chat/messages', authenticateToken, (req, res) => {
 
     if (saved) {
       emitSreChatMessage(saved);
-      const senderU = req.user.username;
-      const senderDisplay = req.user.displayName || senderU;
-      const isDm = cleanRecipient.toUpperCase() !== 'ALL';
-      const recipients = isDm ? [cleanRecipient] : getUsernamesByRole(null, senderU);
-      const preview = (saved.noi_dung || 'Đã đính kèm thẻ log sự cố').slice(0, 120);
-      createAndEmitNotifications(io, recipients, {
-        type: 'SRE_CHAT',
-        title: isDm ? `Tin nhắn mới từ ${senderDisplay}` : `[Kênh SRE Chung] ${senderDisplay}`,
-        body: preview,
-        targetTab: 'sre-chat',
-        metadata: {
-          peer: isDm ? senderU : 'ALL',
-          sender: senderU
-        }
-      });
+      notifyChatRecipients(saved, req.user);
       return res.status(200).json(saved);
     }
     return res.status(500).json({ error: 'Không thể lưu tin nhắn vào cơ sở dữ liệu' });
@@ -1214,7 +1286,7 @@ app.delete('/api/v1/notifications', authenticateToken, (req, res) => {
  * AI phân tích nguyên nhân 1 dòng log cụ thể
  * Body: { log: {message, level, service, anomaly_score, ...} }
  */
-app.post('/api/v1/ai/explain-log', aiLimiter, authenticateToken, async (req, res) => {
+app.post('/api/v1/ai/explain-log', authenticateToken, aiLimiter, async (req, res) => {
   try {
     const { log } = req.body;
     if (!log || !log.message) {
@@ -1288,7 +1360,7 @@ app.get('/api/v1/anomalies/heatmap/logs', authenticateToken, async (req, res) =>
  * Tự động phát sinh batch log mẫu đẩy tới Collector Ingestion API (port 4000)
  * Giúp người dùng kiểm thử trực tiếp trên Web mà không cần mở terminal
  */
-app.post('/api/v1/simulator/generate', authenticateToken, async (req, res) => {
+app.post('/api/v1/simulator/generate', requireAdmin, async (req, res) => {
   try {
     const count = Math.min(Math.max(parseInt(req.body.count || 25, 10), 5), 100);
     const services = ['auth-service', 'payment-api', 'order-worker', 'inventory-db', 'search-api', 'gateway'];
@@ -1349,13 +1421,15 @@ app.post('/api/v1/simulator/generate', authenticateToken, async (req, res) => {
     if (!collectorSuccess) {
       // Direct ingestion fallback: lưu bền vững vào SQLite log_du_phong + phát Socket.IO & tính toán anomaly
       for (const log of logs) {
-        const isAnomaly = log.level === 'FATAL' || log.level === 'ERROR' || log.level === 'WARN';
+        // Giống pipeline thật: WARN không phải bất thường; đánh dấu simulated để không gửi Discord/email
+        const isAnomaly = log.level === 'FATAL' || log.level === 'ERROR';
         const enrichedLog = {
           id: `sim_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           ...log,
           drain_template: log.message.replace(/\b\d+\b/g, '<*>').replace(/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g, '<IP>'),
-          anomaly_score: log.level === 'FATAL' ? 0.95 : log.level === 'ERROR' ? 0.85 : log.level === 'WARN' ? 0.65 : 0.05,
-          is_anomaly: isAnomaly
+          anomaly_score: log.level === 'FATAL' ? 0.95 : log.level === 'ERROR' ? 0.85 : log.level === 'WARN' ? 0.3 : 0.05,
+          is_anomaly: isAnomaly,
+          simulated: true
         };
         luuLogDuPhong(enrichedLog);
         broadcastNewLog(enrichedLog);
@@ -1393,7 +1467,8 @@ app.post('/api/v1/push/register', authenticateToken, (req, res) => {
   }
 });
 
-app.post('/api/v1/push/unregister', authenticateToken, (req, res) => {
+// Không bắt buộc JWT: khi phiên đã hết hạn, chính mã thiết bị là bằng chứng để gỡ liên kết
+app.post('/api/v1/push/unregister', (req, res) => {
   try {
     const { token } = req.body || {};
     if (token) removePushToken(token);

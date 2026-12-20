@@ -508,17 +508,22 @@ export default function UserManagementScreen({ navigation }) {
               onChangeText={setDisplayName}
             />
 
-            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
-              {editingUser ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu (tối thiểu 6 ký tự) *'}
-            </Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
-              placeholder="••••••"
-              placeholderTextColor={colors.textMuted}
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-            />
+            {/* Tự đổi mật khẩu phải qua màn Đổi mật khẩu (cần mật khẩu cũ, giữ phiên đăng nhập) */}
+            {!(editingUser && (editingUser.id === currentUser?.id || editingUser.username === currentUser?.username)) && (
+              <>
+              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+                {editingUser ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu (tối thiểu 6 ký tự) *'}
+              </Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, color: colors.text }]}
+                placeholder="••••••"
+                placeholderTextColor={colors.textMuted}
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+              />
+              </>
+            )}
 
             <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Vai trò</Text>
             <View style={styles.roleSwitchRow}>

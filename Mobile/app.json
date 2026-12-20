@@ -26,6 +26,12 @@
           "color": "#0066cc"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "38bdeeea-abb5-41c7-ad2b-cd246f843a42"
+      }
+    },
+    "owner": "thanpait123"
   }
 }

@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { MessageSquare, Send, X, Trash2, Terminal, User, Loader, Zap, AlertTriangle, Image as ImageIcon, Paperclip } from 'lucide-react';
 import { API_BASE, authHeaders } from '../config.js';
-import { formatNumberByLang } from '../i18n.js';
 
 /**
  * AiAssistant — Floating chatbot + Nút "Phân tích cùng AI" trong Modal log
@@ -302,14 +301,9 @@ export default function AiAssistant({ lang, t, theme, currentUser, kpiStats, act
     setLoading(true);
 
     try {
-      const totalCount = kpiStats?.total_logs_24h ? formatNumberByLang(kpiStats.total_logs_24h, lang) : formatNumberByLang(10000, lang);
-      const systemContext = `[THÔNG TIN HỆ THỐNG VÀ THỐNG KÊ THỜI GIAN THỰC]:
-- Vai trò người dùng hiện tại: ${currentUser?.role === 'admin' ? 'QUẢN TRỊ VIÊN (ADMIN)' : 'NGƯỜI DÙNG XEM (VIEWER)'} (${currentUser?.displayName || 'Ẩn danh'}).
-- Tổng số log ghi nhận trên hệ thống Dashboard: ${totalCount} logs.
-- Số lượng bất thường (anomalies) trong 1h: ${kpiStats?.anomaly_count_1h ?? 0} sự cố.
-- Số sự cố mức FATAL trong 1h: ${kpiStats?.fatal_count_1h ?? 0} cảnh báo.
-- Trạng thái cụm OpenSearch: Hoạt động bình thường (Port 9200 OK).
-- Dòng log realtime đang thu nạp: Đang hoạt động thông suốt.`;
+      // Số liệu log/sự cố do máy chủ tự đọc và gắn vào (không gửi số tự tính từ trình duyệt)
+      const systemContext = `[NGỮ CẢNH NGƯỜI DÙNG]:
+- Vai trò người dùng hiện tại: ${currentUser?.role === 'admin' ? 'QUẢN TRỊ VIÊN (ADMIN)' : 'NGƯỜI DÙNG XEM (VIEWER)'} (${currentUser?.displayName || 'Ẩn danh'}).`;
 
       const token = sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
       const res = await fetch(`${API_BASE}/ai/chat`, {

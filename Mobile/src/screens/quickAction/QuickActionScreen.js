@@ -78,14 +78,13 @@ export default function QuickActionScreen({ navigation }) {
       if (activeQuery.trim()) endpoint += `&q=${encodeURIComponent(activeQuery.trim())}`;
       if (activeLevel !== 'ALL') endpoint += `&level=${activeLevel}`;
 
-      // Time range
-      if (activeTimeRange !== 'ALL') {
-        const msMap = { '1h': 3600000, '24h': 86400000, '7d': 7 * 86400000 };
-        const ms = msMap[activeTimeRange] || 86400000;
-        const fromIso = new Date(Date.now() - ms).toISOString();
-        const toIso = new Date().toISOString();
-        endpoint += `&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`;
-      }
+      // Time range ("Tất cả" phải gửi mốc đầu rõ ràng, nếu không máy chủ mặc định chỉ lấy 24h)
+      const msMap = { '1h': 3600000, '24h': 86400000, '7d': 7 * 86400000 };
+      const fromIso = activeTimeRange === 'ALL'
+        ? new Date(0).toISOString()
+        : new Date(Date.now() - (msMap[activeTimeRange] || 86400000)).toISOString();
+      const toIso = new Date().toISOString();
+      endpoint += `&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`;
 
       const res = await apiClient(endpoint);
       setLogs(res.logs || []);
@@ -127,11 +126,23 @@ export default function QuickActionScreen({ navigation }) {
   // Luồng realtime (chỉ khi bật Realtime và tab đang mở), nhận log theo lô từ kết nối dùng chung
   useEffect(() => {
     if (!isRealtime || !isFocused) return undefined;
+    const activeLevel = level;
+    const q = query.trim().toLowerCase();
+    // Log realtime phải khớp bộ lọc đang chọn, nếu không danh sách lọc "Lỗi" sẽ lẫn INFO và tổng bị phồng
+    const matchesFilter = (l) => {
+      if (activeLevel !== 'ALL' && String(l?.level || '').toUpperCase() !== activeLevel) return false;
+      if (q) {
+        const hay = `${l?.message || ''} ${l?.service || l?.service_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    };
     return onLogBatch((batch) => {
       // Chỉ cộng tổng với log thật sự mới, so với danh sách đang hiển thị
       let next = logsRef.current;
       let added = 0;
       for (const newLog of batch) {
+        if (!matchesFilter(newLog)) continue;
         const updated = addUniqueLog(next, newLog, 50);
         if (updated !== next) added += 1;
         next = updated;
@@ -141,7 +152,7 @@ export default function QuickActionScreen({ navigation }) {
       setLogs(next);
       setTotalCount((c) => c + added);
     });
-  }, [isRealtime, isFocused]);
+  }, [isRealtime, isFocused, level, query]);
 
   // Mở lại tab khi đang bật Realtime: tải lại để bù phần log bị bỏ qua lúc tab ẩn
   const wasFocusedRef = useRef(isFocused);

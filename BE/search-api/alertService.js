@@ -112,12 +112,17 @@ const MAX_EMAIL_BACKOFF_MS = 60 * 60 * 1000;   // Tối đa 60 phút
 const alertThrottleState = {
   discord: { lastSentAt: 0, backoffLevel: 0 },
   email: { lastSentAt: 0, backoffLevel: 0 },
+  // FATAL có nhịp riêng (chỉ cooldown cơ bản, không bị giãn theo dòng ERROR của dịch vụ khác)
+  discordFatal: { lastSentAt: 0 },
+  emailFatal: { lastSentAt: 0 },
   lastAnomalySeenAt: 0
 };
 
 export function resetAlertBackoff() {
   alertThrottleState.discord = { lastSentAt: 0, backoffLevel: 0 };
   alertThrottleState.email = { lastSentAt: 0, backoffLevel: 0 };
+  alertThrottleState.discordFatal = { lastSentAt: 0 };
+  alertThrottleState.emailFatal = { lastSentAt: 0 };
   alertThrottleState.lastAnomalySeenAt = 0;
   alertDeduplicationMap.clear();
 }
@@ -132,10 +137,32 @@ export function getEffectiveCooldownMs(channel) {
   return Math.min(maxMs, baseSec * 1000 * Math.pow(2, level));
 }
 
+function getBaseCooldownMs(channel) {
+  return channel === 'discord'
+    ? Math.max(10, Number(alertConfig.discordCooldownSeconds) || 60) * 1000
+    : Math.max(30, Number(alertConfig.emailCooldownSeconds) || 300) * 1000;
+}
+
+function isFatalEntry(logEntry) {
+  return String(logEntry?.level || '').toUpperCase() === 'FATAL';
+}
+
+// FATAL vượt cooldown chung (đang bị giãn bởi luồng lỗi khác) nhưng vẫn giữ nhịp cơ bản riêng để không gây bão
+function canSendFatalAlert(channel, now = Date.now()) {
+  const st = alertThrottleState[`${channel}Fatal`];
+  if (!st || !st.lastSentAt) return true;
+  return (now - st.lastSentAt) >= getBaseCooldownMs(channel);
+}
+
 function canSendChannelAlert(channel, now = Date.now()) {
   const st = alertThrottleState[channel];
-  if (!st || !st.lastSentAt) return true;
-  if ((now - st.lastSentAt) > QUIET_RESET_MS) {
+  if (!st) return true;
+  // "Yên ổn" đo từ lần thấy bất thường gần nhất (kể cả lần bị chặn gửi), không phải lần gửi gần nhất:
+  // đang có bão lỗi thì giãn cách giữ nguyên và tăng dần tới mức trần
+  const prevSeen = st.lastSeenAt || st.lastSentAt || 0;
+  st.lastSeenAt = now;
+  if (!st.lastSentAt) return true;
+  if (prevSeen && (now - prevSeen) > QUIET_RESET_MS) {
     st.backoffLevel = 0;
   }
   return (now - st.lastSentAt) >= getEffectiveCooldownMs(channel);
@@ -245,7 +272,8 @@ export async function sendDiscordAlert(logEntry) {
   }
 
   const now = Date.now();
-  if (!canSendChannelAlert('discord', now)) {
+  const fatal = isFatalEntry(logEntry);
+  if (!canSendChannelAlert('discord', now) && !(fatal && canSendFatalAlert('discord', now))) {
     return;
   }
 
@@ -276,7 +304,7 @@ export async function sendDiscordAlert(logEntry) {
       { name: 'Dịch vụ', value: `\`${serviceName}\``, inline: true },
       { name: 'Mức độ', value: `\`${levelVi}\``, inline: true },
       { name: 'Điểm bất thường', value: `\`${score}%\``, inline: true },
-      { name: 'Thời gian', value: new Date(logEntry.timestamp || Date.now()).toLocaleString('vi-VN'), inline: false },
+      { name: 'Thời gian', value: new Date(logEntry.timestamp || Date.now()).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), inline: false },
       { name: 'Nội dung Log', value: `\`\`\`${(logEntry.message || logEntry.content || '').slice(0, 500)}\`\`\``, inline: false }
     ],
     footer: { text: 'Hệ thống Giám sát LogPulse • Vận hành SRE' },
@@ -296,6 +324,7 @@ export async function sendDiscordAlert(logEntry) {
 
     if (res.ok) {
       markChannelAlertSent('discord', now);
+      if (fatal) alertThrottleState.discordFatal.lastSentAt = now;
       console.log(`[Discord Alert] Đã gửi cảnh báo thành công (giãn cách kế tiếp: ${Math.round(getEffectiveCooldownMs('discord') / 1000)}s).`);
     }
   } catch (err) {
@@ -451,7 +480,8 @@ export async function sendEmailAlert(logEntry) {
   }
 
   const now = Date.now();
-  if (!canSendChannelAlert('email', now)) {
+  const fatal = isFatalEntry(logEntry);
+  if (!canSendChannelAlert('email', now) && !(fatal && canSendFatalAlert('email', now))) {
     return;
   }
 
@@ -489,6 +519,7 @@ export async function sendEmailAlert(logEntry) {
     });
 
     markChannelAlertSent('email', now);
+    if (fatal) alertThrottleState.emailFatal.lastSentAt = now;
     console.log(`[Email Alert] Đã gửi email cảnh báo tới: ${alertConfig.receiverEmail} (giãn cách kế tiếp: ${Math.round(getEffectiveCooldownMs('email') / 1000)}s)`);
   } catch (err) {
     console.error('[Email Alert Error]:', err.message);

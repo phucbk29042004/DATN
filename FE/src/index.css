@@ -2660,6 +2660,40 @@ body {
   line-height: 1.5;
 }
 
+/* Huy hiệu số sự cố trên nút lọc trạng thái (màu theo trạng thái, số 0 làm mờ) */
+.anomaly-status-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.1rem;
+  padding: 0 0.4rem;
+  margin-left: 0.1rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--status-count-color, var(--accent-primary));
+  background: color-mix(in srgb, var(--status-count-color, var(--accent-primary)) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status-count-color, var(--accent-primary)) 40%, transparent);
+  transition: background-color 0.18s ease, color 0.18s ease, opacity 0.18s ease;
+}
+
+.anomaly-status-count.is-active {
+  color: #0b1120;
+  background: var(--status-count-color, var(--accent-primary));
+  border-color: transparent;
+}
+
+[data-theme="light"] .anomaly-status-count.is-active {
+  color: #ffffff;
+}
+
+.anomaly-status-count.is-zero {
+  opacity: 0.45;
+}
+
 @media (max-width: 768px) {
   .notif-popover {
     position: fixed;

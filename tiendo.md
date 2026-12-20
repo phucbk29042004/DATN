@@ -2,6 +2,113 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [20/12/2026 23:59] — Rà Soát Lần 2: Sửa 25 Lỗi Logic Mới (BE + Web + Mobile)
+- **Loại**: Khắc phục lỗi logic (mất dữ liệu, phân quyền, cảnh báo, hiển thị)
+- **Chi tiết**: `rasoat.md` mục 5 (R1–R25)
+- **Mô tả**:
+  1. **Mức cao:**
+     - Log dự phòng lưu lại thì quay về chờ đồng bộ.
+     - Xóa tài khoản hoặc đổi role thì ngắt socket và xóa mã push.
+     - Test không còn gửi email thật.
+     - Viewer không tạo được sự cố giả.
+  2. **Mức trung bình:**
+     - Daily Digest đếm đủ tổng log và dùng ngưỡng 0.7.
+     - SLA tính từ cột mới `su_co.thoi_gian_tao`.
+     - Giãn cảnh báo giữ mức khi đang có bão lỗi.
+     - Collector chỉ đẩy khi Redis `ready`.
+     - ERROR chỉ bị gắn cờ theo tín hiệu cấp lô.
+     - Web khóa lưu cấu hình khi chưa tải được.
+     - Không cho tự đặt lại mật khẩu ở Quản lý tài khoản.
+  3. **Mức thấp:**
+     - Cron theo giờ VN.
+     - Gộp "sự cố ma" theo `group_key`.
+     - Trình giả lập chỉ cho admin.
+     - Bỏ qua log cũ khi đếm lỗi theo phút.
+     - `attributes` gộp phẳng.
+     - Collector nhận ERR/CRIT/`severity`.
+     - Index template cho `logs-*`.
+     - Mobile: bỏ trùng ghi chú, sửa liên kết từ thông báo, thống nhất ngưỡng realtime.
+     - Web: ô mức ưu tiên đồng bộ và ẩn với viewer; dọn dữ liệu khi phiên hết hạn.
+  4. **Chatbot Mobile báo "chưa có dữ liệu log":** máy chủ đang chạy bản cũ, cần khởi động lại. Đã sửa prompt cho khớp tiêu đề số liệu.
+- **Kết quả**:
+  - `BE npm test` đạt **49/49 pass**.
+  - `FE npm run build` thành công.
+  - Mobile không lỗi cú pháp.
+
+### [20/12/2026 23:00] — Thu Hồi Token Cũ Khi Đổi Mật Khẩu (`token_version`)
+- **Loại**: Bảo mật xác thực (BE + Web + Mobile)
+- **File**:
+  - BE: `BE/database/sqlite.js`, `BE/search-api/{authService,index}.js`, `BE/tests/api_security.test.js`
+  - Web: `FE/src/App.jsx`, `FE/src/components/PasswordChangeModal.jsx`
+  - Mobile: `Mobile/src/context/AuthContext.js`
+- **Mô tả**:
+  1. Cột mới `nguoi_dung.token_version`. JWT mang `tv`; `resolveTokenUser` từ chối token lệch số.
+  2. Khi tự đổi mật khẩu hoặc admin đặt lại mật khẩu:
+     - Tăng `token_version`.
+     - Ngắt socket phòng `user:<tên>`.
+     - API đổi mật khẩu trả token mới.
+  3. Web lưu token mới. Socket đọc token mỗi lần bắt tay và tự kết nối lại sau khi máy chủ ngắt.
+  4. Mobile lưu token mới rồi mở lại kết nối realtime.
+- **Kết quả**:
+  - `BE npm test` đạt **47/47 pass**.
+  - `FE npm run build` thành công.
+  - Mobile không lỗi cú pháp.
+
+### [20/12/2026 22:00] — Xử Lý Toàn Bộ Lỗi Còn Lại Trong rasoat.md (4 Đợt) & Đóng 1.730 Sự Cố Tạo Nhầm
+- **Loại**: Khắc phục lỗi bảo mật, mất dữ liệu, phát hiện, hiển thị (BE + Web + Mobile)
+- **File**:
+  - BE: `parser/{normalizer,index}.js`, `collector/index.js`, `queue/config.js`, `storage/opensearch.js`, `anomaly-engine/{index,rule-based/detector}.js`, `search-api/{authService,incidentService,alertService,cronService,opensearchQueries,index}.js`, `tests/api_security.test.js`
+  - Web: `FE/src/{App.jsx,i18n.js}`, `FE/src/components/IncidentNoteModal.jsx`
+  - Mobile: `Mobile/src/{context/AuthContext,screens/anomalies/IncidentDetailScreen,screens/profile/AdminSettingsScreen,screens/quickAction/QuickActionScreen}.js`
+- **Mô tả**:
+  1. **Bảo mật:**
+     - Che secret theo tên khóa và trong mảng.
+     - Role đọc lại từ DB ở mỗi request và socket.
+     - Viewer chỉ được NEW→ACK, không đổi mức ưu tiên hay kết luận.
+     - Gỡ mã push khi phiên hết hạn.
+  2. **Mất dữ liệu:**
+     - Dòng bulk lỗi rơi xuống SQLite.
+     - Redis kết nối lại vô hạn.
+     - Replay dùng `create`; log Collector đi lại qua Parser.
+     - Khóa nút Lưu khi tải `/config` lỗi.
+     - Kiểm tra `timestamp`; kẹp số ngày lưu trữ.
+  3. **Phát hiện và cảnh báo:**
+     - CRITICAL→FATAL, WARNING→WARN.
+     - ML bỏ qua lô toàn mẫu lạ.
+     - Luật tần suất đếm xuyên lô; Z-Score được cộng điểm.
+     - Từ khóa khớp theo ranh giới từ; hex không tách nhóm sự cố.
+     - FATAL có nhịp cooldown riêng; bật `trust proxy`.
+  4. **Hiển thị:**
+     - Giờ chat có `Z`; heatmap theo giờ VN.
+     - KPI dùng thẳng số máy chủ; danh sách realtime cùng luật REST.
+     - Tìm kiếm không gửi trùng; màn chi tiết Mobile tự cập nhật.
+     - QuickAction lọc realtime và "Tất cả" đúng nghĩa; modal giữ nội dung khi gửi lỗi.
+  5. **Dữ liệu:** backup SQLite rồi đóng 1.730 sự cố NEW INFO/WARN tạo nhầm. T1 (`hash_id`) giữ nguyên theo lựa chọn.
+- **Kết quả**:
+  - `BE npm test` đạt **46/46 pass**.
+  - `FE npm run build` thành công.
+  - Mobile không lỗi cú pháp.
+  - Chưa thử trên thiết bị.
+
+### [20/12/2026 10:00] — Chat Web Tạo Thông Báo, Chatbot Dùng Số Liệu Máy Chủ, Ô Nơi Nhận Tự Lật, Huy Hiệu Số Theo Trạng Thái & Sửa 3 Lỗi Mức Cao
+- **Loại**: Khắc phục lỗi & tính năng (BE + Web + Mobile)
+- **File**: `BE/search-api/{index,aiService,incidentService,opensearchQueries}.js`, `BE/parser/index.js`, `BE/tests/api_security.test.js`, `FE/src/{App.jsx,index.css}`, `FE/src/components/{CustomSelect,AiAssistant}.jsx`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `rasoat.md` (mới)
+- **Mô tả**:
+  1. Tin chat gửi qua socket (Web) cũng tạo mục chuông thông báo (`notifyChatRecipients`). Đã chạy `eas init`: `Mobile/app.json` có `extra.eas.projectId` (owner `thanpait123`), iPhone Expo Go lấy được mã push.
+  2. Chatbot nhận khối `[SỐ LIỆU THỰC TẾ TỪ MÁY CHỦ]`: tổng log, KPI và số sự cố theo trạng thái. Viewer không còn mất sự cố được giao vì `LIMIT 25`. KPI FATAL nay đếm đúng 1 giờ. Web bỏ số 10.000 và dòng "OpenSearch OK" ghi cứng.
+  3. `CustomSelect` tự lật lên khi thiếu chỗ, nên danh sách "Nơi nhận" cuộn được.
+  4. `/anomalies` trả `status_counts` (số thật từ SQLite). Web và Mobile hiện huy hiệu số theo màu trạng thái trên 6 nút lọc.
+  5. Sửa 3 lỗi mức cao:
+     - ML không còn gắn cờ mọi dòng trong lô.
+     - Log ERROR điểm thấp không thành sự cố.
+     - Deep link thông báo trên Mobile không mở lại màn chi tiết mãi.
+  6. Báo cáo rà soát 42 lỗi nằm trong `rasoat.md`.
+- **Kết quả**:
+  - `BE npm test` đạt **37/37 pass**.
+  - `FE npm run build` thành công.
+  - Mobile không lỗi cú pháp.
+  - Chưa thử trên thiết bị.
+
 ### [19/12/2026 12:00] — Mobile: Bàn Phím Không Che Ô Nhập Ở Chat SRE, Trợ Lý AI, Đăng Nhập & Đổi Mật Khẩu
 - **Loại**: Khắc phục lỗi giao diện (Mobile)
 - **File**: `Mobile/src/components/{SreMessengerModal,FloatingAiAssistant,ChangePasswordModal}.js`, `Mobile/src/screens/auth/LoginScreen.js`
@@ -134,37 +241,3 @@
   2. Sửa lỗi tiêu đề mẫu gốc (`CHỈNH SỬA ĐỒ ÁN`), bỏ gạch đầu dòng lẻ ở Mục II, và viết lại 12 dòng giải trình bằng văn phong sinh viên tự nhiên (`0` dấu `—`, `0` tên hàm JS), khớp số trang `v7.docx`.
 - **Kết quả**: `BaoCaoGiaiTrinh_DATN_HoanChinh.docx` đạt `XML_ERRORS = 0`, 13 dòng bảng.
 
-### [09/12/2026 10:15] — Rà Soát `v6.docx` & Hoàn Thiện Báo Cáo Giải Trình Chỉnh Sửa ĐATN
-- **Loại**: Rà soát tài liệu báo cáo (`DATN_BanHoanChinh_v6.docx`) & Hoàn thiện biểu mẫu giải trình GVHD (`BaoCaoGiaiTrinh_DATN_HoanChinh.docx`)
-- **File**: `DATN_BanHoanChinh_v6.docx`, `BaoCaoGiaiTrinh_DATN_HoanChinh.docx`, `tiendo.md`
-- **Mô tả**:
-  1. Rà soát toàn diện `DATN_BanHoanChinh_v6.docx` (XML, OMML, 17 bảng, 35 hình, TOC và đồng bộ số liệu `109.216` / `775 log/s` / `1.229 ms`).
-  2. Điền đầy đủ và trung thực `BaoCaoGiaiTrinh_DATN_HoanChinh.docx` (giữ nguyên style `Mau baocaogiai_trinh_DATN.docx`) đối chiếu đủ 12 hạn chế GVHD kèm số trang `v6.docx`, phân tách rõ `Đã sửa` (9 mục) vs `Sửa một phần` (3 mục: tải cụm phân tán, MTTR thực địa SRE, đánh giá AI trên nhãn chuyên gia quy mô lớn) và Mục II bổ sung bảo mật log + Notification Center.
-- **Kết quả**: File xuất hợp lệ (`XML_ERRORS = 0`, 13 dòng bảng giải trình).
-
-### [08/12/2026 17:35] — Hoàn Thiện Chịu Lỗi 4 Thành Phần, AI Copilot 15 Ca & Xuất Báo Cáo Word `v5` (OMML + Word COM)
-- **Loại**: Bổ sung các khoảng trống cuối theo góp ý GVHD (`remaining_gaps_completion_plan.md`)
-- **File**: `BE/collector/index.js`, `BE/benchmark/e2e_and_fault_benchmark.js`, `BE/benchmark/eval_ai_copilot.js`, `BE/tests/api_security.test.js`, `DATN_BanHoanChinh_v5.docx`, `tiendo.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. Bổ sung `enqueueWithTimeout()` (`2,5s`) + `persistFallbackLogs()` tại Collector: khi Redis ngắt kết nối, ghi trực tiếp SQLite `log_du_phong` trả HTTP `202` (`TC19` pass).
-  2. Chạy benchmark chịu lỗi 4 thành phần (`Redis` 25/25 `202`, `OpenSearch` 50/50 replay `95` docs `0` trùng, `Collector` 20/20 Direct SQLite, `ML API` hạ cấp `ml_api_unavailable`) đạt **`0%` mất log**; mở rộng `eval_ai_copilot.js` đạt `11/11` (`100%`) che secret, `15/15` khớp miền RCA qua `groq` (`1.692 ms` TB) và `2/2` kiểm tra chống ảo giác.
-  3. Xuất `DATN_BanHoanChinh_v5.docx` (giữ nguyên style `v4`): thêm 3 công thức Word Equation (`OMML` `<m:oMath>`) tại Mục `3.2.5`/`3.2.6`, mã giả phát hiện đa tầng, `TC19`, `Bảng 3.10`, `Bảng 3.11`, cập nhật `3 TOC` + `173 Fields` (`75` trang) qua Word COM (`0` lỗi XML).
-- **Kết quả**: `BE npm test` đạt **19/19 pass**, `0` fail, `0` skipped.
-
-### [07/12/2026 23:00] — Hoàn Thiện Nghiệp Vụ SRE Nâng Cao: Đa Môi Trường, Gom Sự Cố (30p), Leo Thang SLA (15p) & Backup/Restore SQLite (Ưu Tiên 2)
-- **Loại**: Bổ sung nghiệp vụ SRE theo góp ý GVHD trên Backend + Web Dashboard + Mobile App (`priority2_sre_features_plan.md`)
-- **File**: `BE/database/sqlite.js`, `BE/parser/normalizer.js`, `BE/collector/index.js`, `BE/search-api/opensearchQueries.js`, `BE/search-api/incidentService.js`, `BE/search-api/alertService.js`, `BE/search-api/cronService.js`, `BE/search-api/index.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `FE/src/components/AdminSettingsModal.jsx`, `FE/src/components/IncidentNoteModal.jsx`, `Mobile/src/components/AnomalyCard.js`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`, `Mobile/src/screens/anomalies/IncidentDetailScreen.js`, `Mobile/src/screens/profile/AdminSettingsScreen.js`, `tiendo.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. Quản lý đa môi trường (`environment`): chuẩn hóa `production`/`staging`/`development` tại Collector, Normalizer & OpenSearch/Fallback queries; thêm lọc & badge `PROD`/`STG`/`DEV` trên cả Web và Mobile.
-  2. Gom nhiều log thành 1 sự cố & Leo thang SLA: bổ sung `correlateAnomalyToIncident()` (cửa sổ `30 phút`, tăng `occurrence_count`, lưu `related_log_ids`) và `checkAndEscalateOverdueIncidents()` (quá `15 phút` tự nâng lên `P1`, gửi Discord/Email/Notification Center); hiển thị badge `xN` và `ESCALATED` trên Web/Mobile.
-  3. Sao lưu & Phục hồi SQLite: thêm `createDatabaseBackup()` (`db.backup()` WAL-safe), `listDatabaseBackups()`, `restoreDatabaseFromBackup()` (tự snapshot `pre_restore_*` trước khi ghi đè) cùng giao diện quản trị trên cả Web (`AdminSettingsModal`) và Mobile (`AdminSettingsScreen`).
-- **Kết quả**: `BE npm test` đạt **18/18 pass** (`6.77s`), `FE vite build` đạt **2341 modules** (`46.54s`), `esbuild` Mobile JSX (`4/4` file) 0 lỗi.
-
-### [07/12/2026 22:25] — Chuẩn Hóa Công Thức Hybrid 3 Tầng, Che Secret Trước AI, Tải Loghub Chuẩn & Chạy Lại Toàn Bộ Thực Nghiệm (Ưu Tiên 1)
-- **Loại**: Nâng cấp lõi thuật toán, Bảo mật AI, Phục hồi OpenSearch Fallback & Đánh giá thực nghiệm (`priority1_experiments_and_core_fixes_plan.md`)
-- **File**: `BE/anomaly-engine/index.js`, `BE/anomaly-engine/template-mining/drain.js`, `BE/anomaly-engine/ml-models/train_and_evaluate.py`, `BE/datasets/hdfs/*`, `BE/datasets/bgl/*`, `BE/parser/normalizer.js`, `BE/parser/index.js`, `BE/search-api/aiService.js`, `BE/storage/opensearch.js`, `BE/search-api/cronService.js`, `BE/benchmark/full_evaluation.js`, `BE/benchmark/e2e_and_fault_benchmark.js`, `BE/benchmark/eval_ai_copilot.js`, `BE/tests/api_security.test.js`, `BE/package.json`, `tiendo.md`
-- **Mô tả**:
-  1. Thống nhất công thức `computeHybridAnomalyScore()`, `Drain simThreshold=0.5` (cây 3 tầng), `Z-Score=2.5`, `anomalyThreshold=0.75`; sửa `train_and_evaluate.py` chuyển Isolation Forest sang TF-IDF Unsupervised và tách 30% test holdout công bằng cho cả 5 phương pháp.
-  2. Tải dữ liệu Loghub chính thức (`BGL_2k`, `HDFS_2k`, `HDFS_100k_seq` với `7,940` sequences); che dữ liệu nhạy cảm trước khi gọi Groq/Gemini (`sanitizeAiPayloadText`/`maskSensitiveData`), cập nhật model Groq/Gemini còn hiệu lực (`openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `gemini-2.5-flash`) + nâng `maxOutputTokens`/`timeout` cho RCA (`1,164 ms`), và thêm `replayPendingFallbackLogs()` tự đồng bộ bảng `log_du_phong` mỗi 60s.
-  3. Đo lại thực nghiệm: Drain Grouping Accuracy **95.75%** (HDFS_2k) / **96.25%** (BGL_2k); Hybrid 3-Tier F1 **0.7600** (HDFS_100k) và **0.9143** (BGL_2k); Che secret AI **100%** (`9/9`, Groq RCA live `1,164 ms`); E2E qua Redis BullMQ thật đạt `302 logs/s` (p99 `223 ms`, `0%` mất log), giảm nhiễu cảnh báo **98.5%**, Replay `50/50` bản ghi không trùng lặp.
-- **Kết quả**: `BE npm test` đạt **17/17 pass** (`8.67s`).

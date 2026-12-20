@@ -55,6 +55,8 @@ export default function AdminSettingsScreen({ navigation }) {
   const [slaEscalationMinutes, setSlaEscalationMinutes] = useState('15');
   const [backupsList, setBackupsList] = useState([]);
   const [backingUp, setBackingUp] = useState(false);
+  // Tải /config lỗi thì không cho Lưu: form đang là giá trị mặc định, lưu sẽ xóa cấu hình thật
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadBackups = async () => {
     try {
@@ -63,10 +65,17 @@ export default function AdminSettingsScreen({ navigation }) {
     } catch {}
   };
 
-  useEffect(() => {
-    (async () => {
+  const loadConfig = async () => {
+      setLoading(true);
       try {
-        const config = await apiClient('/config').catch(() => ({}));
+        let config = null;
+        try {
+          config = await apiClient('/config');
+          setLoadFailed(false);
+        } catch (loadErr) {
+          setLoadFailed(true);
+          console.warn('Lỗi đọc cấu hình thông báo:', loadErr);
+        }
         if (config) {
           setAnomalyThreshold(config.anomalyThreshold != null ? String(config.anomalyThreshold) : '0.75');
           setAlertKeywords(Array.isArray(config.alertKeywords) ? config.alertKeywords : []);
@@ -90,7 +99,10 @@ export default function AdminSettingsScreen({ navigation }) {
       } finally {
         setLoading(false);
       }
-    })();
+  };
+
+  useEffect(() => {
+    loadConfig();
   }, []);
 
   const handleAddKeyword = () => {
@@ -107,6 +119,11 @@ export default function AdminSettingsScreen({ navigation }) {
   };
 
   const handleSave = async () => {
+    if (loadFailed) {
+      Alert.alert('Chưa tải được cấu hình', 'Không thể lưu khi chưa đọc được cấu hình hiện tại, vì sẽ ghi đè bằng giá trị mặc định. Đang tải lại...');
+      loadConfig();
+      return;
+    }
     setSaving(true);
     try {
       const parsedThreshold = Math.min(1, Math.max(0.1, parseFloat(anomalyThreshold) || 0.75));
@@ -509,8 +526,13 @@ export default function AdminSettingsScreen({ navigation }) {
           </View>
 
           {/* Save Button */}
+          {loadFailed && (
+            <Text style={{ color: colors.danger, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>
+              Không tải được cấu hình hiện tại. Bấm nút dưới để tải lại trước khi lưu.
+            </Text>
+          )}
           <TouchableOpacity
-            style={[styles.btnSave, { backgroundColor: colors.primary }]}
+            style={[styles.btnSave, { backgroundColor: loadFailed ? colors.warning : colors.primary }]}
             onPress={handleSave}
             disabled={saving}
           >
@@ -519,7 +541,7 @@ export default function AdminSettingsScreen({ navigation }) {
             ) : (
               <View style={styles.btnSaveRow}>
                 <Save size={16} color="#ffffff" />
-                <Text style={styles.btnSaveText}>Lưu Cấu Hình</Text>
+                <Text style={styles.btnSaveText}>{loadFailed ? 'Tải Lại Cấu Hình' : 'Lưu Cấu Hình'}</Text>
               </View>
             )}
           </TouchableOpacity>

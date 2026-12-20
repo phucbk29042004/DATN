@@ -1,7 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import { rawLogsQueue, redisConnection } from '../queue/config.js';
-import { normalizeEnvironment, parseLog, sanitizeLogEntry } from '../parser/normalizer.js';
+import { normalizeEnvironment, normalizeLevel, normalizeTimestamp, parseLog, sanitizeLogEntry } from '../parser/normalizer.js';
 import { luuLogDuPhong } from '../database/sqlite.js';
 
 dotenv.config();
@@ -16,7 +16,8 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'OK', service: 'collector' });
 });
 
-const VALID_LEVELS = new Set(['INFO', 'WARN', 'WARNING', 'ERROR', 'FATAL', 'CRITICAL', 'DEBUG']);
+// Mức hợp lệ sau khi chuẩn hóa (ERR, CRIT, TRACE, EMERG, ALERT... được quy về các mức này như Parser)
+const VALID_LEVELS = new Set(['INFO', 'WARN', 'ERROR', 'FATAL', 'DEBUG']);
 
 function validateLogPayload(logData) {
   if (!logData || typeof logData !== 'object' || Array.isArray(logData)) {
@@ -24,11 +25,15 @@ function validateLogPayload(logData) {
   }
   const hasService = Boolean((logData.service || logData.service_name || '').toString().trim());
   const hasMessage = Boolean((logData.message || logData.msg || '').toString().trim());
-  const hasTimestamp = Boolean((logData.timestamp || '').toString().trim());
-  const levelStr = (logData.level || '').toString().trim().toUpperCase();
+  const hasTimestamp = logData.timestamp !== undefined && logData.timestamp !== null && String(logData.timestamp).trim() !== '';
+  const rawLevel = (logData.level ?? logData.severity ?? '').toString().trim();
+  const levelStr = rawLevel ? normalizeLevel(rawLevel) : '';
 
   if (!hasTimestamp || !hasService || !levelStr || !hasMessage) {
     return 'Thiếu trường bắt buộc: timestamp, service, level, message';
+  }
+  if (!normalizeTimestamp(logData.timestamp)) {
+    return `Thời gian (timestamp) không hợp lệ: ${logData.timestamp}`;
   }
   if (!VALID_LEVELS.has(levelStr)) {
     return `Mức độ log (level) không hợp lệ: ${levelStr}`;
@@ -47,14 +52,17 @@ function persistFallbackLogs(items) {
   for (const rawItem of items) {
     const parsed = parseLog(rawItem);
     if (!parsed) continue;
-    const normalized = sanitizeLogEntry(parsed);
+    // Đánh dấu nguồn collector: khi Redis phục hồi, bản ghi này được đưa lại qua Parser để chạy phát hiện bất thường
+    const normalized = { ...sanitizeLogEntry(parsed), fallback_source: 'collector' };
     if (luuLogDuPhong(normalized)) savedCount++;
   }
   return savedCount;
 }
 
 async function enqueueWithTimeout(queueObj, fn) {
-  if (!queueObj || redisConnection.status === 'end' || redisConnection.status === 'close') {
+  // Chỉ đẩy khi Redis đã 'ready': lúc 'connecting' lệnh nằm trong hàng chờ offline của ioredis,
+  // hết giờ chờ vẫn được gửi sau đó, nên log vừa vào hàng đợi vừa vào SQLite (xử lý 2 lần)
+  if (!queueObj || (queueObj === rawLogsQueue && redisConnection.status !== 'ready')) {
     throw new Error('Redis queue unavailable');
   }
   let timer;

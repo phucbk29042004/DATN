@@ -1042,6 +1042,8 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
                 />
               </div>
 
+              {/* Tự đổi mật khẩu phải qua "Đổi mật khẩu" (cần mật khẩu cũ, giữ phiên đăng nhập) */}
+              {!(editingUser && currentUser?.id === editingUser.id) && (
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
                   {editingUser
@@ -1057,6 +1059,7 @@ export default function UsersTab({ currentUser, addToast, onUsersChanged, onCurr
                   required={!editingUser}
                 />
               </div>
+              )}
 
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>

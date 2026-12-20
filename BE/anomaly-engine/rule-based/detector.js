@@ -30,7 +30,7 @@ export function detectMaliciousPayload(message) {
 const CRITICAL_KEYWORDS = [
   'fatal error',
   'db connection failed',
-  'database connection',
+  'database connection failed',
   'out of memory',
   'oom',
   'segfault',
@@ -74,6 +74,20 @@ function getEffectiveKeywords() {
   return Array.from(new Set([...CRITICAL_KEYWORDS, ...cachedDynamicKeywords]));
 }
 
+// So khớp từ khóa theo ranh giới từ: "oom" không còn trúng "zoom", "room", "bloom"
+const keywordRegexCache = new Map();
+export function messageHasKeyword(message, keyword) {
+  const kw = String(keyword || '').trim().toLowerCase();
+  if (!kw) return false;
+  let re = keywordRegexCache.get(kw);
+  if (!re) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    re = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+    keywordRegexCache.set(kw, re);
+  }
+  return re.test(String(message || ''));
+}
+
 // Mức log được coi là cần theo dõi tần suất
 const ALERT_LEVELS = new Set(['ERROR', 'FATAL', 'CRITICAL']);
 
@@ -103,9 +117,8 @@ export function detectRuleBased(logs, { errorThreshold = 10, windowMs = 60_000 }
       stats.keywordMatches.push({ keyword: mal.tag, message: log.message, timestamp: log.timestamp });
       reasons.push(`Phát hiện dấu hiệu mã độc/tấn công (${mal.tag}) trong log lúc ${log.timestamp}`);
     }
-    const msgLower = (log.message || '').toLowerCase();
     for (const kw of effectiveKeywords) {
-      if (msgLower.includes(kw)) {
+      if (messageHasKeyword(log.message, kw)) {
         stats.keywordMatches.push({ keyword: kw, message: log.message, timestamp: log.timestamp });
         reasons.push(`Từ khóa nghiêm trọng phát hiện: "${kw}" trong log lúc ${log.timestamp}`);
       }
@@ -150,9 +163,8 @@ export function checkLogLineSingle(log) {
   if (mal.matched) {
     return { is_anomaly: true, keyword: mal.tag, security_tag: mal.tag, score: mal.score };
   }
-  const msgLower = (log?.message || '').toLowerCase();
   for (const kw of getEffectiveKeywords()) {
-    if (msgLower.includes(kw)) {
+    if (messageHasKeyword(log?.message, kw)) {
       return { is_anomaly: true, keyword: kw, score: 0.85 };
     }
   }

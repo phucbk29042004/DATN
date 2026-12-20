@@ -122,7 +122,8 @@ export default function DashboardScreen({ navigation }) {
       for (const logEntry of batch) {
         const lvl = String(logEntry.level || 'INFO').toUpperCase();
         levelCounts[lvl] = (levelCounts[lvl] || 0) + 1;
-        if (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7) anomalyCount += 1;
+        // Cùng định nghĩa với KPI máy chủ (chỉ điểm ≥ 0.7), để số không tăng rồi tự giảm khi tải lại
+        if ((logEntry.anomaly_score ?? 0) >= 0.7) anomalyCount += 1;
       }
       setKpi((prev) =>
         prev

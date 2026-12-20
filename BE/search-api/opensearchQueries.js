@@ -88,12 +88,23 @@ export function getTimelineConfig(from, to) {
   return { interval: '1d', bucketMs: 24 * 3600 * 1000, includeDate: true };
 }
 
+// Giờ hiển thị luôn theo Việt Nam (UTC+7, không đổi giờ mùa hè), kể cả khi máy chủ chạy UTC (Render)
+const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function vnParts(ts) {
+  const ms = new Date(ts).getTime();
+  if (Number.isNaN(ms)) return null;
+  const v = new Date(ms + VN_OFFSET_MS);
+  return { year: v.getUTCFullYear(), month: v.getUTCMonth() + 1, day: v.getUTCDate(), hour: v.getUTCHours(), weekday: v.getUTCDay() };
+}
+
 function formatBucketLabel(ts, includeDate = false) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return '';
-  const hhmm = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  const hhmm = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: VN_TIME_ZONE });
   if (!includeDate) return hhmm;
-  const ddmm = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  const ddmm = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', timeZone: VN_TIME_ZONE });
   return `${ddmm} ${hhmm}`;
 }
 
@@ -183,7 +194,7 @@ function fallbackLogStats({ from, to, environment }) {
     const svc = l.service || l.service_name || 'hdfs-cluster';
     serviceCounts[svc] = (serviceCounts[svc] || 0) + 1;
 
-    const timeKey = new Date(l.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const timeKey = new Date(l.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: VN_TIME_ZONE });
     if (!timeBuckets[timeKey]) timeBuckets[timeKey] = { timestamp: l.timestamp, count: 0 };
     timeBuckets[timeKey].count += 1;
   }
@@ -302,11 +313,12 @@ function fallbackDrainTemplates({ size = 100 }) {
 
 function toHeatmapCell(ts, errorCount, total) {
   const d = new Date(ts);
+  const p = vnParts(ts) || { weekday: d.getDay(), hour: d.getHours() };
   return {
-    day: d.toLocaleDateString('vi-VN', { weekday: 'short' }),
-    dayIndex: d.getDay(),
-    hour: d.getHours(),
-    date: d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
+    day: d.toLocaleDateString('vi-VN', { weekday: 'short', timeZone: VN_TIME_ZONE }),
+    dayIndex: p.weekday,
+    hour: p.hour,
+    date: d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', timeZone: VN_TIME_ZONE }),
     error_count: errorCount,
     count: errorCount,
     total
@@ -570,14 +582,24 @@ export async function getKpiStats({ environment } = {}) {
       size: 0,
       aggs: {
         total_logs: { value_count: { field: 'timestamp' } },
-        by_level: { terms: { field: 'level.keyword', size: 10 } },
-        template_count: { cardinality: { field: 'drain_template_id.keyword' } }
+        template_count: { cardinality: { field: 'drain_template_id.keyword' } },
+        // FATAL chỉ đếm trong 1 giờ gần nhất (khớp tên KPI)
+        fatal_1h: {
+          filter: {
+            bool: {
+              filter: [
+                { term: { 'level.keyword': 'FATAL' } },
+                { range: { timestamp: { gte: oneHourAgo, lte: now } } }
+              ]
+            }
+          }
+        }
       }
     };
 
     const anomalyFilters = [
       { range: { timestamp: { gte: oneHourAgo, lte: now } } },
-      { range: { anomaly_score: { gt: 0.7 } } }
+      { range: { anomaly_score: { gte: 0.7 } } }
     ];
     if (envFilter) anomalyFilters.push({ term: { 'environment.keyword': envFilter } });
     const anomalyBody = {
@@ -619,8 +641,7 @@ export async function getKpiStats({ environment } = {}) {
       templateCount = derived.total || 0;
     }
 
-    const fatalBucket = aggs.by_level?.buckets?.find(b => b.key === 'FATAL');
-    const fatalCount = fatalBucket ? fatalBucket.doc_count : 0;
+    const fatalCount = aggs.fatal_1h?.doc_count || 0;
 
     return {
       total_logs_24h: totalLogs,
@@ -633,6 +654,23 @@ export async function getKpiStats({ environment } = {}) {
   } catch (error) {
     // OpenSearch offline (Render Cloud) -> fallback KPI thật
     return fallbackKpiStats({ environment });
+  }
+}
+
+/**
+ * Đếm tổng số log đã lưu trong OpenSearch (toàn thời gian). Trả null nếu OpenSearch không đọc được.
+ */
+export async function getTotalLogCount({ environment } = {}) {
+  const envFilter = resolveEnvFilter(environment);
+  const query = envFilter
+    ? { bool: { filter: [{ term: { 'environment.keyword': envFilter } }] } }
+    : { match_all: {} };
+  try {
+    const resp = await opensearchClient.count({ index: INDEX_PATTERN, body: { query } });
+    const counted = resp?.body?.count;
+    return typeof counted === 'number' ? counted : null;
+  } catch {
+    return null;
   }
 }
 
@@ -716,16 +754,37 @@ export async function getAnomaliesByIds(ids = []) {
 
 function matchesHeatmapCellDateHour(ts, targetDate, targetHour) {
   if (!ts) return false;
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return false;
-  if (d.getHours() !== Number(targetHour)) return false;
+  const p = vnParts(ts);
+  if (!p) return false;
+  if (p.hour !== Number(targetHour)) return false;
   const pad = n => String(n).padStart(2, '0');
-  const dateShort = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
-  const dateFull = `${dateShort}/${d.getFullYear()}`;
-  const dateIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const dateLocaleVi = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  const dateShort = `${pad(p.day)}/${pad(p.month)}`;
+  const dateFull = `${dateShort}/${p.year}`;
+  const dateIso = `${p.year}-${pad(p.month)}-${pad(p.day)}`;
   const target = String(targetDate || '').trim();
-  return target === dateShort || target === dateFull || target === dateIso || target === dateLocaleVi;
+  return target === dateShort || target === dateFull || target === dateIso;
+}
+
+/**
+ * Đổi ô heatmap (ngày + giờ theo giờ Việt Nam) thành khoảng thời gian UTC chính xác [start, end).
+ * Ngày dạng dd/mm không có năm thì lấy năm của mốc `to` (giờ VN).
+ */
+function heatmapCellRange(targetDate, targetHour, refTs) {
+  const target = String(targetDate || '').trim();
+  const hour = Number(targetHour);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  let y; let m; let d;
+  let match = target.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) { [, y, m, d] = match.map(Number); }
+  else if ((match = target.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/))) {
+    d = Number(match[1]); m = Number(match[2]);
+    y = match[3] ? Number(match[3]) : (vnParts(refTs || Date.now())?.year || new Date().getUTCFullYear());
+  } else {
+    return null;
+  }
+  const start = Date.UTC(y, m - 1, d, hour) - VN_OFFSET_MS;
+  if (Number.isNaN(start)) return null;
+  return { start: new Date(start).toISOString(), end: new Date(start + 3_600_000).toISOString() };
 }
 
 /**
@@ -737,8 +796,11 @@ export async function getHeatmapCellLogs({ from, to, date, hour, service, level,
     ? [String(level).toUpperCase()]
     : ['ERROR', 'FATAL'];
 
+  // Đưa đúng khung giờ của ô vào truy vấn, thay vì lấy 500 log mới nhất rồi lọc (ô cũ sẽ rỗng)
+  const cellRange = heatmapCellRange(date, targetHour, to);
   const filter = [
     { range: { timestamp: { gte: from, lte: to } } },
+    ...(cellRange ? [{ range: { timestamp: { gte: cellRange.start, lt: cellRange.end } } }] : []),
     { terms: { 'level.keyword': cleanLevels } }
   ];
   if (service) {
@@ -769,7 +831,8 @@ export async function getHeatmapCellLogs({ from, to, date, hour, service, level,
     const matched = hits
       .filter(item => matchesHeatmapCellDateHour(item.timestamp, date, targetHour))
       .slice(0, size);
-    return { total: matched.length, logs: matched };
+    const hitTotal = response?.body?.hits?.total?.value;
+    return { total: cellRange && typeof hitTotal === 'number' ? hitTotal : matched.length, logs: matched };
   } catch {
     const pool = [...runtimeAnomaliesBuffer, ...getRealDatasetLogs()];
     const seen = new Set();

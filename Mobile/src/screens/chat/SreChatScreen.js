@@ -14,6 +14,7 @@ export default function SreChatScreen({ route, navigation }) {
       initialPeer={initialPeer}
       taggedLog={taggedLog}
       onClearTaggedLog={() => navigation?.setParams?.({ taggedLog: null })}
+      onClearInitialPeer={() => navigation?.setParams?.({ peer: null })}
     />
   );
 }

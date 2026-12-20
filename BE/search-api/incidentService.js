@@ -25,6 +25,8 @@ export function buildIncidentGroupKey(log = {}) {
   const rawPattern = String(log.drain_template || log.message || log.content || 'unknown')
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<IP>')
     .replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi, '<UUID>')
+    // Địa chỉ/giá trị hex thay đổi theo từng dòng (vd. "at 0x0b85eee0, mask 0x05") không được tách sự cố
+    .replace(/\b0x[0-9a-f]+\b/gi, '<HEX>')
     .replace(/\b\d+\b/g, '<*>')
     .replace(/\s+/g, ' ')
     .trim()
@@ -141,12 +143,17 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
 
   const existing = getIncidentStmt.get(id);
   const role = String(user.role || '').toLowerCase();
-  if (role !== 'admin') {
+  const isAdmin = role === 'admin';
+  if (!isAdmin) {
     const assignedTo = String(existing?.nguoi_phu_trach || '').trim().toLowerCase();
     const actorUsername = String(user.username || '').trim().toLowerCase();
     const canViewerAck = status === 'ACKNOWLEDGED' && assignedTo && actorUsername && assignedTo === actorUsername;
     if (!canViewerAck) {
       throw new Error('Chỉ Quản trị viên hoặc người được phân công (khi tiếp nhận) mới có quyền cập nhật trạng thái');
+    }
+    // Người được phân công chỉ được tiếp nhận sự cố đang MỚI, không mở lại sự cố đã xử lý
+    if ((existing.trang_thai || 'NEW') !== 'NEW') {
+      throw new Error('Sự cố không còn ở trạng thái MỚI nên không thể tiếp nhận lại');
     }
   }
   if (existing && existing.trang_thai === 'RESOLVED' && status === 'NEW') {
@@ -156,9 +163,14 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
   const now = new Date().toISOString();
   const userName = user.displayName || user.username || 'Quản trị viên hệ thống';
 
-  const priority = meta.priority || (existing ? existing.muc_do_uu_tien : 'P2');
-  const root_cause = meta.root_cause !== undefined ? meta.root_cause : (existing ? existing.nguyen_nhan_goc : null);
-  const action_taken = meta.action_taken !== undefined ? meta.action_taken : (existing ? existing.bien_phap_xu_ly : null);
+  // Chỉ Admin được đổi mức ưu tiên / kết luận; viewer gửi kèm thì bỏ qua
+  const requestedPriority = isAdmin && meta.priority ? String(meta.priority).toUpperCase() : null;
+  if (requestedPriority && !['P1', 'P2', 'P3', 'P4'].includes(requestedPriority)) {
+    throw new Error(`Mức ưu tiên không hợp lệ: ${meta.priority}`);
+  }
+  const priority = requestedPriority || (existing ? existing.muc_do_uu_tien : 'P2') || 'P2';
+  const root_cause = isAdmin && meta.root_cause !== undefined ? meta.root_cause : (existing ? existing.nguyen_nhan_goc : null);
+  const action_taken = isAdmin && meta.action_taken !== undefined ? meta.action_taken : (existing ? existing.bien_phap_xu_ly : null);
   const snapshotJson = serializeSnapshot(meta.snapshot) || (existing ? existing.tom_tat_log : null);
 
   if (status === 'RESOLVED') {
@@ -174,6 +186,11 @@ export function updateIncidentStatus(id, status, user = {}, noteText = '', meta 
   if (status === 'ACKNOWLEDGED') {
     acknowledgedBy = userName;
     acknowledgedAt = now;
+    // Admin mở lại sự cố đã xử lý: xóa thông tin "đã xử lý" cũ để không mâu thuẫn
+    if (existing && existing.trang_thai === 'RESOLVED') {
+      resolvedBy = null;
+      resolvedAt = null;
+    }
   } else if (status === 'RESOLVED') {
     resolvedBy = userName;
     resolvedAt = now;
@@ -318,6 +335,7 @@ export function getTrackedIncidentRecords() {
     SELECT * FROM su_co
     WHERE trang_thai IN ('ACKNOWLEDGED', 'RESOLVED')
        OR (nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != '')
+       OR (trang_thai = 'NEW' AND COALESCE(escalated, 0) = 1)
     ORDER BY ngay_cap_nhat DESC
     LIMIT 200
   `).all();
@@ -327,6 +345,46 @@ export function getTrackedIncidentRecords() {
     snapshot: parseSnapshot(row.tom_tat_log),
     updatedAt: row.ngay_cap_nhat
   }));
+}
+
+/**
+ * Đếm tổng sự cố theo trạng thái (số thật trong SQLite) cho huy hiệu bộ lọc Web/Mobile và ngữ cảnh AI.
+ * environment: lọc theo môi trường trong snapshot (bỏ trống hoặc 'ALL' = mọi môi trường).
+ * username: tính thêm số sự cố đang giao cho người này.
+ */
+export function getIncidentStatusCounts({ environment, username } = {}) {
+  const envFilter = environment && String(environment).trim().toUpperCase() !== 'ALL'
+    ? normalizeEnvironment(environment, null)
+    : null;
+  const where = [];
+  const params = [];
+  if (envFilter) {
+    where.push(`COALESCE(CASE WHEN json_valid(tom_tat_log) THEN json_extract(tom_tat_log, '$.environment') END, 'production') = ?`);
+    params.push(envFilter);
+  }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+  const currentU = String(username || '').trim();
+
+  const row = db.prepare(`
+    SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN trang_thai = 'NEW' THEN 1 ELSE 0 END) AS new_count,
+      SUM(CASE WHEN trang_thai = 'ACKNOWLEDGED' THEN 1 ELSE 0 END) AS ack_count,
+      SUM(CASE WHEN trang_thai = 'RESOLVED' THEN 1 ELSE 0 END) AS resolved_count,
+      SUM(CASE WHEN nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != '' THEN 1 ELSE 0 END) AS assigned_count,
+      SUM(CASE WHEN ? != '' AND LOWER(nguoi_phu_trach) = LOWER(?) AND trang_thai != 'RESOLVED' THEN 1 ELSE 0 END) AS mine_count
+    FROM su_co
+    ${whereSql}
+  `).get(currentU, currentU, ...params);
+
+  return {
+    ALL: row?.total || 0,
+    NEW: row?.new_count || 0,
+    ACKNOWLEDGED: row?.ack_count || 0,
+    RESOLVED: row?.resolved_count || 0,
+    assigned: row?.assigned_count || 0,
+    assigned_to_me: row?.mine_count || 0
+  };
 }
 
 /**
@@ -408,9 +466,9 @@ export function correlateAnomalyToIncident(logEntry = {}, { windowMinutes = 30 }
   db.prepare(`
     INSERT INTO su_co (
       id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, tom_tat_log,
-      group_key, occurrence_count, related_log_ids, first_seen, last_seen, escalated
-    ) VALUES (?, 'NEW', ?, ?, ?, ?, 1, ?, ?, ?, 0)
-  `).run(logId, priority, nowIso, snapshotJson, groupKey, JSON.stringify([logId]), seenIso, seenIso);
+      group_key, occurrence_count, related_log_ids, first_seen, last_seen, escalated, thoi_gian_tao
+    ) VALUES (?, 'NEW', ?, ?, ?, ?, 1, ?, ?, ?, 0, ?)
+  `).run(logId, priority, nowIso, snapshotJson, groupKey, JSON.stringify([logId]), seenIso, seenIso, nowIso);
 
   return { incidentId: logId, grouped: false, state: getIncidentState(logId) };
 }
@@ -429,7 +487,8 @@ export async function checkAndEscalateOverdueIncidents({ escalateMinutes = 15, n
 
   const escalatedList = [];
   for (const row of openNewRows) {
-    const createdMs = Date.parse(row.first_seen || row.ngay_cap_nhat || '') || 0;
+    // Ưu tiên giờ máy chủ lúc tạo (log replay cũ không bị leo thang ngay; log "ở tương lai" vẫn bị leo thang)
+    const createdMs = Date.parse(row.thoi_gian_tao || row.first_seen || row.ngay_cap_nhat || '') || 0;
     if (!createdMs || nowMs - createdMs < cutoffMs) continue;
 
     const nowIso = new Date(nowMs).toISOString();
@@ -496,11 +555,34 @@ export function enrichAnomaliesWithIncidentState(anomalies) {
     }
   }
 
+  // related_log_ids chỉ giữ 50 ID cuối: log lặp cũ hơn tìm cha theo group_key + khoảng thời gian của sự cố,
+  // nếu không sẽ hiện thành "sự cố ma" riêng (không có dòng su_co, không leo thang, không vào số đếm)
+  const ownRowIds = new Set(db.prepare('SELECT id FROM su_co').all().map(r => String(r.id)));
+  const rowsByGroup = new Map();
+  for (const row of db.prepare('SELECT id, group_key, first_seen, last_seen FROM su_co WHERE group_key IS NOT NULL').all()) {
+    if (!rowsByGroup.has(row.group_key)) rowsByGroup.set(row.group_key, []);
+    rowsByGroup.get(row.group_key).push(row);
+  }
+  const findParentByGroup = (item) => {
+    const rows = rowsByGroup.get(buildIncidentGroupKey(item));
+    if (!rows) return null;
+    const ts = Date.parse(item.timestamp || '');
+    if (!Number.isFinite(ts)) return null;
+    const hit = rows.find(r => {
+      const from = Date.parse(r.first_seen || '');
+      const to = Date.parse(r.last_seen || '');
+      return Number.isFinite(from) && Number.isFinite(to) && ts >= from && ts <= to;
+    });
+    return hit ? String(hit.id) : null;
+  };
+
   const seenIncidentIds = new Set();
   const result = [];
   for (const item of anomalies) {
     const rawKey = String(item.id || item.hash_id || item._id || '');
-    const parentId = childToParentId.get(rawKey) || rawKey;
+    const parentId = childToParentId.get(rawKey) ||
+      (rawKey && !ownRowIds.has(rawKey) ? findParentByGroup(item) : null) ||
+      rawKey;
     if (parentId && seenIncidentIds.has(parentId)) {
       continue;
     }

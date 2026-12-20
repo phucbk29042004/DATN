@@ -211,7 +211,13 @@ export function createErrorRateTracker({
       const current = Math.floor(nowMs / bucketMs);
       if (firstBucket === null) firstBucket = current;
 
-      const errors = logs.filter(l => ['ERROR', 'FATAL'].includes(String(l.level || '').toUpperCase())).length;
+      // Bỏ qua log cũ hơn 5 phút (tồn đọng BullMQ, replay từ SQLite): đếm vào phút hiện tại sẽ tạo đợt lỗi giả
+      const staleBeforeMs = nowMs - 5 * bucketMs;
+      const errors = logs.filter(l => {
+        if (!['ERROR', 'FATAL'].includes(String(l.level || '').toUpperCase())) return false;
+        const ts = Date.parse(l.timestamp || '');
+        return !Number.isFinite(ts) || ts >= staleBeforeMs;
+      }).length;
       counts.set(current, (counts.get(current) || 0) + errors);
       for (const key of counts.keys()) {
         if (key < current - historyBuckets) counts.delete(key);

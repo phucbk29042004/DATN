@@ -4,7 +4,28 @@ const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[a-zA-Z]/g;
 const CONTROL_CHARS_RE = /[\r\n\x00-\x08\x0b-\x1f\x7f]+/g;
 const BEARER_TOKEN_RE = /(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi;
 const BASIC_TOKEN_RE = /(Basic\s+)[A-Za-z0-9+/]+=*/gi;
-const SECRET_KV_RE = /\b(password|passwd|pwd|secret|api_key|apikey|access_token|refresh_token|token)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
+// Cho phép dấu nháy ngay sau tên khóa để bắt cả chuỗi JSON: {"password":"x"}
+const SECRET_KV_RE = /\b(password|passwd|pwd|secret|client_secret|api_key|apikey|api-key|access_token|refresh_token|auth_token|private_key|token)\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi;
+// Tên khóa nhạy cảm trong attributes: che toàn bộ giá trị bất kể kiểu dữ liệu
+const SENSITIVE_KEY_RE = /(passw(or)?d|^pwd$|secret|api[-_]?key|token|authorization|cookie|private[-_]?key|credential)/i;
+const REDACTED = '***REDACTED***';
+
+// Quy các mức log tương đương về bộ chuẩn INFO/WARN/ERROR/FATAL/DEBUG để mọi tầng phát hiện nhìn giống nhau
+const LEVEL_ALIASES = new Map([
+  ['WARNING', 'WARN'],
+  ['ERR', 'ERROR'],
+  ['CRITICAL', 'FATAL'],
+  ['CRIT', 'FATAL'],
+  ['EMERG', 'FATAL'],
+  ['EMERGENCY', 'FATAL'],
+  ['ALERT', 'FATAL'],
+  ['TRACE', 'DEBUG'],
+]);
+
+export function normalizeLevel(raw) {
+  const upper = String(raw || 'INFO').trim().toUpperCase() || 'INFO';
+  return LEVEL_ALIASES.get(upper) || upper;
+}
 
 const ENV_ALIASES = new Map([
   ['prod', 'production'],
@@ -51,16 +72,22 @@ export function sanitizeLogMessage(input) {
   return { text, hadControlInjection };
 }
 
-function sanitizeAttributes(obj) {
+function sanitizeAttributeValue(v, depth = 0) {
+  if (typeof v === 'string') return sanitizeLogMessage(v).text;
+  if (depth > 8) return v;
+  if (Array.isArray(v)) return v.map(item => sanitizeAttributeValue(item, depth + 1));
+  if (v && typeof v === 'object') return sanitizeAttributes(v, depth + 1);
+  return v;
+}
+
+function sanitizeAttributes(obj, depth = 0) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
   const cleaned = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === 'string') {
-      cleaned[k] = sanitizeLogMessage(v).text;
-    } else if (v && typeof v === 'object' && !Array.isArray(v)) {
-      cleaned[k] = sanitizeAttributes(v);
+    if (SENSITIVE_KEY_RE.test(k) && v !== null && v !== undefined && v !== '') {
+      cleaned[k] = REDACTED;
     } else {
-      cleaned[k] = v;
+      cleaned[k] = sanitizeAttributeValue(v, depth);
     }
   }
   return cleaned;
@@ -104,6 +131,22 @@ export function generateLogHashId(timestamp, serviceName, message) {
 }
 
 /**
+ * Chuẩn hóa timestamp về ISO: nhận chuỗi ngày, epoch mili giây hoặc epoch giây (< 1e12).
+ * Trả null nếu không đọc được.
+ */
+export function normalizeTimestamp(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let value = raw;
+  if (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim())) value = Number(value.trim());
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return null;
+    value = value < 1e12 ? value * 1000 : value;
+  }
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
  * Parse JSON Log Format
  */
 export function parseJsonLog(payload) {
@@ -116,19 +159,25 @@ export function parseJsonLog(payload) {
     }
   }
 
-  const timestamp = logObj.timestamp || logObj.time || logObj.datetime || new Date().toISOString();
+  // Timestamp sai định dạng không được làm hỏng job (RangeError); dùng thời điểm nhận log thay thế
+  const timestamp = normalizeTimestamp(logObj.timestamp ?? logObj.time ?? logObj.datetime) || new Date().toISOString();
   const serviceName = logObj.service || logObj.service_name || logObj.app || 'unknown-service';
-  const level = (logObj.level || logObj.severity || 'INFO').toUpperCase();
+  const level = normalizeLevel(logObj.level || logObj.severity || 'INFO');
   const message = logObj.message || logObj.msg || JSON.stringify(logObj);
   const environment = normalizeEnvironment(logObj.environment ?? logObj.env, 'production') || 'production';
 
   // Extract attributes
-  const { timestamp: ts, time, datetime, service, service_name, app, level: lvl, severity, message: msg, environment: rawEnv, env: rawEnvAlias, ...attributes } = logObj;
+  const { timestamp: ts, time, datetime, service, service_name, app, level: lvl, severity, message: msg, environment: rawEnv, env: rawEnvAlias, attributes: nestedAttrs, ...restAttributes } = logObj;
+  // Log đúng schema chuẩn đã có sẵn "attributes": gộp phẳng, tránh lồng thành attributes.attributes
+  const attributes = nestedAttrs && typeof nestedAttrs === 'object' && !Array.isArray(nestedAttrs)
+    ? { ...restAttributes, ...nestedAttrs }
+    : (nestedAttrs !== undefined ? { ...restAttributes, attributes: nestedAttrs } : restAttributes);
 
-  const hashId = generateLogHashId(timestamp, serviceName, message);
+  // Giữ nguyên cách tính hash_id (dùng timestamp gốc) để log retry không bị ghi trùng
+  const hashId = generateLogHashId(logObj.timestamp || logObj.time || logObj.datetime || timestamp, serviceName, message);
 
   return {
-    timestamp: new Date(timestamp).toISOString(),
+    timestamp,
     service_name: serviceName,
     environment,
     level,

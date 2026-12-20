@@ -57,7 +57,16 @@ export function startRealtime() {
       transports: ['websocket', 'polling'],
       reconnectionDelay: 1500,
       extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
-      auth: { token },
+      // Đọc token mỗi lần bắt tay: sau khi đổi mật khẩu sẽ dùng token mới
+      auth: (cb) => { getAuthToken().then((t) => cb({ token: t || token })).catch(() => cb({ token })); },
+    });
+    const current = socket;
+    socket.on('disconnect', (reason) => {
+      // Máy chủ chủ động ngắt (đổi quyền / mật khẩu): thử lại một lần, token bị thu hồi thì bắt tay thất bại
+      if (reason !== 'io server disconnect') return;
+      setTimeout(() => {
+        if (socket === current && !current.connected) current.connect();
+      }, 1500);
     });
     socket.onAny(handleIncoming);
     return socket;

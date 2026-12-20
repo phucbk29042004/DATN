@@ -42,7 +42,12 @@ export default function PasswordChangeModal({ isOpen, onClose, currentUser, addT
         throw new Error(data.error || (isVi ? 'Đổi mật khẩu thất bại' : 'Password change failed'));
       }
 
-      addToast(isVi ? 'Đổi mật khẩu thành công!' : 'Password changed successfully!', 'success');
+      // Token cũ đã bị thu hồi: thay bằng token mới ở đúng nơi đang lưu
+      if (data.token) {
+        if (localStorage.getItem('logpulse_auth_token')) localStorage.setItem('logpulse_auth_token', data.token);
+        else sessionStorage.setItem('logpulse_auth_token', data.token);
+      }
+      addToast(isVi ? 'Đổi mật khẩu thành công! Các thiết bị khác sẽ phải đăng nhập lại.' : 'Password changed! Other devices must sign in again.', 'success');
       onClose();
     } catch (err) {
       setError(err.message);

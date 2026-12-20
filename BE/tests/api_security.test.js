@@ -12,6 +12,12 @@ process.env.NODE_ENV = 'test';
 process.env.SQLITE_DB_PATH = testDbPath;
 process.env.JWT_SECRET = 'test_jwt_secret_key_for_ci';
 process.env.ENABLE_DEMO_STREAMER = 'false';
+// Chặn mọi kênh gửi thật: dotenv không ghi đè biến đã đặt, nên khóa trong BE/.env không được nạp khi test
+for (const key of ['DISCORD_WEBHOOK_URL', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'ADMIN_EMAIL', 'FIREBASE_PROJECT_ID', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY', 'FIREBASE_SERVICE_ACCOUNT_PATH', 'GROQ_API_KEY', 'GEMINI_API_KEY']) {
+  process.env[key] = '';
+}
+process.env.DISCORD_ENABLED = 'false';
+process.env.EMAIL_ALERT_ENABLED = 'false';
 
 const { httpServer, io } = await import('../search-api/index.js');
 const { app: collectorApp, validateLogPayload } = await import('../collector/index.js');
@@ -124,6 +130,7 @@ test('RBAC: Chặn request ẩn danh (401) trên các endpoint quản trị & s�
 
 test('RBAC: Chặn Viewer (403) khi gọi endpoint Admin nhưng cho phép thêm Note sự cố', async () => {
   const viewerHeaders = { Authorization: `Bearer ${viewerToken}` };
+  db.prepare("INSERT OR IGNORE INTO su_co (id, trang_thai, ngay_cap_nhat) VALUES ('test_inc_1', 'ACKNOWLEDGED', ?)").run(new Date().toISOString());
 
   const adminOnlyReqs = await Promise.all([
     reqJson(`${apiBaseUrl}/config`, { method: 'POST', headers: viewerHeaders, body: JSON.stringify({ retentionDays: 10 }) }),
@@ -823,7 +830,7 @@ test('Hybrid Score, AI Secret Redaction & Fallback Log Replay Sync', async () =>
     bulk: async ({ body }) => {
       const items = [];
       for (let i = 0; i < body.length; i += 2) {
-        items.push({ index: { _id: body[i].index._id, status: 201 } });
+        items.push({ create: { _id: body[i].create._id, status: 201 } });
       }
       return { body: { items } };
     }
@@ -1004,7 +1011,7 @@ test('Parser Batch Buffer: Job chỉ hoàn thành sau khi lô đã lưu, log lư
   await assert.rejects(brokenBuffer.add({ hash_id: 'x' }), /storage down/);
 });
 
-test('bulkIndexLogs: Trả về đúng log bị OpenSearch từ chối và coi log đã vào SQLite là đã lưu', async (t) => {
+test('bulkIndexLogs: Log bị OpenSearch từ chối từng dòng được chuyển vào SQLite dự phòng', async (t) => {
   const ts = new Date().toISOString();
   const logs = ['a', 'b'].map((k) => ({
     hash_id: `bulk_${k}_${Date.now()}`, timestamp: ts, service_name: 'bulk-test', level: 'INFO', message: k
@@ -1014,8 +1021,9 @@ test('bulkIndexLogs: Trả về đúng log bị OpenSearch từ chối và coi l
     body: { items: [{ index: { status: 201 } }, { index: { status: 400, error: { type: 'mapper_parsing_exception' } } }] }
   }));
   const partial = await bulkIndexLogs(logs);
-  assert.deepEqual(partial.unsaved, [logs[1]]);
+  assert.deepEqual(partial.unsaved, [], 'Log bị từ chối từng dòng phải rơi xuống SQLite thay vì mất');
   assert.equal(partial.indexed, 1);
+  assert.ok(layLogDuPhongChuaDongBo(500).some(r => r.id === logs[1].hash_id), 'Log bị từ chối nằm trong log_du_phong');
 
   bulkMock.mock.mockImplementation(async () => { throw new Error('ECONNREFUSED'); });
   t.mock.method(opensearchClient, 'index', async () => { throw new Error('ECONNREFUSED'); });
@@ -1222,4 +1230,432 @@ test('SLA leo thang: cả lượt kiểm tra chỉ gửi 1 tin Discord và 1 th�
   } finally {
     Object.assign(alertConfig, saved);
   }
+});
+
+test('Đếm sự cố theo trạng thái: đúng trạng thái, môi trường và người phụ trách; /anomalies trả status_counts', async () => {
+  const { getIncidentStatusCounts } = await import('../search-api/incidentService.js');
+  const tag = `cnt_${Date.now()}`;
+  const env = 'staging';
+  const base = getIncidentStatusCounts({ environment: env, username: 'viewer' });
+  const baseAll = getIncidentStatusCounts({}).ALL;
+  const insert = db.prepare(`
+    INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, nguoi_phu_trach, tom_tat_log)
+    VALUES (?, ?, 'P2', ?, ?, ?)
+  `);
+  const nowIso = new Date().toISOString();
+  const snap = JSON.stringify({ service: 'svc', environment: env, message: 'x' });
+  insert.run(`${tag}_1`, 'NEW', nowIso, null, snap);
+  insert.run(`${tag}_2`, 'NEW', nowIso, 'viewer', snap);
+  insert.run(`${tag}_3`, 'ACKNOWLEDGED', nowIso, 'viewer', snap);
+  insert.run(`${tag}_4`, 'RESOLVED', nowIso, 'viewer', snap);
+  insert.run(`${tag}_5`, 'NEW', nowIso, null, 'không phải json');
+
+  const counts = getIncidentStatusCounts({ environment: env, username: 'VIEWER' });
+  const diff = Object.fromEntries(Object.keys(counts).map(k => [k, counts[k] - base[k]]));
+  assert.deepEqual(diff, { ALL: 4, NEW: 2, ACKNOWLEDGED: 1, RESOLVED: 1, assigned: 3, assigned_to_me: 2 });
+
+  assert.equal(getIncidentStatusCounts({}).ALL - baseAll, 5, 'Không lọc môi trường thì đếm cả bản ghi snapshot hỏng');
+
+  const res = await reqJson(`${apiBaseUrl}/anomalies?environment=${env}`, { headers: { Authorization: `Bearer ${viewerToken}` } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.status_counts.NEW, counts.NEW);
+  assert.equal(res.body.status_counts.assigned_to_me, counts.assigned_to_me);
+});
+
+test('AI Chat: luôn có khối số liệu thật từ máy chủ; viewer vẫn thấy sự cố được giao dù có hơn 25 sự cố mới hơn', async (t) => {
+  const { buildServerStatsAiContext } = await import('../search-api/aiService.js');
+  t.mock.method(opensearchClient, 'count', async () => ({ body: { count: 123456 } }));
+  t.mock.method(opensearchClient, 'search', async () => { throw new Error('OpenSearch offline'); });
+  const tag = `ai_${Date.now()}`;
+  const oldIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const newIso = new Date().toISOString();
+  db.prepare(`INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, nguoi_phu_trach, tom_tat_log) VALUES (?, 'NEW', 'P2', ?, 'viewer', ?)`)
+    .run(`${tag}_mine`, oldIso, JSON.stringify({ service: 'svc-cua-viewer', message: 'su co cua viewer' }));
+  const insertOther = db.prepare(`INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, nguoi_phu_trach) VALUES (?, 'ACKNOWLEDGED', 'P2', ?, 'admin')`);
+  for (let i = 0; i < 30; i++) insertOther.run(`${tag}_other_${i}`, newIso);
+
+  const ctx = await buildLiveIncidentAiContext({ username: 'viewer', role: 'viewer' });
+  assert.match(ctx, new RegExp(`${tag}_mine`), 'Sự cố được giao không được bị LIMIT cắt mất');
+  assert.doesNotMatch(ctx, new RegExp(`${tag}_other_`), 'Viewer không thấy sự cố của người khác');
+
+  const sentSystemPrompt = await buildServerStatsAiContext({ username: 'viewer', role: 'viewer' });
+  assert.match(sentSystemPrompt, /SỐ LIỆU THỰC TẾ TỪ MÁY CHỦ/);
+  assert.match(sentSystemPrompt, /123\.456/);
+  assert.match(sentSystemPrompt, /không đọc được/, 'KPI lỗi thì phải ghi rõ, không đưa số mặc định');
+});
+
+test('Chat qua socket: tạo mục chuông thông báo cho người nhận', async () => {
+  const before = db.prepare("SELECT COUNT(*) c FROM thong_bao WHERE nguoi_nhan = 'admin' AND loai = 'SRE_CHAT'").get().c;
+  const base = apiBaseUrl.replace('/api/v1', '/socket.io/?EIO=4&transport=polling');
+  const open = JSON.parse((await (await fetch(base)).text()).slice(1));
+  const url = `${base}&sid=${open.sid}`;
+  await fetch(url, { method: 'POST', body: `40${JSON.stringify({ token: viewerToken })}` });
+  assert.equal((await (await fetch(url)).text()).slice(0, 2), '40');
+  await fetch(url, { method: 'POST', body: `42${JSON.stringify(['sre_chat_send', { content: 'xin chao qua socket', recipient: 'admin' }])}` });
+
+  let after = before;
+  for (let i = 0; i < 20 && after === before; i++) {
+    await new Promise(r => setTimeout(r, 50));
+    after = db.prepare("SELECT COUNT(*) c FROM thong_bao WHERE nguoi_nhan = 'admin' AND loai = 'SRE_CHAT'").get().c;
+  }
+  assert.equal(after - before, 1, 'Tin gửi qua socket phải tạo 1 thông báo cho người nhận');
+  await fetch(url, { method: 'POST', body: '41' }).catch(() => {});
+});
+
+test('Log ERROR có điểm bất thường thấp không tạo sự cố', async () => {
+  const { broadcastNewLog } = await import('../search-api/index.js');
+  const id = `err_low_${Date.now()}`;
+  broadcastNewLog({ id, hash_id: id, timestamp: new Date().toISOString(), service: 'svc-low', level: 'ERROR', message: 'loi thuong', anomaly_score: 0.1, is_anomaly: false });
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM su_co WHERE id = ?').get(id).c, 0);
+
+  const id2 = `err_high_${Date.now()}`;
+  broadcastNewLog({ id: id2, hash_id: id2, timestamp: new Date().toISOString(), service: 'svc-high', level: 'ERROR', message: 'loi bat thuong', anomaly_score: 0.95, is_anomaly: true });
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM su_co WHERE id = ?').get(id2).c, 1);
+});
+
+test('Che secret: theo tên khóa, trong mảng và trong chuỗi JSON', () => {
+  const e = sanitizeLogEntry({
+    message: 'login body {"password":"hunter2"}',
+    service: 'auth',
+    attributes: { password: 'p', api_key: 'sk-live', headers: { authorization: 'eyJabc' }, tokens: ['t1'], list: [{ secret: 'z' }], status: 200 }
+  });
+  assert.doesNotMatch(e.message, /hunter2/);
+  const flat = JSON.stringify(e.attributes);
+  for (const leaked of ['"p"', 'sk-live', 'eyJabc', 't1', '"z"']) {
+    assert.ok(!flat.includes(leaked), `Lộ secret: ${leaked}`);
+  }
+  assert.equal(e.attributes.status, 200);
+});
+
+test('JWT: role lấy từ DB, tài khoản bị hạ quyền hoặc xóa mất quyền ngay', async () => {
+  const auth = (token) => ({ Authorization: `Bearer ${token}` });
+  const uname = `tmpadm${Date.now() % 100000}`;
+  const created = await reqJson(`${apiBaseUrl}/users`, {
+    method: 'POST', headers: auth(adminToken),
+    body: JSON.stringify({ username: uname, password: 'matkhau123', displayName: 'Tam', role: 'admin' })
+  });
+  assert.equal(created.status, 201);
+  // Ký token như lúc đăng nhập (tránh bộ giới hạn đăng nhập đã bị test trước dùng hết)
+  const { default: jwt } = await import('jsonwebtoken');
+  const tmpToken = jwt.sign({ id: created.body.user.id, username: uname, role: 'admin', displayName: 'Tam' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  assert.equal((await reqJson(`${apiBaseUrl}/users`, { headers: auth(tmpToken) })).status, 200);
+
+  const demote = await reqJson(`${apiBaseUrl}/users/${created.body.user.id}`, {
+    method: 'PATCH', headers: auth(adminToken), body: JSON.stringify({ role: 'viewer' })
+  });
+  assert.equal(demote.status, 200);
+  assert.equal((await reqJson(`${apiBaseUrl}/users`, { headers: auth(tmpToken) })).status, 403, 'Token cũ không còn quyền admin');
+  const selfPromote = await reqJson(`${apiBaseUrl}/users/${created.body.user.id}`, {
+    method: 'PATCH', headers: auth(tmpToken), body: JSON.stringify({ role: 'admin' })
+  });
+  assert.equal(selfPromote.status, 403);
+
+  await reqJson(`${apiBaseUrl}/users/${created.body.user.id}`, { method: 'DELETE', headers: auth(adminToken) });
+  const after = await reqJson(`${apiBaseUrl}/anomalies`, { headers: auth(tmpToken) });
+  assert.equal(after.status, 403);
+  assert.equal(after.body.code, 'TOKEN_INVALID');
+});
+
+test('Viewer được giao chỉ tiếp nhận sự cố MỚI, không đổi mức ưu tiên hay kết luận; gỡ push không cần JWT', async () => {
+  const id = `vack_${Date.now()}`;
+  db.prepare(`INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, nguoi_phu_trach) VALUES (?, 'NEW', 'P1', ?, 'viewer')`)
+    .run(id, new Date().toISOString());
+  const patch = (token, body) => reqJson(`${apiBaseUrl}/anomalies/${id}/status`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body)
+  });
+  const ack = await patch(viewerToken, { status: 'ACKNOWLEDGED', priority: 'P4', root_cause: 'x', action_taken: 'y' });
+  assert.equal(ack.status, 200);
+  const row = db.prepare('SELECT * FROM su_co WHERE id = ?').get(id);
+  assert.equal(row.muc_do_uu_tien, 'P1', 'Viewer không được hạ mức ưu tiên');
+  assert.equal(row.nguyen_nhan_goc, null);
+
+  const resolved = await patch(adminToken, { status: 'RESOLVED', root_cause: 'rc', action_taken: 'fix' });
+  assert.equal(resolved.status, 200);
+  const reopen = await patch(viewerToken, { status: 'ACKNOWLEDGED' });
+  assert.notEqual(reopen.status, 200, 'Viewer không được mở lại sự cố đã xử lý');
+  assert.equal(db.prepare('SELECT trang_thai FROM su_co WHERE id = ?').get(id).trang_thai, 'RESOLVED');
+
+  const badPriority = await patch(adminToken, { status: 'ACKNOWLEDGED', priority: 'P9' });
+  assert.notEqual(badPriority.status, 200);
+  const adminReopen = await patch(adminToken, { status: 'ACKNOWLEDGED' });
+  assert.equal(adminReopen.status, 200);
+  assert.equal(db.prepare('SELECT nguoi_xu_ly FROM su_co WHERE id = ?').get(id).nguoi_xu_ly, null, 'Mở lại thì xóa thông tin đã xử lý');
+
+  const deviceToken = `ExponentPushToken[unreg_${Date.now()}]`;
+  upsertPushToken({ token: deviceToken, username: 'viewer', platform: 'ios' });
+  const unreg = await reqJson(`${apiBaseUrl}/push/unregister`, { method: 'POST', body: JSON.stringify({ token: deviceToken }) });
+  assert.equal(unreg.status, 200);
+  assert.equal(getPushTokens({ targetUsername: 'viewer' }).some(t => t.token === deviceToken), false);
+});
+
+test('Replay dự phòng: dùng create (409 = đã có), log Collector được đưa lại hàng đợi, lỗi vĩnh viễn không chặn hàng chờ', async () => {
+  const tag = Date.now();
+  const ts = new Date().toISOString();
+  luuLogDuPhong({ hash_id: `rp_exist_${tag}`, timestamp: ts, service_name: 'svc', level: 'INFO', message: 'da co' });
+  luuLogDuPhong({ hash_id: `rp_bad_${tag}`, timestamp: ts, service_name: 'svc', level: 'INFO', message: 'mapping loi' });
+  luuLogDuPhong({ hash_id: `rp_col_${tag}`, timestamp: ts, service_name: 'svc', level: 'ERROR', message: 'tu collector', fallback_source: 'collector' });
+
+  const ops = [];
+  const mockClient = {
+    bulk: async ({ body }) => {
+      const items = [];
+      for (let i = 0; i < body.length; i += 2) {
+        ops.push(Object.keys(body[i])[0]);
+        const id = body[i].create._id;
+        if (id === `rp_exist_${tag}`) items.push({ create: { _id: id, status: 409, error: { type: 'version_conflict_engine_exception' } } });
+        else if (id === `rp_bad_${tag}`) items.push({ create: { _id: id, status: 400, error: { type: 'mapper_parsing_exception' } } });
+        else items.push({ create: { _id: id, status: 201 } });
+      }
+      return { body: { items } };
+    }
+  };
+  const requeued = [];
+  await replayPendingFallbackLogs({ limit: 500, client: mockClient, requeue: async (doc) => { requeued.push(doc); } });
+
+  assert.ok(ops.every(op => op === 'create'), 'Replay không được ghi đè bằng index');
+  assert.equal(requeued.filter(d => d.message === 'tu collector').length, 1, 'Log Collector đi lại qua Parser');
+  assert.ok(!requeued.some(d => 'fallback_source' in d));
+  const pendingIds = layLogDuPhongChuaDongBo(500).map(r => r.id);
+  for (const id of [`rp_exist_${tag}`, `rp_bad_${tag}`, `rp_col_${tag}`]) {
+    assert.ok(!pendingIds.includes(id), `${id} không còn kẹt trong hàng chờ`);
+  }
+});
+
+test('Collector từ chối timestamp sai, nhận epoch giây; số ngày lưu trữ âm bị kẹp về 1', async () => {
+  const send = (body) => reqJson(`${collectorBaseUrl}/logs`, { method: 'POST', body: JSON.stringify(body) });
+  const bad = await send({ timestamp: 'not-a-date', service: 'svc', level: 'INFO', message: 'x' });
+  assert.equal(bad.status, 400);
+  const parsed = parseLog({ timestamp: 1734680000, service: 'svc', level: 'INFO', message: 'epoch giay' });
+  assert.equal(parsed.timestamp, new Date(1734680000 * 1000).toISOString());
+
+  const { clampRetentionDays } = await import('../search-api/cronService.js');
+  assert.equal(clampRetentionDays(-5), 1);
+  assert.equal(clampRetentionDays('abc'), 30);
+  assert.equal(clampRetentionDays(9999), 365);
+});
+
+test('Phát hiện: CRITICAL/WARNING được quy chuẩn, từ khóa khớp theo ranh giới từ, hex không tách nhóm sự cố, ML bỏ qua lô toàn mẫu lạ', async () => {
+  assert.equal(parseLog({ timestamp: new Date().toISOString(), service: 's', level: 'critical', message: 'db down' }).level, 'FATAL');
+  assert.equal(parseLog({ timestamp: new Date().toISOString(), service: 's', level: 'Warning', message: 'slow' }).level, 'WARN');
+
+  assert.equal(checkLogLineSingle({ level: 'INFO', message: 'zoom meeting started in room 4' }).is_anomaly, false);
+  assert.equal(checkLogLineSingle({ level: 'INFO', message: 'Database connection pool initialized' }).is_anomaly, false);
+  assert.equal(checkLogLineSingle({ level: 'ERROR', message: 'Process killed: OOM' }).is_anomaly, true);
+
+  const { buildIncidentGroupKey } = await import('../search-api/incidentService.js');
+  const k1 = buildIncidentGroupKey({ service: 'bgl', message: 'ce sym 2, at 0x0b85eee0, mask 0x05' });
+  const k2 = buildIncidentGroupKey({ service: 'bgl', message: 'ce sym 7, at 0x1438f9e0, mask 0x40' });
+  assert.equal(k1, k2);
+
+  const { runAnomalyDetection } = await import('../anomaly-engine/index.js');
+  const res = await runAnomalyDetection(
+    [{ timestamp: new Date().toISOString(), level: 'ERROR', message: 'zzqx unknown widget failure qwv' }],
+    { errorRate: { method: 'statistical', is_anomaly: false, count: 12 } }
+  );
+  assert.equal(res.detections.rule_based.is_anomaly, true, 'Đủ 10 lỗi/phút xuyên lô thì luật tần suất phải bắt');
+  assert.equal(res.detections.template_mining.ml_prediction.method, 'ml_not_applicable');
+});
+
+test('Sự cố đã leo thang P1 nhưng còn MỚI vẫn nằm trong danh sách theo dõi', async () => {
+  const { getTrackedIncidentRecords } = await import('../search-api/incidentService.js');
+  const id = `esc_new_${Date.now()}`;
+  db.prepare(`INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, escalated) VALUES (?, 'NEW', 'P1', ?, 1)`)
+    .run(id, new Date().toISOString());
+  assert.ok(getTrackedIncidentRecords().some(r => r.id === id));
+});
+
+test('Cảnh báo FATAL không bị cooldown chung (đang giãn do lỗi dịch vụ khác) chặn, nhưng vẫn có nhịp riêng', async (t) => {
+  const { sendDiscordAlert } = await import('../search-api/alertService.js');
+  const saved = { ...alertConfig };
+  const webhookUrl = 'http://127.0.0.1:9/fatal-test';
+  Object.assign(alertConfig, { discordEnabled: true, discordWebhookUrl: webhookUrl, discordCooldownSeconds: 60 });
+  resetAlertBackoff();
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === webhookUrl) sent.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({}) };
+  });
+  try {
+    const ts = new Date().toISOString();
+    await sendDiscordAlert({ level: 'ERROR', service: 'svc-a', message: `loi a ${Date.now()}`, timestamp: ts });
+    await sendDiscordAlert({ level: 'ERROR', service: 'svc-a', message: `loi a2 ${Date.now()}`, timestamp: ts });
+    await sendDiscordAlert({ level: 'FATAL', service: 'svc-b', message: `Out of memory b ${Date.now()}`, timestamp: ts });
+    await sendDiscordAlert({ level: 'FATAL', service: 'svc-c', message: `Out of memory c ${Date.now()}`, timestamp: ts });
+    assert.equal(sent.length, 2, 'ERROR thứ 2 bị cooldown chặn, FATAL đầu tiên vẫn gửi, FATAL thứ 2 theo nhịp riêng');
+    assert.match(sent[1].embeds[0].title, /svc-b/);
+  } finally {
+    Object.assign(alertConfig, saved);
+    resetAlertBackoff();
+  }
+});
+
+test('Lịch sử chat trả giờ ISO có Z; ô heatmap truy vấn đúng khung giờ Việt Nam', async (t) => {
+  db.prepare(`INSERT INTO tin_nhan_noi_bo (id, nguoi_gui, vai_tro, ten_hien_thi, noi_dung, nguoi_nhan, thoi_gian) VALUES (?, 'admin', 'admin', 'Admin', 'gio cu', 'ALL', '2026-12-20 03:15:00')`)
+    .run(`msg_tz_${Date.now()}`);
+  const hist = await reqJson(`${apiBaseUrl}/chat/messages?peer=ALL&limit=100`, { headers: { Authorization: `Bearer ${adminToken}` } });
+  const row = hist.body.find(m => m.noi_dung === 'gio cu');
+  assert.equal(row.thoi_gian, '2026-12-20T03:15:00Z');
+
+  const { getHeatmapCellLogs } = await import('../search-api/opensearchQueries.js');
+  let sentFilter = null;
+  t.mock.method(opensearchClient, 'search', async ({ body }) => {
+    sentFilter = body.query.bool.filter;
+    return { body: { hits: { total: { value: 321 }, hits: [] } } };
+  });
+  const res = await getHeatmapCellLogs({ from: '2026-12-13T00:00:00Z', to: '2026-12-20T10:00:00Z', date: '19/12', hour: 14 });
+  const cellRange = sentFilter.find(f => f.range?.timestamp?.lt);
+  assert.deepEqual(cellRange.range.timestamp, { gte: '2026-12-19T07:00:00.000Z', lt: '2026-12-19T08:00:00.000Z' }, '14h giờ VN = 07h UTC');
+  assert.equal(res.total, 321);
+});
+
+test('Đổi mật khẩu thu hồi token cũ, thiết bị đang dùng nhận token mới; admin đặt lại mật khẩu cũng thu hồi', async () => {
+  const { createUser, loginUser, updateUser } = await import('../search-api/authService.js');
+  const uname = `tv_user_${Date.now()}`;
+  const created = createUser({ username: uname, password: 'matkhau1', displayName: 'TV User', role: 'viewer' }, 'admin');
+  const { token: oldToken } = await loginUser(uname, 'matkhau1');
+  const { token: otherDeviceToken } = await loginUser(uname, 'matkhau1');
+  const auth = (tk) => ({ headers: { Authorization: `Bearer ${tk}` } });
+
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(oldToken))).status, 200);
+
+  const changed = await reqJson(`${apiBaseUrl}/auth/change-password`, {
+    method: 'POST', ...auth(oldToken),
+    body: JSON.stringify({ currentPassword: 'matkhau1', newPassword: 'matkhau2' })
+  });
+  assert.equal(changed.status, 200);
+  assert.ok(changed.body.token, 'phải trả token mới');
+  assert.equal(changed.body.username, undefined, 'không lộ trường nội bộ');
+
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(oldToken))).status, 403);
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(otherDeviceToken))).status, 403);
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(changed.body.token))).status, 200);
+
+  // Đổi tên hiển thị (không đổi mật khẩu) không được thu hồi token
+  updateUser(created.id, { displayName: 'TV User 2' }, { username: 'admin', id: 'x' });
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(changed.body.token))).status, 200);
+
+  updateUser(created.id, { newPassword: 'matkhau3' }, { username: 'admin', id: 'x' });
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(changed.body.token))).status, 403);
+  const { token: freshToken } = await loginUser(uname, 'matkhau3');
+  assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(freshToken))).status, 200);
+});
+
+test('Rà soát lần 2 / đợt A: log dự phòng không mất, viewer không tạo sự cố giả, xóa tài khoản dọn push', async (t) => {
+  // A1: dòng đã đánh dấu đồng bộ (do requeue) được lưu lại thì phải quay về trạng thái chờ
+  const fbId = `fb_resave_${Date.now()}`;
+  luuLogDuPhong({ id: fbId, timestamp: new Date().toISOString(), service: 'svc', level: 'ERROR', message: 'm1', fallback_source: 'collector' });
+  db.prepare('UPDATE log_du_phong SET da_dong_bo = 1 WHERE id = ?').run(fbId);
+  luuLogDuPhong({ id: fbId, timestamp: new Date().toISOString(), service: 'svc', level: 'ERROR', message: 'm1' });
+  const fbRow = db.prepare('SELECT da_dong_bo, raw_payload FROM log_du_phong WHERE id = ?').get(fbId);
+  assert.equal(fbRow.da_dong_bo, 0);
+  assert.equal(JSON.parse(fbRow.raw_payload).fallback_source, undefined, 'bản Parser thay bản Collector');
+
+  // A4: viewer ghi chú vào ID không có thật -> 404, không tạo dòng su_co
+  const viewerHeaders = { Authorization: `Bearer ${viewerToken}` };
+  t.mock.method(opensearchClient, 'search', async () => ({ body: { hits: { total: { value: 0 }, hits: [] } } }));
+  const fake = await reqJson(`${apiBaseUrl}/anomalies/fake_incident_x/notes`, {
+    method: 'POST', headers: viewerHeaders,
+    body: JSON.stringify({ note: 'x', type: 'RESOLUTION', snapshot: { level: 'FATAL', message: 'gia mao' } })
+  });
+  assert.equal(fake.status, 404);
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM su_co WHERE id = 'fake_incident_x'").get().c, 0);
+
+  // Viewer không ghi đè được snapshot của sự cố có thật, và không đặt được loại RESOLUTION
+  const realId = `real_inc_${Date.now()}`;
+  const origSnap = JSON.stringify({ id: realId, service: 'pay', environment: 'production', level: 'ERROR', message: 'that' });
+  db.prepare("INSERT INTO su_co (id, trang_thai, ngay_cap_nhat, tom_tat_log) VALUES (?, 'NEW', ?, ?)").run(realId, new Date().toISOString(), origSnap);
+  const ok = await reqJson(`${apiBaseUrl}/anomalies/${realId}/notes`, {
+    method: 'POST', headers: viewerHeaders,
+    body: JSON.stringify({ note: 'ghi chu', type: 'RESOLUTION', snapshot: { environment: 'staging', level: 'FATAL' } })
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.note.type, 'NOTE');
+  assert.equal(db.prepare('SELECT tom_tat_log FROM su_co WHERE id = ?').get(realId).tom_tat_log, origSnap);
+
+  // A2: xóa tài khoản thì xóa luôn mã push của tài khoản đó
+  const { createUser, deleteUser, updateUser } = await import('../search-api/authService.js');
+  const u = createUser({ username: `del_${Date.now()}`, password: 'matkhau1', role: 'viewer' }, 'admin');
+  upsertPushToken({ token: 'ExponentPushToken[del-test]', username: u.username, platform: 'ios' });
+  deleteUser(u.id, { username: 'admin', id: 'x' });
+  assert.equal(getPushTokens({ targetUsername: u.username }).length, 0);
+
+  // B11: admin không tự đặt lại mật khẩu ở trang quản lý tài khoản
+  const admin = db.prepare("SELECT id, ten_dang_nhap FROM nguoi_dung WHERE vai_tro = 'admin' LIMIT 1").get();
+  assert.throws(() => updateUser(admin.id, { newPassword: 'matkhau9' }, { id: admin.id, username: admin.ten_dang_nhap }), /Đổi mật khẩu/);
+});
+
+test('Rà soát lần 2 / đợt B-C: SLA theo giờ tạo, báo cáo ngày, giãn cảnh báo, chuẩn hóa log, sự cố ma, giả lập', async (t) => {
+  const { enrichAnomaliesWithIncidentState } = await import('../search-api/incidentService.js');
+  const { generate24hDigestData } = await import('../search-api/cronService.js');
+  const { sendEmailAlert } = await import('../search-api/alertService.js');
+
+  // SLA: log replay mang timestamp cũ 1 giờ nhưng sự cố vừa tạo -> chưa leo thang
+  const oldTs = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const corr = correlateAnomalyToIncident({ id: `replay_old_${Date.now()}`, timestamp: oldTs, service: 'replay-svc', level: 'ERROR', message: `replay unique ${Date.now()}`, environment: 'production' });
+  const escalated = await checkAndEscalateOverdueIncidents({ escalateMinutes: 15 });
+  assert.equal(escalated.some(e => e.id === corr.incidentId), false, 'SLA tính từ lúc tạo sự cố, không từ timestamp log');
+
+  // Báo cáo ngày: đếm tổng thật và dùng ngưỡng 0.7
+  let digestBody = null;
+  t.mock.method(opensearchClient, 'search', async ({ body }) => {
+    digestBody = body;
+    return { body: { hits: { total: { value: 216000 } }, aggregations: {} } };
+  });
+  const digest = await generate24hDigestData();
+  assert.equal(digestBody.track_total_hits, true);
+  assert.equal(digestBody.aggs.anomaly_count.filter.range.anomaly_score.gte, 0.7);
+  assert.equal(digest.totalLogs, 216000);
+
+  // Giãn cảnh báo: bão lỗi liên tục thì giãn cách không tự về 0 sau 10 phút
+  resetAlertBackoff();
+  markChannelAlertSent('email', 0);
+  markChannelAlertSent('email', 1000); // backoffLevel = 2
+  const prevCfg = { ...alertConfig };
+  Object.assign(alertConfig, { emailEnabled: true, smtpUser: 'u', smtpPass: 'p', receiverEmail: 'r@x', emailFatalOnly: false });
+  try {
+    // lỗi liên tục mỗi phút trong 11 phút: lần nào cũng bị chặn (chưa đủ cooldown) nên không gửi thật
+    for (let m = 1; m <= 11; m++) {
+      const now = 1000 + m * 60 * 1000;
+      const origNow = Date.now;
+      Date.now = () => now;
+      try { await sendEmailAlert({ level: 'ERROR', service: 's', message: 'x' }); } finally { Date.now = origNow; }
+    }
+  } finally {
+    Object.assign(alertConfig, prevCfg);
+  }
+  assert.ok(getEffectiveCooldownMs('email') > 300 * 1000, 'Đang có bão lỗi thì giãn cách phải giữ, không về mức cơ bản');
+  resetAlertBackoff();
+
+  // Chuẩn hóa log: attributes không bị lồng đôi, Collector nhận ERR/CRIT/severity
+  const parsed = parseLog({ timestamp: new Date().toISOString(), service: 'a', level: 'INFO', message: 'm', attributes: { ip: '1.2.3.4' } });
+  assert.equal(parsed.attributes.ip, '1.2.3.4');
+  assert.equal(parsed.attributes.attributes, undefined);
+  const base = { timestamp: new Date().toISOString(), service: 'a', message: 'm' };
+  assert.equal(validateLogPayload({ ...base, level: 'ERR' }), null);
+  assert.equal(validateLogPayload({ ...base, level: 'crit' }), null);
+  assert.equal(validateLogPayload({ ...base, severity: 'TRACE' }), null);
+  assert.match(validateLogPayload({ ...base, level: 'BANANA' }), /không hợp lệ/);
+
+  // Bộ đếm lỗi theo phút bỏ qua log tồn đọng cũ
+  const tracker = createErrorRateTracker();
+  const nowMs = Date.now();
+  const stale = Array.from({ length: 30 }, () => ({ level: 'ERROR', timestamp: new Date(nowMs - 60 * 60 * 1000).toISOString() }));
+  assert.equal(tracker.record(stale, nowMs).count, 0);
+
+  // Sự cố ma: log lặp cũ đã rơi khỏi related_log_ids vẫn gộp vào sự cố cha theo group_key
+  const gTs = Date.now();
+  const parent = { id: `ghost_parent_${gTs}`, timestamp: new Date(gTs - 5000).toISOString(), service: 'ghost-svc', level: 'ERROR', message: `ghost pattern ${gTs}`, environment: 'production' };
+  correlateAnomalyToIncident(parent);
+  correlateAnomalyToIncident({ ...parent, id: `ghost_child_${gTs}`, timestamp: new Date(gTs).toISOString() });
+  db.prepare('UPDATE su_co SET related_log_ids = ? WHERE id = ?').run(JSON.stringify([parent.id]), parent.id); // mô phỏng bị cắt 50 ID
+  const merged = enrichAnomaliesWithIncidentState([
+    { ...parent, id: `ghost_child_${gTs}`, timestamp: new Date(gTs).toISOString() },
+    parent
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, parent.id);
+
+  // Trình giả lập chỉ dành cho admin
+  const sim = await reqJson(`${apiBaseUrl}/simulator/generate`, { method: 'POST', headers: { Authorization: `Bearer ${viewerToken}` }, body: JSON.stringify({ count: 5 }) });
+  assert.equal(sim.status, 403);
 });

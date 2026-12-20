@@ -63,6 +63,28 @@ const STATUS_NAMES_VI = {
   RESOLVED: 'ĐÃ XỬ LÝ',
 };
 
+// Huy hiệu số sự cố cạnh nhãn bộ lọc (màu theo trạng thái, số 0 làm mờ)
+const formatCount = (n) => String(Math.max(0, Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const CountBadge = React.memo(function CountBadge({ count, color, active }) {
+  const isZero = !count;
+  return (
+    <View
+      style={[
+        styles.countPill,
+        {
+          backgroundColor: active ? color : 'transparent',
+          borderColor: color,
+          opacity: isZero && !active ? 0.45 : 1,
+        },
+      ]}
+    >
+      <Text style={[styles.countPillText, { color: active ? '#ffffff' : color }]} numberOfLines={1}>
+        {formatCount(count)}
+      </Text>
+    </View>
+  );
+});
+
 export default function AnomaliesScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
@@ -81,6 +103,7 @@ export default function AnomaliesScreen({ navigation, route }) {
   const [assignedListOnly, setAssignedListOnly] = useState(false);
   const [assignedUserFilter, setAssignedUserFilter] = useState('ALL');
   const [anomalies, setAnomalies] = useState([]);
+  const [statusCounts, setStatusCounts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -128,6 +151,7 @@ export default function AnomaliesScreen({ navigation, route }) {
       const qs = envFilter && envFilter !== 'ALL' ? `?environment=${encodeURIComponent(envFilter)}` : '';
       const data = await apiClient(`/anomalies${qs}`);
       setAnomalies(data?.anomalies || []);
+      setStatusCounts(data?.status_counts || null);
     } catch (err) {
       console.warn('Lỗi tải danh sách sự cố:', err);
     } finally {
@@ -193,7 +217,8 @@ export default function AnomaliesScreen({ navigation, route }) {
     const unsubscribers = [
       onLogBatch((batch) => {
         const incoming = batch.filter((logEntry) =>
-          (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.7) &&
+          // Cùng luật với REST và Web: bất thường hoặc điểm ≥ 0.5
+          (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.5) &&
           (envFilter === 'ALL' || logEntry.environment === envFilter)
         );
         if (incoming.length === 0) return;
@@ -319,28 +344,51 @@ export default function AnomaliesScreen({ navigation, route }) {
     return true;
   });
 
+  // Mỗi lần bấm thông báo (params.ts) chỉ xử lý 1 lần, để làm mới danh sách không mở lại màn chi tiết
+  const appliedDeepLinkTsRef = useRef(null);
+  const deepLinkRefetchTsRef = useRef(null);
+  const openedDeepLinkTsRef = useRef(null);
   useEffect(() => {
     const params = route?.params;
     if (!params) return;
-    setSubTab('list');
-    if (params.filterAssignedToMe && !isAdmin) {
-      setAssignedToMeOnly(true);
-      setAssignedListOnly(false);
-      setFilter('ALL');
-    }
-    if (params.openIncidentId) {
-      const target = anomalies.find((a) => (a.id || a.hash_id) === params.openIncidentId);
-      if (target) {
-        navigation.navigate('IncidentDetail', { anomaly: target });
+    const linkTs = params.ts ?? 'no-ts';
+    if (appliedDeepLinkTsRef.current !== linkTs) {
+      appliedDeepLinkTsRef.current = linkTs;
+      setSubTab('list');
+      if (params.filterAssignedToMe && !isAdmin) {
+        setAssignedToMeOnly(true);
+        setAssignedListOnly(false);
+        setFilter('ALL');
       }
     }
-  }, [route?.params, anomalies, isAdmin, navigation]);
+    if (params.openIncidentId && openedDeepLinkTsRef.current !== linkTs) {
+      const target = anomalies.find((a) => (a.id || a.hash_id) === params.openIncidentId);
+      if (target) {
+        openedDeepLinkTsRef.current = linkTs;
+        navigation.setParams({ openIncidentId: null, filterAssignedToMe: false });
+        navigation.navigate('IncidentDetail', { anomaly: target });
+      } else if (!loading && deepLinkRefetchTsRef.current !== linkTs) {
+        // Chưa thấy: tải lại danh sách một lần (sự cố có thể vừa được tạo)
+        deepLinkRefetchTsRef.current = linkTs;
+        fetchAnomalies();
+      } else if (!loading) {
+        // Tải lại rồi vẫn không có: báo cho người dùng và bỏ tham số, tránh tự nhảy sang chi tiết về sau
+        openedDeepLinkTsRef.current = linkTs;
+        navigation.setParams({ openIncidentId: null, filterAssignedToMe: false });
+        showToast('Sự cố này không còn trong danh sách hiện tại (có thể đã bị lọc hoặc đã quá hạn hiển thị)', 'info');
+      }
+    }
+  }, [route?.params, anomalies, isAdmin, navigation, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const newCount = anomalies.filter((a) => (a.incident_status || 'NEW') === 'NEW').length;
-  const ackCount = anomalies.filter((a) => (a.incident_status || 'NEW') === 'ACKNOWLEDGED').length;
-  const resolvedCount = anomalies.filter((a) => (a.incident_status || 'NEW') === 'RESOLVED').length;
+  // Số thật từ máy chủ (status_counts); máy chủ bản cũ thì đếm trên danh sách đang tải
+  const pickCount = (key, fallback) => (typeof statusCounts?.[key] === 'number' ? statusCounts[key] : fallback);
+  const allCount = pickCount('ALL', anomalies.length);
+  const newCount = pickCount('NEW', anomalies.filter((a) => (a.incident_status || 'NEW') === 'NEW').length);
+  const ackCount = pickCount('ACKNOWLEDGED', anomalies.filter((a) => (a.incident_status || 'NEW') === 'ACKNOWLEDGED').length);
+  const resolvedCount = pickCount('RESOLVED', anomalies.filter((a) => (a.incident_status || 'NEW') === 'RESOLVED').length);
+  const totalAssignedCount = pickCount('assigned', anomalies.filter((a) => Boolean(a.assigned_to)).length);
   const assignedToMeCount = !isAdmin && currentUser?.username
-    ? anomalies.filter((a) => a.assigned_to && String(a.assigned_to).toLowerCase() === String(currentUser.username).toLowerCase()).length
+    ? pickCount('assigned_to_me', anomalies.filter((a) => a.assigned_to && String(a.assigned_to).toLowerCase() === String(currentUser.username).toLowerCase() && (a.incident_status || 'NEW') !== 'RESOLVED').length)
     : 0;
 
   // Hàm truyền vào AnomalyCard phải cố định giữa các lần vẽ, để React.memo bỏ qua thẻ không đổi
@@ -360,10 +408,10 @@ export default function AnomaliesScreen({ navigation, route }) {
   ), [isAdmin, onCardUpdateStatus, onCardAddNote, onCardPress]);
 
   const filterButtons = [
-    { key: 'ALL', label: `Tất cả (${anomalies.length})` },
-    { key: 'NEW', label: `Mới (${newCount})` },
-    { key: 'ACKNOWLEDGED', label: `Tiếp nhận (${ackCount})` },
-    { key: 'RESOLVED', label: `Đã xử lý (${resolvedCount})` },
+    { key: 'ALL', label: 'Tất cả', count: allCount },
+    { key: 'NEW', label: 'Mới', count: newCount },
+    { key: 'ACKNOWLEDGED', label: 'Tiếp nhận', count: ackCount },
+    { key: 'RESOLVED', label: 'Đã xử lý', count: resolvedCount },
   ];
 
   return (
@@ -448,6 +496,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                   }}
                   style={[
                     styles.filterTab,
+                    styles.filterTabWithCount,
                     {
                       backgroundColor: isSelected ? chipPalette.activeBg : chipPalette.bg,
                       borderColor: isSelected ? chipPalette.text : chipPalette.border,
@@ -467,12 +516,13 @@ export default function AnomaliesScreen({ navigation, route }) {
                   >
                     {btn.label}
                   </Text>
+                  <CountBadge count={btn.count} color={chipPalette.text} active={isSelected} />
                 </TouchableOpacity>
               );
             })}
             {isAdmin && (
               (() => {
-                const totalAssigned = anomalies.filter((a) => Boolean(a.assigned_to)).length;
+                const totalAssigned = totalAssignedCount;
                 return (
                   <TouchableOpacity
                     onPress={() => {
@@ -485,6 +535,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                     }}
                     style={[
                       styles.filterTab,
+                      styles.filterTabWithCount,
                       {
                         backgroundColor: assignedListOnly ? 'rgba(2, 132, 199, 0.22)' : colors.primaryLight,
                         borderColor: assignedListOnly ? colors.primary : 'rgba(2, 132, 199, 0.35)',
@@ -502,8 +553,9 @@ export default function AnomaliesScreen({ navigation, route }) {
                       ]}
                       numberOfLines={1}
                     >
-                      {`Đã gán (${totalAssigned})`}
+                      Đã gán
                     </Text>
+                    <CountBadge count={totalAssigned} color={colors.primary} active={assignedListOnly} />
                   </TouchableOpacity>
                 );
               })()
@@ -517,6 +569,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                 }}
                 style={[
                   styles.filterTab,
+                  styles.filterTabWithCount,
                   {
                     backgroundColor: assignedToMeOnly ? 'rgba(2, 132, 199, 0.22)' : colors.primaryLight,
                     borderColor: assignedToMeOnly ? colors.primary : 'rgba(2, 132, 199, 0.35)',
@@ -534,8 +587,9 @@ export default function AnomaliesScreen({ navigation, route }) {
                   ]}
                   numberOfLines={1}
                 >
-                  {`Giao cho tôi (${assignedToMeCount})`}
+                  Giao cho tôi
                 </Text>
+                <CountBadge count={assignedToMeCount} color={colors.primary} active={assignedToMeOnly} />
               </TouchableOpacity>
             )}
           </View>
@@ -1331,8 +1385,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  filterTabWithCount: {
+    flexDirection: 'row',
+    paddingLeft: 12,
+    paddingRight: 5,
+    paddingVertical: 4.5,
+    gap: 6,
+  },
   filterTabText: {
     fontSize: 12,
+  },
+  countPill: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   compactFilterBar: {
     flexDirection: 'row',

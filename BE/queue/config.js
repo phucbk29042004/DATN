@@ -26,8 +26,8 @@ const redisOptions = {
   lazyConnect: process.env.NODE_ENV === 'test',
   retryStrategy(times) {
     if (process.env.NODE_ENV === 'test') return null;
-    if (times > 10) return null; // Dừng retry nếu không kết nối được
-    return Math.min(times * 1000, 3000);
+    // Không bao giờ dừng: Redis khởi động lại lâu thì pipeline vẫn tự nối lại, không cần restart
+    return Math.min(times * 1000, 5000);
   }
 };
 

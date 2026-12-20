@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 
 /**
@@ -21,7 +21,32 @@ export default function CustomSelect({
   const isVi = lang === 'vi';
   const effectivePlaceholder = placeholder || (isVi ? 'Chọn một tùy chọn...' : 'Select an option...');
   const [isOpen, setIsOpen] = useState(false);
+  const [placement, setPlacement] = useState({ up: false, maxHeight: 240 });
   const containerRef = useRef(null);
+
+  // Khi mở: đo khoảng trống trên/dưới (tính cả khung cha đang cắt nội dung) để lật lên khi thiếu chỗ
+  useLayoutEffect(() => {
+    if (!isOpen || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    let top = 0;
+    let bottom = window.innerHeight;
+    let el = containerRef.current.parentElement;
+    while (el && el !== document.body) {
+      const cs = window.getComputedStyle(el);
+      if (/(auto|scroll|hidden|clip)/.test(`${cs.overflow}${cs.overflowY}`)) {
+        const r = el.getBoundingClientRect();
+        top = Math.max(top, r.top);
+        bottom = Math.min(bottom, r.bottom);
+      }
+      el = el.parentElement;
+    }
+    const GAP = 12;
+    const spaceBelow = bottom - rect.bottom - GAP;
+    const spaceAbove = rect.top - top - GAP;
+    const up = spaceBelow < 160 && spaceAbove > spaceBelow;
+    const available = up ? spaceAbove : spaceBelow;
+    setPlacement({ up, maxHeight: Math.max(120, Math.min(240, Math.floor(available))) });
+  }, [isOpen]);
 
   // Chuẩn hóa options từ props.options hoặc từ children <option>
   const parsedOptions = React.useMemo(() => {
@@ -147,13 +172,14 @@ export default function CustomSelect({
           className="custom-select-dropdown"
           style={{
             position: 'absolute',
-            top: 'calc(100% + 4px)',
+            ...(placement.up ? { bottom: 'calc(100% + 4px)' } : { top: 'calc(100% + 4px)' }),
             left: 0,
             right: 0,
             zIndex: 9999,
             minWidth: '100%',
-            maxHeight: '240px',
+            maxHeight: `${placement.maxHeight}px`,
             overflowY: 'auto',
+            overscrollBehavior: 'contain',
             background: 'var(--bg-secondary)',
             backdropFilter: 'blur(16px)',
             WebkitBackdropFilter: 'blur(16px)',

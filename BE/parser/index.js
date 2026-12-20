@@ -27,7 +27,8 @@ async function saveBatch(batch) {
   // Đồng bộ từ khóa cảnh báo động và chạy phân tích 3 tầng trước khi ghi OpenSearch & broadcast
   try {
     await refreshDynamicKeywords();
-    const result = await runAnomalyDetection(batch, { errorRate: errorRateTracker.record(batch) });
+    const errorRate = errorRateTracker.record(batch);
+    const result = await runAnomalyDetection(batch, { errorRate });
     if (result?.is_anomaly) {
       const mlScore = result.detections?.template_mining?.ml_prediction?.anomaly_score || 0;
       const statScore = result.detections?.statistical?.is_anomaly ? 0.75 : 0;
@@ -36,22 +37,30 @@ async function saveBatch(batch) {
         result.detections?.statistical?.is_anomaly ? 'z-score' : null,
         result.detections?.template_mining?.ml_prediction?.is_anomaly ? 'ml' : null
       ].filter(Boolean);
+      // Tín hiệu cấp lô (tần suất lỗi, Z-Score, ML) mới được lan sang các dòng ERROR/FATAL khác.
+      // Từ khóa nguy hiểm ở một dòng chỉ gắn cờ chính dòng đó, không kéo theo ERROR của dịch vụ khác trong lô.
+      const batchLevelSignal = Boolean(
+        result.detections?.statistical?.is_anomaly ||
+        result.detections?.template_mining?.ml_prediction?.is_anomaly ||
+        (errorRate && errorRate.count >= 10)
+      );
 
       for (const log of batch) {
         const lineRuleScore = log.is_anomaly
           ? Math.max(log.anomaly_score || 0, 0.85)
           : (log.level === 'FATAL' ? 0.8 : (log.level === 'ERROR' ? 0.65 : 0));
-        const isLineSuspect = log.is_anomaly || log.level === 'ERROR' || log.level === 'FATAL' || tierFlags.includes('ml');
+        // ML chấm cả lô: chỉ cộng điểm ML cho dòng vốn đã đáng ngờ, không gắn cờ mọi dòng INFO trong lô
+        const isLineSuspect = log.is_anomaly || log.level === 'FATAL' || (log.level === 'ERROR' && batchLevelSignal);
         if (isLineSuspect) {
           log.is_anomaly = true;
-          log.anomaly_score = Math.max(
-            log.anomaly_score || 0,
-            computeHybridAnomalyScore({
-              ruleScore: lineRuleScore,
-              statScore,
-              mlScore: tierFlags.includes('ml') ? Math.max(mlScore, 0.75) : mlScore
-            })
-          );
+          const hybrid = computeHybridAnomalyScore({
+            ruleScore: lineRuleScore,
+            statScore,
+            mlScore: tierFlags.includes('ml') ? Math.max(mlScore, 0.75) : mlScore
+          });
+          // Z-Score bắt được đợt lỗi tăng vọt thì cộng thêm điểm (công thức max không phản ánh tầng thống kê)
+          const boosted = statScore > 0 ? Math.min(1, Number((hybrid + 0.1).toFixed(4))) : hybrid;
+          log.anomaly_score = Math.max(log.anomaly_score || 0, boosted);
           log.detection_tiers = tierFlags;
         }
       }
@@ -68,7 +77,10 @@ async function saveBatch(batch) {
   for (const log of batch) {
     if (unsaved.includes(log)) continue;
     try {
-      redisPub.publish(REALTIME_LOG_CHANNEL, JSON.stringify(log));
+      // publish trả Promise: phải bắt lỗi bằng .catch, try/catch không bắt được lỗi bất đồng bộ
+      Promise.resolve(redisPub.publish(REALTIME_LOG_CHANNEL, JSON.stringify(log))).catch((err) => {
+        console.warn('[Parser Worker] Lỗi publish realtime log qua Redis:', err.message);
+      });
     } catch (err) {
       console.warn('[Parser Worker] Lỗi publish realtime log qua Redis:', err.message);
     }

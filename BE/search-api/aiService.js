@@ -8,8 +8,8 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import db from '../database/sqlite.js';
-import { getAnomaliesByIds } from './opensearchQueries.js';
-import { backfillIncidentSnapshot } from './incidentService.js';
+import { getAnomaliesByIds, getKpiStats, getTotalLogCount } from './opensearchQueries.js';
+import { backfillIncidentSnapshot, getIncidentStatusCounts } from './incidentService.js';
 import { sanitizeLogMessage, maskSensitiveData } from '../parser/normalizer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,7 +63,7 @@ KIẾN THỨC NỀN TẢNG VỀ HỆ THỐNG ĐỒ ÁN (TRẢ LỜI ĐƯỢC M�
 5. CÁC TÍNH NĂNG KHÁC: Tra cứu log full-text tốc độ cao trên OpenSearch, Xuất báo cáo Excel (.xlsx), Chế độ bảo trì hệ thống (Maintenance Mode), Quản lý vòng đời sự cố (Lifecycle Tiếp nhận/Xử lý/Ghi chú).
 
 QUY TẮC BẮT BUỘC VỀ SỐ LIỆU VÀ QUYỀN HẠN:
-1. ĐỌC DỮ LIỆU THỰC TẾ: Khi người dùng hỏi về số lượng log, bất thường, hoặc "log nào đã được gán cho ai / cho viewer", bạn PHẢI đọc trực tiếp phần [THÔNG TIN HỆ THỐNG VÀ THỐNG KÊ THỜI GIAN THỰC] và [DANH SÁCH SỰ CỐ ĐÃ PHÂN CÔNG THỰC TẾ]. Hãy nêu rõ đúng tên tài khoản (@username), dịch vụ, nội dung log, trạng thái (Mới/Tiếp nhận/Đã xử lý) và ghi chú gần nhất từ dữ liệu thật đó. TUYỆT ĐỐI KHÔNG trả lời chung chung về lý thuyết phân quyền nếu danh sách thực tế đã được cung cấp.
+1. ĐỌC DỮ LIỆU THỰC TẾ: Khi người dùng hỏi về số lượng log, bất thường, hoặc "log nào đã được gán cho ai / cho viewer", bạn PHẢI đọc trực tiếp phần [SỐ LIỆU THỰC TẾ TỪ MÁY CHỦ] (tổng log, log 24 giờ, bất thường, FATAL, số sự cố) và [DANH SÁCH SỰ CỐ ĐÃ PHÂN CÔNG THỰC TẾ]. Chỉ nói "chưa có dữ liệu" khi phần đó ghi rõ là không đọc được. Hãy nêu rõ đúng tên tài khoản (@username), dịch vụ, nội dung log, trạng thái (Mới/Tiếp nhận/Đã xử lý) và ghi chú gần nhất từ dữ liệu thật đó. TUYỆT ĐỐI KHÔNG trả lời chung chung về lý thuyết phân quyền nếu danh sách thực tế đã được cung cấp.
 2. PHÂN QUYỀN THEO ROLE:
 - Nếu Role là ADMIN: Hỗ trợ toàn bộ quyền quản trị, liệt kê đầy đủ log đã phân công cho từng thành viên và giải thích chuyên sâu mọi thành phần.
 - Nếu Role là VIEWER: Giải thích log lỗi, xem tổng quan và chỉ thông tin các sự cố được giao cho chính Viewer đó. Nếu hỏi can thiệp hệ thống thì từ chối lịch sự.`;
@@ -251,22 +251,27 @@ export async function buildLiveIncidentAiContext(user = null) {
     const users = db.prepare('SELECT ten_dang_nhap, ten_hien_thi, vai_tro FROM nguoi_dung').all();
     const userMap = new Map(users.map(u => [String(u.ten_dang_nhap).toLowerCase(), u]));
 
-    const rows = db.prepare(`
-      SELECT * FROM su_co
-      WHERE (nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != '')
-         OR trang_thai IN ('ACKNOWLEDGED', 'RESOLVED')
-      ORDER BY ngay_cap_nhat DESC
-      LIMIT 25
-    `).all();
-
     const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
     const currentU = String(user?.username || '').trim().toLowerCase();
 
-    const visibleRows = isAdmin
-      ? rows
-      : currentU
-        ? rows.filter(r => r.nguoi_phu_trach && String(r.nguoi_phu_trach).toLowerCase() === currentU)
-        : [];
+    // Lọc theo viewer ngay trong SQL, trước LIMIT, để sự cố được giao không bị cắt mất
+    let visibleRows = [];
+    if (isAdmin) {
+      visibleRows = db.prepare(`
+        SELECT * FROM su_co
+        WHERE (nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != '')
+           OR trang_thai IN ('ACKNOWLEDGED', 'RESOLVED')
+        ORDER BY ngay_cap_nhat DESC
+        LIMIT 25
+      `).all();
+    } else if (currentU) {
+      visibleRows = db.prepare(`
+        SELECT * FROM su_co
+        WHERE LOWER(nguoi_phu_trach) = LOWER(?)
+        ORDER BY ngay_cap_nhat DESC
+        LIMIT 25
+      `).all(currentU);
+    }
 
     const missingIds = visibleRows.filter(r => !r.tom_tat_log).map(r => r.id);
     let osFallbackMap = new Map();
@@ -336,9 +341,50 @@ export function sanitizeAiPayloadText(text) {
   return sanitizeLogMessage(text || '').text;
 }
 
+/**
+ * Số liệu thật do máy chủ đọc (không tin số do client gửi lên).
+ * OpenSearch không đọc được thì ghi rõ, không đưa số mặc định.
+ */
+export async function buildServerStatsAiContext(user = null) {
+  const fmt = (n) => Number(n || 0).toLocaleString('vi-VN');
+  const lines = ['[SỐ LIỆU THỰC TẾ TỪ MÁY CHỦ — ưu tiên dùng các số này khi trả lời]:'];
+
+  const [kpiRes, totalRes] = await Promise.allSettled([getKpiStats(), getTotalLogCount()]);
+  const kpi = kpiRes.status === 'fulfilled' ? kpiRes.value : null;
+  const totalLogs = totalRes.status === 'fulfilled' ? totalRes.value : null;
+
+  lines.push(typeof totalLogs === 'number'
+    ? `- Tổng số log đã lưu trong OpenSearch: ${fmt(totalLogs)}`
+    : '- Tổng số log đã lưu: không đọc được (OpenSearch không phản hồi)');
+
+  if (kpi && kpi.data_source === 'opensearch') {
+    lines.push(`- Log trong 24 giờ qua: ${fmt(kpi.total_logs_24h)}`);
+    lines.push(`- Log bất thường (điểm ≥ 0.7) trong 1 giờ qua: ${fmt(kpi.anomaly_count_1h)}`);
+    lines.push(`- Log FATAL trong 1 giờ qua: ${fmt(kpi.fatal_count_1h)}`);
+    lines.push(`- Số mẫu log Drain: ${fmt(kpi.template_count)}`);
+  } else {
+    lines.push('- KPI log 24 giờ / bất thường / FATAL: không đọc được (OpenSearch không phản hồi)');
+  }
+
+  try {
+    const c = getIncidentStatusCounts({ username: user?.username });
+    lines.push(`- Sự cố trong hệ thống: tổng ${fmt(c.ALL)} (Mới ${fmt(c.NEW)}, Đã tiếp nhận ${fmt(c.ACKNOWLEDGED)}, Đã xử lý ${fmt(c.RESOLVED)}); đã phân công ${fmt(c.assigned)}`);
+    if (user?.username) {
+      lines.push(`- Sự cố đang giao cho @${user.username} (chưa xử lý xong): ${fmt(c.assigned_to_me)}`);
+    }
+  } catch {
+    lines.push('- Số sự cố: không đọc được');
+  }
+
+  return lines.join('\n');
+}
+
 export async function chatWithAI(userMessages, systemContext = '', image = null, user = null) {
-  const liveDbContext = await buildLiveIncidentAiContext(user);
-  const combinedContext = [systemContext, liveDbContext].filter(Boolean).join('\n\n');
+  const [serverStats, liveDbContext] = await Promise.all([
+    buildServerStatsAiContext(user).catch(() => ''),
+    buildLiveIncidentAiContext(user)
+  ]);
+  const combinedContext = [serverStats, systemContext, liveDbContext].filter(Boolean).join('\n\n');
   const safeContext = combinedContext ? maskSensitiveData(combinedContext) : '';
   const contextNote = safeContext
     ? `\n\nThông tin hệ thống hiện tại:\n${safeContext}`

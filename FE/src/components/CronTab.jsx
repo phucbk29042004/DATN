@@ -353,7 +353,11 @@ export default function CronTab({
     const nextValue = !configState?.[key];
     const nextConfig = { ...configState, [key]: nextValue };
     setConfigState(nextConfig);
-    await saveConfig(nextConfig);
+    const ok = await saveConfig(nextConfig);
+    if (ok === false) {
+      setConfigState(configState); // Lưu thất bại: trả công tắc về trạng thái cũ
+      return;
+    }
     addToast(
       isVi
         ? `${label}: ${nextValue ? 'Đã bật tự động' : 'Đã tạm tắt'}`

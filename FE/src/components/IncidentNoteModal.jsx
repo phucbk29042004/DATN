@@ -81,6 +81,19 @@ export default function IncidentNoteModal({
     setSelectedAssignee(anomaly?.assigned_to || '');
   }, [anomaly?.id, anomaly?.hash_id, anomaly?.assigned_to]);
 
+  // Mở sự cố khác: không mang nội dung đang gõ / form hoàn tất của sự cố trước sang
+  useEffect(() => {
+    setNoteText('');
+    setIsResolving(false);
+    setResolutionNote('');
+    setSelectedPriority(anomaly?.incident_priority || 'P2');
+  }, [anomaly?.id, anomaly?.hash_id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // SLA nâng mức (vd P2 -> P1) khi đang mở: ô chọn theo mức mới, tránh vô tình hạ cấp lúc Tiếp nhận
+  useEffect(() => {
+    if (anomaly?.incident_priority) setSelectedPriority(anomaly.incident_priority);
+  }, [anomaly?.incident_priority]);
+
   useEffect(() => {
     if (!isOpen || currentUser?.role !== 'admin') return;
     const token = sessionStorage.getItem('logpulse_auth_token') || localStorage.getItem('logpulse_auth_token');
@@ -109,12 +122,13 @@ export default function IncidentNoteModal({
 
     setLoading(true);
     try {
-      await onAddNote(
+      const ok = await onAddNote(
         anomaly.id || anomaly.hash_id,
         noteText.trim(),
         isAdmin ? 'ADMIN_NOTE' : 'INVESTIGATION'
       );
-      setNoteText('');
+      // Gửi lỗi thì giữ nguyên ghi chú đã gõ
+      if (ok !== false) setNoteText('');
     } finally {
       setLoading(false);
     }
@@ -124,10 +138,13 @@ export default function IncidentNoteModal({
     if (!onUpdateStatus) return;
     setLoading(true);
     try {
-      await onUpdateStatus(anomaly.id || anomaly.hash_id, 'ACKNOWLEDGED', {
-        priority: selectedPriority,
-        note: isVi ? `Tiếp nhận sự cố mức ${selectedPriority}` : `Acknowledged incident (${selectedPriority})`
-      });
+      // Chỉ admin đổi được mức ưu tiên (máy chủ bỏ qua với viewer), nên ghi chú của viewer không nêu mức
+      await onUpdateStatus(anomaly.id || anomaly.hash_id, 'ACKNOWLEDGED', isAdmin
+        ? {
+            priority: selectedPriority,
+            note: isVi ? `Tiếp nhận sự cố mức ${selectedPriority}` : `Acknowledged incident (${selectedPriority})`
+          }
+        : { note: isVi ? 'Tiếp nhận sự cố' : 'Acknowledged incident' });
     } finally {
       setLoading(false);
     }
@@ -137,14 +154,16 @@ export default function IncidentNoteModal({
     if (!onUpdateStatus) return;
     setLoading(true);
     try {
-      await onUpdateStatus(anomaly.id || anomaly.hash_id, 'RESOLVED', {
+      const ok = await onUpdateStatus(anomaly.id || anomaly.hash_id, 'RESOLVED', {
         root_cause: selectedRootCause,
         action_taken: selectedActionTaken,
         priority,
         note: resolutionNote.trim() || (isVi ? `Xử lý hoàn tất: ${selectedActionTaken}` : `Resolved: ${selectedActionTaken}`)
       });
-      setIsResolving(false);
-      setResolutionNote('');
+      if (ok !== false) {
+        setIsResolving(false);
+        setResolutionNote('');
+      }
     } finally {
       setLoading(false);
     }
@@ -364,6 +383,7 @@ export default function IncidentNoteModal({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.8rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-color)', gap: '0.5rem', flexWrap: 'wrap' }}>
                 {status === 'NEW' ? (
                   <>
+                    {isAdmin && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{isVi ? 'Mức ưu tiên:' : 'Priority:'}</span>
                       <CustomSelect
@@ -375,6 +395,7 @@ export default function IncidentNoteModal({
                         options={PRIORITIES.map(p => ({ value: p.id, label: isVi ? p.vi : p.en }))}
                       />
                     </div>
+                    )}
                     <button
                       className="btn-primary"
                       style={{ padding: '0.35rem 0.9rem', fontSize: '0.78rem', backgroundColor: '#f59e0b' }}

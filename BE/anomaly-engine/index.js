@@ -156,6 +156,15 @@ export async function runAnomalyDetection(logs, {
 
   // --- Tầng 1: Rule-based ---
   results.detections.rule_based = detectRuleBased(logs, { errorThreshold, windowMs: bucketMs });
+  // Luật tần suất phải đếm theo phút xuyên nhiều lô (mỗi lô chỉ ~10 log nên đếm trong lô gần như không bao giờ đạt ngưỡng)
+  if (errorRate && typeof errorRate.count === 'number' && errorRate.count >= errorThreshold) {
+    const rb = results.detections.rule_based;
+    rb.is_anomaly = true;
+    rb.reasons = [
+      ...(rb.reasons || []),
+      `Tần suất log lỗi cao: ${errorRate.count} ERROR/FATAL trong phút hiện tại (ngưỡng: ${errorThreshold})`
+    ];
+  }
 
   // --- Tầng 2: Statistical ---
   results.detections.statistical = errorRate || detectStatistical(logs, {
@@ -168,10 +177,13 @@ export async function runAnomalyDetection(logs, {
   const frozenVocab = loadFrozenVocab();
   let featureVector = [];
   let templates = [];
+  let mlNotApplicable = false;
 
   if (frozenVocab.length > 0) {
     const frozenRes = vectorizeWithFrozenVocab(logs, frozenVocab);
     featureVector = frozenRes.vector;
+    // Bộ mẫu/mô hình chỉ học trên BGL: mọi dòng đều là mẫu lạ thì vector toàn 0, chấm điểm sẽ vô nghĩa
+    mlNotApplicable = logs.length > 0 && frozenRes.unknownCount >= logs.length;
     templates = frozenRes.matchedTemplates.map((tpl, idx) => ({ id: idx + 1, template: tpl }));
   } else {
     const singleSequence = [{ log_lines: logs, is_anomaly: false }];
@@ -184,7 +196,7 @@ export async function runAnomalyDetection(logs, {
   }
 
   // Gọi Python ML API để predict (graceful: nếu service down thì bỏ qua)
-  const mlResult = await callMlPredict(featureVector);
+  const mlResult = mlNotApplicable ? null : await callMlPredict(featureVector);
 
   results.detections.template_mining = {
     templates_found: templates.length,
@@ -196,7 +208,7 @@ export async function runAnomalyDetection(logs, {
           anomaly_score: mlResult.anomaly_score,
           method: mlResult.method,
         }
-      : { is_anomaly: false, anomaly_score: 0, method: 'ml_api_unavailable' }
+      : { is_anomaly: false, anomaly_score: 0, method: mlNotApplicable ? 'ml_not_applicable' : 'ml_api_unavailable' }
   };
 
   // Tổng hợp kết quả: anomaly nếu bất kỳ tầng nào phát hiện

@@ -33,6 +33,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiClient } from '../../api/client';
+import { onRealtime } from '../../services/realtime';
 import SreMessengerModal from '../../components/SreMessengerModal';
 import UserAvatar from '../../components/UserAvatar';
 
@@ -83,6 +84,30 @@ export default function IncidentDetailScreen({ route, navigation }) {
     }
     return undefined;
   }, [keyboardHeight]);
+
+  // Người khác đổi trạng thái/phân công trên Web hay máy khác: cập nhật ngay, tránh bấm "Tiếp nhận" trên dữ liệu cũ
+  const liveIncidentId = initialAnomaly.id || initialAnomaly.hash_id || initialAnomaly._id;
+  useEffect(() => {
+    if (!liveIncidentId) return undefined;
+    return onRealtime('incident_updated', (payload) => {
+      if (payload?.incidentId !== liveIncidentId || !payload?.incident) return;
+      const inc = payload.incident;
+      setAnomaly((prev) => ({
+        ...prev,
+        incident_status: inc.status || prev.incident_status,
+        incident_priority: inc.priority || prev.incident_priority,
+        assigned_to: inc.assignedTo !== undefined ? inc.assignedTo : prev.assigned_to,
+        root_cause: inc.root_cause !== undefined ? inc.root_cause : prev.root_cause,
+        action_taken: inc.action_taken !== undefined ? inc.action_taken : prev.action_taken,
+        acknowledged_by: inc.acknowledgedBy !== undefined ? inc.acknowledgedBy : prev.acknowledged_by,
+        acknowledged_at: inc.acknowledgedAt !== undefined ? inc.acknowledgedAt : prev.acknowledged_at,
+        resolved_by: inc.resolvedBy !== undefined ? inc.resolvedBy : prev.resolved_by,
+        resolved_at: inc.resolvedAt !== undefined ? inc.resolvedAt : prev.resolved_at,
+        escalated: inc.escalated !== undefined ? inc.escalated : prev.escalated,
+      }));
+      if (Array.isArray(inc.notes)) setNotes(inc.notes);
+    });
+  }, [liveIncidentId]);
   const [submittingNote, setSubmittingNote] = useState(false);
 
   // Admin Resolve Modal state
@@ -113,6 +138,15 @@ export default function IncidentDetailScreen({ route, navigation }) {
   const priority = anomaly.incident_priority || 'P2';
   const scorePercent = anomaly.anomaly_score ? `${(anomaly.anomaly_score * 100).toFixed(0)}%` : '0%';
   const priorityObj = PRIORITIES.find((p) => p.id === priority) || PRIORITIES[1];
+  // Snapshot gửi kèm để thông báo cho admin hiện đúng dịch vụ & nội dung log
+  const buildSnapshot = () => ({
+    id: incidentId,
+    timestamp: anomaly.timestamp || null,
+    service: anomaly.service || anomaly.service_name || 'unknown-service',
+    level: anomaly.level || 'ERROR',
+    message: anomaly.message || anomaly.content || '',
+    anomaly_score: anomaly.anomaly_score ?? 0.5,
+  });
 
   const openAssignModal = async () => {
     setAssignModalOpen(true);
@@ -201,7 +235,8 @@ export default function IncidentDetailScreen({ route, navigation }) {
         createdAt: new Date().toISOString(),
       };
 
-      setNotes((prev) => [...prev, savedNote]);
+      // Socket incident_updated có thể về trước HTTP và đã chứa ghi chú này: bỏ trùng theo id
+      setNotes((prev) => (savedNote.id && prev.some((n) => n.id === savedNote.id) ? prev : [...prev, savedNote]));
       setNewNoteText('');
       showToast('Đã thêm ghi chú điều tra sự cố', 'success');
     } catch (err) {
@@ -219,8 +254,8 @@ export default function IncidentDetailScreen({ route, navigation }) {
         method: 'PATCH',
         body: JSON.stringify({
           status: 'ACKNOWLEDGED',
-          priority: 'P2',
           note: 'Tiếp nhận xử lý sự cố trên Mobile',
+          snapshot: buildSnapshot(),
         }),
       });
 
@@ -249,6 +284,7 @@ export default function IncidentDetailScreen({ route, navigation }) {
           action_taken: selectedActionTaken,
           priority,
           note: resolutionNote.trim() || `Xử lý xong: ${selectedActionTaken}`,
+          snapshot: buildSnapshot(),
         }),
       });
 

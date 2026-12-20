@@ -140,7 +140,11 @@ export function mapAuditAction(action, lang = 'vi') {
     LOGIN: 'Đăng nhập thành công',
     LOGIN_SUCCESS: 'Đăng nhập thành công',
     LOGIN_FAILED: 'Đăng nhập thất bại',
-    CHANGE_PASSWORD: 'Đổi mật khẩu'
+    CHANGE_PASSWORD: 'Đổi mật khẩu',
+    SLA_ESCALATION: 'Leo thang SLA sự cố lên P1',
+    DB_BACKUP: 'Sao lưu CSDL SQLite',
+    DB_RESTORE: 'Phục hồi CSDL SQLite',
+    BULK_CLOSE_NOISE_INCIDENTS: 'Đóng hàng loạt sự cố tạo nhầm'
   };
   const enMap = {
     UPDATE_CONFIG: 'Update Configuration',
@@ -159,7 +163,11 @@ export function mapAuditAction(action, lang = 'vi') {
     LOGIN: 'Sign In Successful',
     LOGIN_SUCCESS: 'Sign In Successful',
     LOGIN_FAILED: 'Sign In Failed',
-    CHANGE_PASSWORD: 'Change Password'
+    CHANGE_PASSWORD: 'Change Password',
+    SLA_ESCALATION: 'SLA Escalation to P1',
+    DB_BACKUP: 'Back Up SQLite Database',
+    DB_RESTORE: 'Restore SQLite Database',
+    BULK_CLOSE_NOISE_INCIDENTS: 'Bulk Close Noise Incidents'
   };
   const viToKey = {
     'cập nhật cấu hình': 'UPDATE_CONFIG',
@@ -177,7 +185,11 @@ export function mapAuditAction(action, lang = 'vi') {
     'đăng nhập': 'LOGIN',
     'đăng nhập thành công': 'LOGIN_SUCCESS',
     'đăng nhập thất bại': 'LOGIN_FAILED',
-    'đổi mật khẩu': 'CHANGE_PASSWORD'
+    'đổi mật khẩu': 'CHANGE_PASSWORD',
+    'leo thang sla sự cố lên p1': 'SLA_ESCALATION',
+    'sao lưu csdl sqlite': 'DB_BACKUP',
+    'phục hồi csdl sqlite': 'DB_RESTORE',
+    'đóng hàng loạt sự cố tạo nhầm': 'BULK_CLOSE_NOISE_INCIDENTS'
   };
   const canonicalKey = viMap[a] ? a : viToKey[raw.toLowerCase()];
   if (canonicalKey) {

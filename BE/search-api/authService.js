@@ -54,12 +54,17 @@ export async function loginUser(username, password, ipAddress = '') {
     avatarUrl: user.avatar_url || null
   };
 
-  const token = jwt.sign(payload, JWT_SECRET, { expiresIn: TOKEN_EXPIRES_IN });
+  const token = signUserToken(payload, user.token_version);
 
   return {
     token,
     user: payload
   };
+}
+
+/** Ký JWT kèm phiên bản token hiện tại của tài khoản (tv) */
+function signUserToken(payload, tokenVersion) {
+  return jwt.sign({ ...payload, tv: Number(tokenVersion) || 0 }, JWT_SECRET, { expiresIn: TOKEN_EXPIRES_IN });
 }
 
 /**
@@ -88,10 +93,19 @@ export async function changePassword(userId, currentPassword, newPassword) {
   }
 
   const newHash = bcrypt.hashSync(newPassword, 10);
-  db.prepare('UPDATE nguoi_dung SET mat_khau_hash = ? WHERE id = ?').run(newHash, userId);
+  const nextVersion = (Number(user.token_version) || 0) + 1;
+  db.prepare('UPDATE nguoi_dung SET mat_khau_hash = ?, token_version = ? WHERE id = ?').run(newHash, nextVersion, userId);
 
   ghiNhatKyHeThong(user.ten_dang_nhap, 'CHANGE_PASSWORD', 'Auth', { userId, status: 'SUCCESS' });
-  return { success: true, message: 'Đổi mật khẩu thành công' };
+  // Token cũ trên mọi thiết bị hết hiệu lực; trả token mới để thiết bị đang dùng không bị đăng xuất
+  const token = signUserToken({
+    id: user.id,
+    username: user.ten_dang_nhap,
+    role: user.vai_tro,
+    displayName: user.ten_hien_thi,
+    avatarUrl: user.avatar_url || null
+  }, nextVersion);
+  return { success: true, message: 'Đổi mật khẩu thành công', token, username: user.ten_dang_nhap };
 }
 
 function normalizeDbIso(ts) {
@@ -217,6 +231,11 @@ export function updateUser(targetId, { displayName, role, newPassword, avatarUrl
 
   const isSelf = actor.id === existing.id ||
     (actor.username && actor.username.toLowerCase() === existing.ten_dang_nhap.toLowerCase());
+  if (isSelf && newPassword !== undefined && String(newPassword) !== '') {
+    // Tự đổi mật khẩu phải qua /auth/change-password (cần mật khẩu cũ, trả token mới)
+    throw new Error('Hãy đổi mật khẩu của chính bạn tại mục Đổi mật khẩu');
+  }
+
   if (isSelf && nextRole !== 'admin') {
     throw new Error('Không thể tự hạ quyền tài khoản Quản trị viên đang đăng nhập');
   }
@@ -229,11 +248,13 @@ export function updateUser(targetId, { displayName, role, newPassword, avatarUrl
   }
 
   let nextHash = existing.mat_khau_hash;
+  let nextVersion = Number(existing.token_version) || 0;
   if (newPassword !== undefined && String(newPassword) !== '') {
     if (String(newPassword).length < 6) {
       throw new Error('Mật khẩu mới phải có ít nhất 6 ký tự');
     }
     nextHash = bcrypt.hashSync(String(newPassword), 10);
+    nextVersion += 1; // Admin đặt lại mật khẩu: thu hồi mọi phiên đang đăng nhập của tài khoản
   }
 
   const nextAvatar = avatarUrl !== undefined
@@ -242,9 +263,9 @@ export function updateUser(targetId, { displayName, role, newPassword, avatarUrl
 
   db.prepare(`
     UPDATE nguoi_dung
-    SET ten_hien_thi = ?, vai_tro = ?, mat_khau_hash = ?, avatar_url = ?
+    SET ten_hien_thi = ?, vai_tro = ?, mat_khau_hash = ?, avatar_url = ?, token_version = ?
     WHERE id = ?
-  `).run(nextDisplay, nextRole, nextHash, nextAvatar, targetId);
+  `).run(nextDisplay, nextRole, nextHash, nextAvatar, nextVersion, targetId);
 
   ghiNhatKyHeThong(actor.username || 'admin', 'USER_UPDATE', 'Auth', {
     targetUsername: existing.ten_dang_nhap,
@@ -299,12 +320,40 @@ export function deleteUser(targetId, actor = {}) {
   }
 
   db.prepare('DELETE FROM nguoi_dung WHERE id = ?').run(targetId);
+  // Thiết bị của tài khoản đã xóa không được nhận push nữa (kể cả khi tạo lại tài khoản trùng tên)
+  db.prepare('DELETE FROM thiet_bi_thong_bao WHERE LOWER(username) = LOWER(?)').run(existing.ten_dang_nhap);
   ghiNhatKyHeThong(actor.username || 'admin', 'USER_DELETE', 'Auth', {
     targetUsername: existing.ten_dang_nhap,
     role: existing.vai_tro
   });
 
   return { success: true, id: targetId, username: existing.ten_dang_nhap };
+}
+
+/**
+ * Đối chiếu JWT với bảng nguoi_dung: lấy role/tên hiện tại trong DB.
+ * Tài khoản đã bị xóa → null (token mất hiệu lực ngay, không chờ hết 24h).
+ */
+export function resolveTokenUser(decoded) {
+  if (!decoded || typeof decoded !== 'object') return null;
+  try {
+    const row = decoded.id
+      ? db.prepare('SELECT id, ten_dang_nhap, vai_tro, ten_hien_thi, avatar_url, token_version FROM nguoi_dung WHERE id = ?').get(decoded.id)
+      : db.prepare('SELECT id, ten_dang_nhap, vai_tro, ten_hien_thi, avatar_url, token_version FROM nguoi_dung WHERE LOWER(ten_dang_nhap) = LOWER(?)').get(String(decoded.username || ''));
+    if (!row) return null;
+    // Token phát trước lần đổi mật khẩu gần nhất bị từ chối (token cũ không có tv coi như 0)
+    if ((Number(decoded.tv) || 0) !== (Number(row.token_version) || 0)) return null;
+    return {
+      ...decoded,
+      id: row.id,
+      username: row.ten_dang_nhap,
+      role: row.vai_tro,
+      displayName: row.ten_hien_thi,
+      avatarUrl: row.avatar_url || decoded.avatarUrl || null
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -319,10 +368,11 @@ export function authenticateToken(req, res, next) {
   }
 
   jwt.verify(token, JWT_SECRET, (err, decodedUser) => {
-    if (err) {
+    const currentUser = err ? null : resolveTokenUser(decodedUser);
+    if (!currentUser) {
       return res.status(403).json({ error: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ', code: 'TOKEN_INVALID' });
     }
-    req.user = decodedUser;
+    req.user = currentUser;
     next();
   });
 }
@@ -349,7 +399,8 @@ export function optionalAuth(req, res, next) {
   if (token) {
     jwt.verify(token, JWT_SECRET, (err, decodedUser) => {
       if (!err) {
-        req.user = decodedUser;
+        const currentUser = resolveTokenUser(decodedUser);
+        if (currentUser) req.user = currentUser;
       }
       next();
     });

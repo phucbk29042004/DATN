@@ -504,7 +504,16 @@ export default function App() {
       } else {
         const refreshed = await fetchAnomalies();
         const foundLater = (refreshed?.anomalies || []).find(a => (a.id || a.hash_id) === meta.incidentId);
-        if (foundLater) setNoteModalAnomaly(foundLater);
+        if (foundLater) {
+          setNoteModalAnomaly(foundLater);
+        } else if (meta.incidentId) {
+          addToast(
+            isVi
+              ? 'Sự cố này không còn trong danh sách hiện tại (đã ngoài khung 1 giờ hoặc đã được đóng).'
+              : 'This incident is no longer in the current list (outside the 1-hour window or already closed).',
+            'info'
+          );
+        }
       }
     }
   };
@@ -608,11 +617,14 @@ export default function App() {
             : (isVi ? 'Đã tiếp nhận xử lý sự cố' : 'Incident acknowledged'),
           'success'
         );
+        return true;
       } else {
         throw new Error(data.error || (isVi ? 'Không thể cập nhật trạng thái' : 'Failed to update status'));
       }
     } catch (err) {
       addToast(err.message, 'error');
+      // Báo thất bại để modal giữ nguyên nội dung người dùng đã nhập
+      return false;
     }
   };
 
@@ -712,11 +724,13 @@ export default function App() {
             : prev
         ));
         addToast(isVi ? 'Đã thêm ghi chú điều tra sự cố' : 'Added incident investigation note', 'success');
+        return true;
       } else {
         throw new Error(data.error || (isVi ? 'Không thể lưu ghi chú' : 'Failed to save note'));
       }
     } catch (err) {
       addToast(err.message, 'error');
+      return false;
     }
   };
 
@@ -730,6 +744,7 @@ export default function App() {
     setIsReportMenuOpen(true);
     setUnreadSreByPeer({});
     setIsAdminDropdownOpen(false);
+    configLoadedRef.current = false;
     addToast(isVi ? 'Đã đăng xuất tài khoản' : 'Signed out successfully', 'info');
   };
 
@@ -919,6 +934,8 @@ export default function App() {
     }
   };
 
+  // Chưa tải được /config thì không cho lưu: lưu bộ mặc định sẽ xóa webhook / mật khẩu SMTP trên máy chủ
+  const configLoadedRef = useRef(false);
   const fetchConfig = useCallback(async () => {
     const token = getAuthToken();
     if (!token) return;
@@ -931,6 +948,7 @@ export default function App() {
       if (res.ok) {
         const data = await safeParseJson(res, isVi ? 'Không thể tải cấu hình hệ thống' : 'Failed to fetch configuration');
         setConfigState(data);
+        configLoadedRef.current = true;
       }
     } catch {
       // Backend offline
@@ -940,7 +958,12 @@ export default function App() {
   const saveConfig = async (overrideConfig = null) => {
     if (currentUser?.role === 'viewer') {
       addToast(t.viewerNotice, 'error');
-      return;
+      return false;
+    }
+    if (!configLoadedRef.current) {
+      addToast(isVi ? 'Chưa tải được cấu hình từ máy chủ, đang tải lại. Vui lòng thử lưu lại sau.' : 'Configuration not loaded yet, reloading. Please try again.', 'error');
+      fetchConfig();
+      return false;
     }
     const payload =
       overrideConfig &&
@@ -961,12 +984,14 @@ export default function App() {
       });
       if (res.ok) {
         addToast(isVi ? 'Lưu cấu hình hệ thống thành công!' : 'Configuration saved successfully!', 'success');
+        return true;
       } else {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || (isVi ? 'Lỗi máy chủ khi lưu cấu hình' : 'Server error while saving configuration'));
       }
     } catch (err) {
       addToast(err.message || (isVi ? 'Không thể lưu cấu hình — Máy chủ không phản hồi' : 'Unable to save configuration — Server unreachable'), 'error');
+      return false;
     }
   };
 
@@ -1106,7 +1131,8 @@ export default function App() {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
       timeout: 5000,
-      auth: { token }
+      // Đọc token mỗi lần bắt tay, để sau khi đổi mật khẩu kết nối lại bằng token mới
+      auth: (cb) => cb({ token: getAuthToken() })
     });
     socketRef.current = socket;
 
@@ -1116,8 +1142,15 @@ export default function App() {
       addToast(isVi ? 'Kết nối thời gian thực thành công' : 'Realtime connection established', 'success');
     });
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', (reason) => {
       setIsSocketConnected(false);
+      if (reason === 'io server disconnect') {
+        // Máy chủ chủ động ngắt (đổi mật khẩu): thử lại một lần; token đã bị thu hồi thì bắt tay sẽ thất bại
+        setTimeout(() => {
+          if (socketRef.current === socket && !socket.connected) socket.connect();
+        }, 1500);
+        return;
+      }
       addToast(isVi ? 'Mất kết nối thời gian thực' : 'Realtime connection lost', 'error');
     });
 
@@ -1151,7 +1184,11 @@ export default function App() {
         setRealtimeLogs(prev => [log, ...prev].slice(0, 200));
       }
 
-      const isAnomaly = (log.anomaly_score || 0) >= 0.5 || log.is_anomaly || log.level === 'ERROR' || log.level === 'FATAL';
+      // Cùng luật với danh sách REST (/anomalies?threshold=0.5): log ERROR điểm thấp không vào danh sách sự cố
+      const logScore = Number(log.anomaly_score ?? log.anomalyScore ?? 0) || 0;
+      const isAnomaly = Boolean(log.is_anomaly) || logScore >= 0.5;
+      // KPI "bất thường 1h" của máy chủ đếm điểm ≥ 0.7
+      const countsAsKpiAnomaly = logScore >= 0.7;
       const isFatal = log.level === 'FATAL';
 
       // Tự động đẩy anomaly vào bảng Danh Sách Anomaly Events để số liệu khớp hoàn toàn với KPI và Chatbot
@@ -1162,12 +1199,26 @@ export default function App() {
         } else {
           setAnomalies(prev => {
             if (!prev) return { total: 1, anomalies: [log] };
-            const exists = prev.anomalies.some(a => (a.id && a.id === log.id) || (a.timestamp === log.timestamp && a.message === log.message));
-            if (exists) return prev;
+            const existingIdx = prev.anomalies.findIndex(a => (a.id && a.id === log.id) || (a.timestamp === log.timestamp && a.message === log.message));
+            if (existingIdx >= 0) {
+              // Log mới gom vào sự cố đã có: cập nhật số lần lặp (xN) và danh sách log liên quan
+              const current = prev.anomalies[existingIdx];
+              if (log.occurrence_count === undefined && log.related_log_ids === undefined) return prev;
+              const merged = {
+                ...current,
+                occurrence_count: log.occurrence_count ?? current.occurrence_count,
+                related_log_ids: Array.isArray(log.related_log_ids) ? log.related_log_ids : current.related_log_ids,
+                incident_priority: log.incident_priority || current.incident_priority
+              };
+              const nextList = [...prev.anomalies];
+              nextList[existingIdx] = merged;
+              return { ...prev, anomalies: nextList };
+            }
             const isTracked = a => Boolean(a.assigned_to || (a.incident_status && a.incident_status !== 'NEW') || (a.incident_notes && a.incident_notes.length > 0));
             const tracked = prev.anomalies.filter(isTracked);
             const freshUntracked = [log, ...prev.anomalies.filter(a => !isTracked(a))].slice(0, 100);
             return {
+              ...prev,
               total: (prev.total || 0) + 1,
               anomalies: [...tracked, ...freshUntracked]
             };
@@ -1181,7 +1232,7 @@ export default function App() {
         return {
           ...prev,
           total_logs_24h: (prev.total_logs_24h || 0) + 1,
-          anomaly_count_1h: isAnomaly ? (prev.anomaly_count_1h || 0) + 1 : prev.anomaly_count_1h,
+          anomaly_count_1h: countsAsKpiAnomaly ? (prev.anomaly_count_1h || 0) + 1 : prev.anomaly_count_1h,
           fatal_count_1h: isFatal ? (prev.fatal_count_1h || 0) + 1 : prev.fatal_count_1h
         };
       });
@@ -1235,7 +1286,11 @@ export default function App() {
         acknowledged_at: inc.acknowledgedAt !== undefined ? inc.acknowledgedAt : item.acknowledged_at,
         resolved_by: inc.resolvedBy !== undefined ? inc.resolvedBy : item.resolved_by,
         resolved_at: inc.resolvedAt !== undefined ? inc.resolvedAt : item.resolved_at,
-        incident_notes: Array.isArray(inc.notes) ? inc.notes : item.incident_notes
+        incident_notes: Array.isArray(inc.notes) ? inc.notes : item.incident_notes,
+        occurrence_count: inc.occurrence_count !== undefined ? inc.occurrence_count : item.occurrence_count,
+        related_log_ids: Array.isArray(inc.related_log_ids) ? inc.related_log_ids : item.related_log_ids,
+        escalated: inc.escalated !== undefined ? inc.escalated : item.escalated,
+        escalated_at: inc.escalated_at !== undefined ? inc.escalated_at : item.escalated_at
       });
 
       setAnomalies(prev => {
@@ -1310,24 +1365,23 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/stats/kpi`, { headers: authHeaders() });
       if (res.status === 401 || res.status === 403) {
+        // Dọn giống handleLogout: người đăng nhập sau trên cùng tab không thấy dữ liệu của người trước
         sessionStorage.removeItem('logpulse_auth_token');
         sessionStorage.removeItem('logpulse_auth_user');
+        localStorage.removeItem('logpulse_auth_token');
+        localStorage.removeItem('logpulse_auth_user');
         setCurrentUser(null);
+        setActiveTab('overview');
+        setUnreadSreByPeer({});
+        setIsAdminDropdownOpen(false);
+        configLoadedRef.current = false;
         addToast(isVi ? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại' : 'Session expired, please sign in again', 'error');
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải chỉ số KPI' : 'Failed to load KPI stats');
-      setKpiStats(prev => {
-        // Không trộn số liệu mẫu (fallback) với số liệu thật khi OpenSearch ngắt/phục hồi
-        if (!prev || prev.data_source !== data.data_source) return data;
-        return {
-          ...data,
-          total_logs_24h: Math.max(prev.total_logs_24h || 0, data.total_logs_24h || 0),
-          anomaly_count_1h: Math.max(prev.anomaly_count_1h || 0, data.anomaly_count_1h || 0),
-          fatal_count_1h: Math.max(prev.fatal_count_1h || 0, data.fatal_count_1h || 0)
-        };
-      });
+      // Mỗi lần làm mới dùng thẳng số máy chủ: số realtime chỉ là tạm tính, phải được kéo về đúng (kể cả giảm)
+      setKpiStats(data);
     } catch {
       // Backend offline — giữ null state, hiển thị skeleton
     } finally {
@@ -1454,8 +1508,22 @@ export default function App() {
   const searchPageRef = useRef(1);
   const [hasMoreSearch, setHasMoreSearch] = useState(false);
 
-  const handleSearch = useCallback(async (isLoadMore = false, isDebounce = false) => {
+  // Mỗi lần tìm có mã riêng: phản hồi cũ về sau không được ghi đè kết quả mới
+  const searchReqIdRef = useRef(0);
+  const searchInFlightRef = useRef(false);
+
+  const handleSearch = useCallback(async (isLoadMore = false, isDebounce = false, overrides = null) => {
+    const reqId = ++searchReqIdRef.current;
+    searchInFlightRef.current = true;
     setSearchLoading(true);
+    // overrides: bộ lọc truyền thẳng (vd. vừa bấm Đặt lại) vì state mới chưa kịp cập nhật trong lần render này
+    const f = {
+      query: overrides?.query ?? searchQuery,
+      level: overrides?.level ?? searchLevel,
+      env: overrides?.env ?? searchEnv,
+      from: overrides?.from ?? searchFrom,
+      to: overrides?.to ?? searchTo
+    };
     const nextPage = isLoadMore ? searchPageRef.current + 1 : 1;
     searchPageRef.current = nextPage;
     setSearchPage(nextPage);
@@ -1465,15 +1533,16 @@ export default function App() {
     }
     try {
       const params = new URLSearchParams({ size: 10, page: nextPage });
-      if (searchQuery) params.set('q', searchQuery);
-      if (searchLevel !== 'ALL') params.set('level', searchLevel);
-      if (searchEnv !== 'ALL') params.set('environment', searchEnv);
-      if (searchFrom) params.set('from', new Date(searchFrom).toISOString());
-      if (searchTo) params.set('to', new Date(searchTo).toISOString());
+      if (f.query) params.set('q', f.query);
+      if (f.level !== 'ALL') params.set('level', f.level);
+      if (f.env !== 'ALL') params.set('environment', f.env);
+      if (f.from) params.set('from', new Date(f.from).toISOString());
+      if (f.to) params.set('to', new Date(f.to).toISOString());
 
       const res = await fetch(`${API_BASE}/logs/search?${params}`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tìm kiếm log' : 'Failed to search logs');
+      if (reqId !== searchReqIdRef.current) return;
 
       if (isLoadMore) {
         setSearchResults(prev => ({
@@ -1493,10 +1562,14 @@ export default function App() {
         );
       }
     } catch (err) {
+      if (reqId !== searchReqIdRef.current) return;
       if (!isDebounce) addToast(isVi ? 'Tìm kiếm thất bại — Máy chủ chưa sẵn sàng' : 'Search failed — Backend not ready', 'error');
       if (!isLoadMore) setSearchResults({ total: 0, logs: [] });
     } finally {
-      setSearchLoading(false);
+      if (reqId === searchReqIdRef.current) {
+        setSearchLoading(false);
+        searchInFlightRef.current = false;
+      }
     }
   }, [searchQuery, searchLevel, searchEnv, searchFrom, searchTo, addToast, isVi, lang]);
 
@@ -1506,7 +1579,8 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'anomalies' && anomalies === null) fetchAnomalies();
     if (activeTab === 'templates' && templates === null) fetchTemplates();
-    if (activeTab === 'search' && searchResults === null) handleSearch(false);
+    // Chỉ tự tải khi chưa có kết quả và không có lượt tìm nào đang chạy (tránh gửi 2 request mỗi lần bấm Tìm)
+    if (activeTab === 'search' && searchResults === null && !searchInFlightRef.current) handleSearch(false);
     if (activeTab === 'pipeline') fetchPipelineHealth();
   }, [activeTab, anomalies, templates, searchResults, fetchAnomalies, fetchTemplates, handleSearch, fetchPipelineHealth]);
 
@@ -2733,6 +2807,7 @@ export default function App() {
                               if (dedupUntracked.length >= 100) break;
                             }
                             return {
+                              ...prev,
                               total: (prev.total || 0) + buffered.length,
                               anomalies: [...tracked, ...dedupUntracked]
                             };
@@ -2780,6 +2855,12 @@ export default function App() {
                   ].map(btn => {
                     const Icon = btn.icon;
                     const isActive = anomalyStatusFilter === btn.id && !assignedToMeOnly && !assignedListOnly;
+                    // Số thật từ máy chủ (status_counts); máy chủ bản cũ thì đếm trên danh sách đang tải
+                    const serverCounts = anomalies?.status_counts;
+                    const loadedList = anomalies?.anomalies || [];
+                    const statusCount = serverCounts && typeof serverCounts[btn.id] === 'number'
+                      ? serverCounts[btn.id]
+                      : (btn.id === 'ALL' ? loadedList.length : loadedList.filter(a => (a.incident_status || 'NEW') === btn.id).length);
                     const isDark = theme === 'dark';
                     const solidStyles = {
                       ALL: isDark
@@ -2827,12 +2908,21 @@ export default function App() {
                       >
                         <Icon size={13} style={{ color: 'currentColor', flexShrink: 0 }} />
                         <span>{btn.label}</span>
+                        <span
+                          className={`anomaly-status-count ${statusCount === 0 ? 'is-zero' : ''} ${isActive ? 'is-active' : ''}`}
+                          style={{ '--status-count-color': solidStyles.activeBorder }}
+                          aria-label={isVi ? `${statusCount} sự cố` : `${statusCount} incidents`}
+                        >
+                          {formatNumberByLang(statusCount, lang)}
+                        </span>
                       </button>
                     );
                   })}
                   {currentUser?.role === 'admin' && (
                     (() => {
-                      const totalAssigned = (anomalies?.anomalies || []).filter(a => Boolean(a.assigned_to)).length;
+                      const totalAssigned = typeof anomalies?.status_counts?.assigned === 'number'
+                        ? anomalies.status_counts.assigned
+                        : (anomalies?.anomalies || []).filter(a => Boolean(a.assigned_to)).length;
                       return (
                         <button
                           type="button"
@@ -2859,9 +2949,11 @@ export default function App() {
                   )}
                   {currentUser?.role === 'viewer' && currentUser?.username && (
                     (() => {
-                      const myAssignedCount = (anomalies?.anomalies || []).filter(
-                        a => a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase() && (a.incident_status || 'NEW') !== 'RESOLVED'
-                      ).length;
+                      const myAssignedCount = typeof anomalies?.status_counts?.assigned_to_me === 'number'
+                        ? anomalies.status_counts.assigned_to_me
+                        : (anomalies?.anomalies || []).filter(
+                          a => a.assigned_to && a.assigned_to.toLowerCase() === currentUser.username.toLowerCase() && (a.incident_status || 'NEW') !== 'RESOLVED'
+                        ).length;
                       return (
                         <button
                           type="button"
@@ -3836,7 +3928,7 @@ export default function App() {
                         setSearchFrom('');
                         setSearchTo('');
                         addToast(isVi ? 'Đã đặt lại bộ lọc tìm kiếm' : 'Reset search filters', 'info');
-                        handleSearch(false);
+                        handleSearch(false, false, { query: '', level: 'ALL', env: 'ALL', from: '', to: '' });
                       }}
                     >
                       <RotateCcw size={14} /> {isVi ? 'Đặt lại bộ lọc' : 'Reset filters'}

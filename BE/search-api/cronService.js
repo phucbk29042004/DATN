@@ -9,15 +9,49 @@ import { opensearchClient, replayPendingFallbackLogs } from '../storage/opensear
 import { alertConfig, escapeHtml, renderOperationalEmailShell, sendEscalationAlert } from './alertService.js';
 import { checkAndEscalateOverdueIncidents } from './incidentService.js';
 import db, { ghiLichSuCron } from '../database/sqlite.js';
+import { rawLogsQueue, redisConnection } from '../queue/config.js';
 
 dotenv.config();
 
 const INDEX_PATTERN = 'logs-*';
+// Lịch cron và giờ hiển thị luôn theo giờ Việt Nam, kể cả khi máy chủ chạy UTC (Render, Docker)
+const VN_TZ = 'Asia/Ho_Chi_Minh';
+
+// Đưa log Collector lưu lúc Redis sập quay lại hàng đợi để Parser chạy phát hiện bất thường & cảnh báo
+async function requeueCollectorFallbackLog(doc) {
+  if (redisConnection.status !== 'ready') throw new Error('Redis chưa sẵn sàng');
+  const payload = {
+    ...(doc.attributes && typeof doc.attributes === 'object' ? doc.attributes : {}),
+    timestamp: doc.timestamp,
+    service: doc.service_name || doc.service,
+    level: doc.level,
+    message: doc.message,
+    environment: doc.environment
+  };
+  let timer;
+  try {
+    await Promise.race([
+      // jobId cố định: hết giờ chờ mà lệnh vẫn tới Redis thì lần đưa lại sau bị BullMQ bỏ qua, không xử lý 2 lần
+      rawLogsQueue.add('replay-log', { receivedAt: new Date().toISOString(), payload },
+        (doc.hash_id || doc.id) ? { jobId: `replay-${doc.hash_id || doc.id}` } : undefined),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Redis queue timeout')), 2500); })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Số ngày giữ log luôn trong khoảng 1–365: giá trị âm/0 sẽ đẩy mốc cắt về tương lai và xóa sạch log
+export function clampRetentionDays(value, fallback = 30) {
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(1, Math.min(365, n));
+}
 
 export const cronConfig = {
   dailyDigestEnabled: process.env.DAILY_DIGEST_ENABLED !== 'false',
   dailyDigestCron: process.env.DAILY_DIGEST_CRON || '0 8 * * *',
-  retentionDays: parseInt(process.env.RETENTION_DAYS || '30', 10),
+  retentionDays: clampRetentionDays(process.env.RETENTION_DAYS || '30'),
   autoCleanupEnabled: process.env.AUTO_CLEANUP_ENABLED !== 'false',
   autoCleanupCron: process.env.AUTO_CLEANUP_CRON || '0 0 * * *'
 };
@@ -29,7 +63,7 @@ export function loadCronConfigFromSqlite() {
   try {
     const rows = db.prepare("SELECT khoa, gia_tri FROM cau_hinh_he_thong WHERE khoa IN ('dailyDigestEnabled', 'retentionDays', 'autoCleanupEnabled')").all();
     for (const { khoa, gia_tri } of rows) {
-      if (khoa === 'retentionDays') cronConfig.retentionDays = parseInt(gia_tri, 10) || cronConfig.retentionDays;
+      if (khoa === 'retentionDays') cronConfig.retentionDays = clampRetentionDays(gia_tri, cronConfig.retentionDays);
       else cronConfig[khoa] = gia_tri === 'true';
     }
   } catch (err) {
@@ -86,12 +120,14 @@ export async function generate24hDigestData() {
       }
     },
     size: 0,
+    track_total_hits: true, // không có thì hits.total bị chặn ở 10.000
     aggs: {
       by_level: { terms: { field: 'level.keyword', size: 10 } },
       by_service: { terms: { field: 'service_name.keyword', size: 5 } },
       anomaly_count: {
         filter: {
-          range: { anomaly_score: { gte: alertConfig.anomalyThreshold || 0.5 } }
+          // Cùng ngưỡng 0.7 với KPI và chatbot, để các nơi báo cùng một số
+          range: { anomaly_score: { gte: 0.7 } }
         }
       }
     }
@@ -160,7 +196,7 @@ async function sendDiscordDigest(data) {
 
   const embed = {
     title: '[Báo Cáo Tổng Hợp LogPulse] Tổng Kết Ca Trực 24 Giờ',
-    description: `Báo cáo tình trạng hệ thống tự động từ ${new Date(data.from).toLocaleString('vi-VN')} đến ${new Date(data.to).toLocaleString('vi-VN')}.${data.dataUnavailable ? '\nLưu ý: không đọc được OpenSearch nên các số liệu bên dưới là 0.' : ''}`,
+    description: `Báo cáo tình trạng hệ thống tự động từ ${new Date(data.from).toLocaleString('vi-VN', { timeZone: VN_TZ })} đến ${new Date(data.to).toLocaleString('vi-VN', { timeZone: VN_TZ })}.${data.dataUnavailable ? '\nLưu ý: không đọc được OpenSearch nên các số liệu bên dưới là 0.' : ''}`,
     color: 6513905, // Màu Indigo #6366f1
     fields: [
       { name: 'Tổng Log Thu Thập', value: `\`${data.totalLogs.toLocaleString('vi-VN')}\``, inline: true },
@@ -343,7 +379,7 @@ export async function sendDailyDigestReport() {
  */
 export async function runLogRetentionCleanup(days = cronConfig.retentionDays) {
   const startTime = Date.now();
-  const retentionDays = parseInt(days, 10) || 30;
+  const retentionDays = clampRetentionDays(days, 30);
   const cutoffDate = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 
   console.log(`[Retention Policy] Bắt đầu dọn dẹp log cũ hơn ${retentionDays} ngày (Trước thời điểm: ${cutoffDate})...`);
@@ -399,7 +435,7 @@ export function initCronJobs() {
     digestJob = cron.schedule(cronConfig.dailyDigestCron, () => {
       console.log(`[Cron Trigger] Kích hoạt gửi báo cáo Daily Digest theo lịch (${cronConfig.dailyDigestCron})`);
       sendDailyDigestReport().catch(err => console.error('[Cron Error] Digest error:', err.message));
-    });
+    }, { timezone: VN_TZ });
     console.log(`[Cron Service] Đã lên lịch Daily Digest: '${cronConfig.dailyDigestCron}' (08:00 sáng hàng ngày).`);
   }
 
@@ -408,7 +444,7 @@ export function initCronJobs() {
     cleanupJob = cron.schedule(cronConfig.autoCleanupCron, () => {
       console.log(`[Cron Trigger] Kích hoạt tự động dọn dẹp log cũ theo lịch (${cronConfig.autoCleanupCron})`);
       runLogRetentionCleanup(cronConfig.retentionDays).catch(err => console.error('[Cron Error] Cleanup error:', err.message));
-    });
+    }, { timezone: VN_TZ });
     console.log(`[Cron Service] Đã lên lịch Retention Auto-Cleanup: '${cronConfig.autoCleanupCron}' (Log cũ hơn ${cronConfig.retentionDays} ngày).`);
   }
 
@@ -416,7 +452,7 @@ export function initCronJobs() {
   if (!fallbackReplayInterval && process.env.NODE_ENV !== 'test') {
     fallbackReplayInterval = setInterval(async () => {
       const t0 = Date.now();
-      const res = await replayPendingFallbackLogs({ limit: 100 });
+      const res = await replayPendingFallbackLogs({ limit: 100, requeue: requeueCollectorFallbackLog });
       if (res.replayed > 0) {
         console.log(`[Fallback Replay] Đã đồng bộ lại ${res.replayed} bản ghi log dự phòng lên OpenSearch.`);
         ghiLichSuCron('FallbackLogReplay', 'SUCCESS', Date.now() - t0, res);
