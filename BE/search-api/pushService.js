@@ -1,3 +1,4 @@
+// Push Service — gửi thông báo đẩy qua Expo (iPhone) và Firebase FCM (Android)
 /**
  * Push Service: Firebase Cloud Messaging (FCM HTTP v1) cho Android, dịch vụ push của Expo cho iPhone chạy Expo Go.
  * Gửi thông báo đẩy trực tiếp tới từng thiết bị theo đúng tài khoản đang đăng nhập.

@@ -1,3 +1,4 @@
+// Anomaly Engine — điều phối 3 tầng phát hiện (Rule, Z-Score, ML) và tính điểm hybrid
 /**
  * Anomaly Engine — Entry Point
  * =============================

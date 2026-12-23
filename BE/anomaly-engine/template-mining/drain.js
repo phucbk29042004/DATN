@@ -1,3 +1,4 @@
+// Thuật toán Drain — gom log thành mẫu bằng cây tiền tố (similarity 0.5, depth 3)
 /**
  * Thuật toán Drain — Log Template Mining
  * ========================================

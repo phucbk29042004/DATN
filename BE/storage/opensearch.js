@@ -1,3 +1,4 @@
+// OpenSearch Client — kết nối :9200, ghi bulk log, replay dự phòng từ SQLite khi OpenSearch sập
 import { Client } from '@opensearch-project/opensearch';
 import dotenv from 'dotenv';
 import { luuLogDuPhong, layLogDuPhongChuaDongBo, danhDauLogDuPhongDaDongBo } from '../database/sqlite.js';

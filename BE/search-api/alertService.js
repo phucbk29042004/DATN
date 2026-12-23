@@ -1,3 +1,4 @@
+// Alert Service — gửi cảnh báo qua Discord/Email, khử trùng, giãn cảnh báo (backoff), cooldown
 /**
  * Multi-Channel Alert Service: Discord Webhook & Email (SMTP)
  * Tích hợp SQLite Database lưu trữ cấu hình cảnh báo và lịch sử bảo trì.

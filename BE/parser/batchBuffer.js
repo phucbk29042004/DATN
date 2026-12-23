@@ -1,3 +1,4 @@
+// Batch Buffer — gom log thành lô trước khi ghi bulk vào OpenSearch
 /**
  * Bộ đệm gom log theo lô. Promise của add() chỉ hoàn thành khi log đã được lưu,
  * nhờ đó BullMQ không đánh dấu job xong khi log mới nằm trong RAM.

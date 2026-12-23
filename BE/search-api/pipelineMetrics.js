@@ -1,3 +1,4 @@
+// Pipeline Metrics — giám sát Collector, Parser, OpenSearch, throughput và độ trễ
 /**
  * Pipeline Health & Queue Metrics Service
  * Giám sát trạng thái hàng đợi BullMQ, thông lượng throughput và độ trễ pipeline.

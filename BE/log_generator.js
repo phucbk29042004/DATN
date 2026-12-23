@@ -1,3 +1,4 @@
+// Chạy tự động bởi index.js — tự sinh log mẫu gửi vào Collector :4000
 /**
  * Log Simulator & Ingestion Service
  * ==================================

@@ -1,3 +1,4 @@
+// Chạy: npm run stream:real (từ thư mục BE) — phát log HDFS/BGL thật vào Collector để demo
 /**
  * Real Log Streamer — Stream HDFS/BGL Dataset to Backend Collector
  * =========================================================================
@@ -113,7 +114,7 @@ function sendBatch(logs) {
 // ── Main: Khởi động stream ─────────────────────────────────────────────────
 async function main() {
   console.log('=============================================================');
-  console.log('[START] PHÁT DỮ LIỆU LOG THẬT TỪ BỘ DỮ LIỆU CHUẨN HDFS / BGL');
+  console.log('PHÁT DỮ LIỆU LOG THẬT TỪ BỘ DỮ LIỆU CHUẨN HDFS / BGL');
   console.log('=============================================================\n');
 
   const hdfsPath = path.join(__dirname, 'hdfs', 'HDFS_2k.log');

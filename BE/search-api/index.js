@@ -1,3 +1,4 @@
+// Search API — cổng 5000, REST API + Socket.IO: tìm kiếm log, sự cố, cảnh báo, chat, AI Copilot
 import express from 'express';
 import http from 'http';
 import path from 'path';

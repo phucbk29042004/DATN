@@ -1,3 +1,4 @@
+// Normalizer — chuẩn hóa log thô: tách trường, sinh hash_id, che secret, quy chuẩn level
 import crypto from 'crypto';
 
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[a-zA-Z]/g;

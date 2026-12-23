@@ -1,3 +1,4 @@
+// Tầng 1: Rule-Based — phát hiện bất thường bằng từ khóa (ERROR, FATAL) và tần suất (≥10 lỗi/phút)
 /**
  * Anomaly Detection — Tầng 1: Rule-Based Detector
  * =================================================

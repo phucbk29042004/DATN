@@ -1,3 +1,4 @@
+// Drain Worker — chạy trong worker thread, gom log thành mẫu (template) bằng thuật toán Drain
 /**
  * Drain Worker Thread
  * ====================

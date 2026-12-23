@@ -1,3 +1,5 @@
+// Chạy: node BE/benchmark/full_evaluation.js
+// Kết quả lưu tại: BE/benchmark/evaluation_summary.json
 /**
  * Full Evaluation & Benchmark Script — Hệ Thống Log Analytics & Anomaly Detection
  * ==============================================================================

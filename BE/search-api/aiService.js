@@ -1,3 +1,4 @@
+// AI Service — chatbot Copilot (Groq/Gemini), phân tích nguyên nhân gốc rễ (RCA), che secret
 /**
  * AI Service — Groq (primary) + Gemini (fallback)
  * Cung cấp 2 chức năng chính:

@@ -1,3 +1,5 @@
+// Chạy: node BE/benchmark/e2e_and_fault_benchmark.js   (cần Redis + OpenSearch đang chạy)
+// Kết quả lưu tại: BE/benchmark/e2e_fault_summary.json
 /**
  * End-to-End Pipeline Load Test, Alert Noise Reduction & Fault Tolerance Benchmark
  * ================================================================================

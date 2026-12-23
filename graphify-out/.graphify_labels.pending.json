@@ -8,10 +8,13 @@
   "6": "post",
   "7": "incidentService.js",
   "8": "search-api/index.js",
+  "9": "opensearchQueries.js",
+  "10": "expo",
+  "11": "restoreDatabaseFromBackup",
   "13": "sqlite.js",
   "15": "aiService.js",
   "17": "api_security.test.js",
   "20": "parser/index.js",
-  "31": "statistical/detector.js",
+  "31": "anomaly-engine/index.js",
   "37": "AnomaliesScreen.js"
 }

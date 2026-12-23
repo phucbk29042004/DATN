@@ -1,3 +1,4 @@
+// Cron Service — báo cáo 24h tự động, dọn log quá hạn, leo thang SLA, múi giờ Việt Nam
 /**
  * Cron Service — Scheduled Daily Digest Reports & OpenSearch Log Retention Cleanup
  * Tự động tạo báo cáo ca trực 24h và dọn dẹp log quá hạn lưu trữ.

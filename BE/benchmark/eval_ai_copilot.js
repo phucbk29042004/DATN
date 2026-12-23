@@ -1,3 +1,5 @@
+// Chạy: node BE/benchmark/eval_ai_copilot.js   (cần GROQ_API_KEY hoặc GEMINI_API_KEY trong BE/.env)
+// Kết quả lưu tại: BE/benchmark/ai_copilot_eval_summary.json
 /**
  * Đánh giá toàn diện Trợ lý AI LogPulse Copilot trên 15 ca lỗi đa dạng:
  *   1. Tỷ lệ che dữ liệu nhạy cảm (Secret Redaction Rate %)

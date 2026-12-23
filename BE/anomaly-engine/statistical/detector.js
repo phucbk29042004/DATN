@@ -1,3 +1,4 @@
+// Tầng 2: Z-Score — theo dõi tỉ lệ lỗi theo thời gian, cảnh báo khi z ≥ 2.5
 /**
  * Anomaly Detection — Tầng 2: Statistical Detector
  * =================================================

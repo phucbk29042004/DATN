@@ -1,3 +1,4 @@
+// Incident Service — vòng đời sự cố (NEW → ACKNOWLEDGED → RESOLVED), gom nhóm, SLA, đếm trạng thái
 /**
  * Incident Lifecycle Management Service (Enterprise SRE SQLite Edition)
  * Quản lý vòng đời sự cố (NEW -> ACKNOWLEDGED -> RESOLVED),

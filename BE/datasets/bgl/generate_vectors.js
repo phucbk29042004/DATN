@@ -1,3 +1,4 @@
+// Chạy: node datasets/bgl/generate_vectors.js — sinh vector đặc trưng BGL cho huấn luyện ML
 /**
  * generate_vectors.js — Sinh Feature Vectors từ BGL Dataset
  * ==========================================================

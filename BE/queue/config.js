@@ -1,3 +1,4 @@
+// Queue Config — kết nối Redis :6379, tạo BullMQ queue, cấu hình Pub/Sub cho realtime log
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import dotenv from 'dotenv';

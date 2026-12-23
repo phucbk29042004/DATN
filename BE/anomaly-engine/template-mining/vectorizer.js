@@ -1,3 +1,4 @@
+// Vectorizer — biến chuỗi log thành vector đếm mẫu Drain, làm đầu vào cho ML
 /**
  * Feature Vectorizer — Template Event Count Vector
  * =================================================

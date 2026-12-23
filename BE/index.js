@@ -1,3 +1,4 @@
+// Chạy: npm start (từ thư mục BE) — khởi động toàn bộ backend (Collector, Parser, Search API, ML API, Log Generator)
 /**
  * All-In-One Orchestrator for Backend Services
  * ============================================

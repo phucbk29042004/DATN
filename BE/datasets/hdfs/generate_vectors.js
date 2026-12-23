@@ -1,3 +1,4 @@
+// Chạy: node datasets/hdfs/generate_vectors.js — sinh vector đặc trưng HDFS cho huấn luyện ML
 /**
  * generate_vectors.js — Sinh Feature Vectors từ HDFS Dataset
  * ===========================================================

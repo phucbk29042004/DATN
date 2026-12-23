@@ -1,3 +1,7 @@
+// Chạy toàn bộ:  npm test            (từ thư mục BE)
+// Hoặc:           node --test BE/tests/api_security.test.js   (từ gốc dự án)
+// Không cần Redis hay OpenSearch — test dùng SQLite tạm và mock.
+// ─────────────────────────────────────────────────────────────
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -108,6 +112,9 @@ after(async () => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 1: PHÂN QUYỀN & BẢO MẬT API (RBAC, JWT, Rate Limiter)
+// ═══════════════════════════════════════════════════════════════
 test('RBAC: Chặn request ẩn danh (401) trên các endpoint quản trị & sự cố', async () => {
   const checks = [
     reqJson(`${apiBaseUrl}/config`),
@@ -196,6 +203,9 @@ test('Incident Validation: Không cho đóng RESOLVED khi thiếu root_cause ho�
   assert.equal(resValid.body.incident.status, 'RESOLVED');
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 2: COLLECTOR — xác thực đầu vào, Redis offline, timestamp
+// ═══════════════════════════════════════════════════════════════
 test('Collector Validation: Từ chối 400 khi thiếu trường chuẩn timestamp/service/level/message', async () => {
   assert.ok(validateLogPayload({ message: 'missing fields' }));
   assert.equal(validateLogPayload({
@@ -218,6 +228,9 @@ test('Collector Validation: Từ chối 400 khi thiếu trường chuẩn timest
   assert.equal(badBatch.status, 400);
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 3: SQLITE — chat, dự phòng, khởi tạo đồng thời, backup
+// ═══════════════════════════════════════════════════════════════
 test('SQLite: Chat lấy N tin mới nhất và lưu được vào bảng dự phòng log_du_phong', () => {
   const insertedIds = [];
   for (let i = 0; i < 6; i++) {
@@ -244,6 +257,9 @@ test('SQLite: Chat lấy N tin mới nhất và lưu được vào bảng dự p
   assert.ok(fbId);
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 4: ANOMALY ENGINE — Drain, Z-Score, Hybrid, ML, Rule
+// ═══════════════════════════════════════════════════════════════
 test('Drain Frozen Vocab: Luôn giữ nguyên số chiều vector cố định', () => {
   const vocab = [
     { id: 1, template: 'User logged in from <*>' },
@@ -258,6 +274,9 @@ test('Drain Frozen Vocab: Luôn giữ nguyên số chiều vector cố định',
   assert.equal(unknownCount, 1);
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 5: PIPELINE HEALTH — trạng thái Collector, Parser, OpenSearch
+// ═══════════════════════════════════════════════════════════════
 test('Pipeline Health: Trả về 0ms thay vì số giả lập cứng khi chưa có log xử lý', async () => {
   const res = await reqJson(`${apiBaseUrl}/pipeline/health`, {
     headers: { Authorization: `Bearer ${viewerToken}` }
@@ -326,6 +345,9 @@ test('Pipeline Health: Phản ánh đúng Collector, Parser Worker và OpenSearc
   }
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 6: CẢNH BÁO & BÁO CÁO — Alert, Discord, Email, SLA, Cron
+// ═══════════════════════════════════════════════════════════════
 test('Alert Config: Kế thừa SMTP / Receiver Email từ env khi SQLite rỗng', () => {
   const prevUser = process.env.SMTP_USERNAME;
   const prevPass = process.env.SMTP_PASSWORD;
@@ -354,6 +376,9 @@ test('Alert Config: Kế thừa SMTP / Receiver Email từ env khi SQLite rỗng
   }
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 7: QUẢN LÝ NGƯỜI DÙNG, SỰ CỐ, CHAT SRE, PUSH, THÔNG BÁO
+// ═══════════════════════════════════════════════════════════════
 test('User Management CRUD & RBAC, Incident Assignee, SRE 1-1 DM & Minimalist Email HTML', async () => {
   // 1. RBAC chặn ẩn danh (401) và Viewer (403) trên quản lý tài khoản & giao việc
   const unauthUsers = await reqJson(`${apiBaseUrl}/users`);
@@ -630,6 +655,9 @@ test('Avatar Persistence & ISO Audit Timestamps: Lưu avatarUrl và chuẩn hóa
   }
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 8: OPENSEARCH — fallback, biểu đồ mẫu, track_total_hits
+// ═══════════════════════════════════════════════════════════════
 test('OpenSearch track_total_hits, resolveExactTotal & Dynamic Timeline Intervals: Không giới hạn 10,000 và chống bó cục 24h/7d', async () => {
   const osSource = fs.readFileSync(path.resolve('search-api/opensearchQueries.js'), 'utf-8');
   const trackMatches = osSource.match(/track_total_hits:\s*true/g) || [];
@@ -984,6 +1012,9 @@ test('Collector Redis-Offline Fallback: Lưu log dự phòng SQLite trả 202 kh
   }
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 9: PARSER & STORAGE — batch buffer, bulkIndex, replay dự phòng
+// ═══════════════════════════════════════════════════════════════
 test('Parser Batch Buffer: Job chỉ hoàn thành sau khi lô đã lưu, log lưu lỗi thì job thất bại', async () => {
   let finishSave;
   const buffer = createBatchBuffer({
@@ -1032,6 +1063,9 @@ test('bulkIndexLogs: Log bị OpenSearch từ chối từng dòng được chuy�
   assert.deepEqual(offline.unsaved, []);
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 10: DATASET & TÍCH HỢP — stream HDFS/BGL, chuẩn hóa log
+// ═══════════════════════════════════════════════════════════════
 test('Stream dataset thật: mọi dòng HDFS/BGL đọc được và Collector chấp nhận', () => {
   const datasets = [['hdfs/HDFS_2k.log', parseHdfsLine], ['bgl/BGL_2k.log', parseBglLine]];
   for (const [file, parse] of datasets) {
@@ -1313,6 +1347,9 @@ test('Log ERROR có điểm bất thường thấp không tạo sự cố', asyn
   assert.equal(db.prepare('SELECT COUNT(*) c FROM su_co WHERE id = ?').get(id2).c, 1);
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 11: BẢO MẬT DỮ LIỆU — che secret, JWT token_version
+// ═══════════════════════════════════════════════════════════════
 test('Che secret: theo tên khóa, trong mảng và trong chuỗi JSON', () => {
   const e = sanitizeLogEntry({
     message: 'login body {"password":"hunter2"}',
@@ -1540,6 +1577,9 @@ test('Đổi mật khẩu thu hồi token cũ, thiết bị đang dùng nhận t
   assert.equal((await reqJson(`${apiBaseUrl}/notifications`, auth(freshToken))).status, 200);
 });
 
+// ═══════════════════════════════════════════════════════════════
+// NHÓM 12: RÀ SOÁT TỔNG HỢP — kiểm thử hồi quy sau sửa lỗi
+// ═══════════════════════════════════════════════════════════════
 test('Rà soát lần 2 / đợt A: log dự phòng không mất, viewer không tạo sự cố giả, xóa tài khoản dọn push', async (t) => {
   // A1: dòng đã đánh dấu đồng bộ (do requeue) được lưu lại thì phải quay về trạng thái chờ
   const fbId = `fb_resave_${Date.now()}`;

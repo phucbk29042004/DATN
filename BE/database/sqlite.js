@@ -1,3 +1,4 @@
+// SQLite Database — tạo bảng, RBAC, sự cố, cấu hình, chat, dự phòng log, push token, backup
 /**
  * SQLite Database Management Module for Enterprise SRE System
  * Lưu trữ dữ liệu quan hệ, RBAC, cấu hình, audit log và quản lý vòng đời sự cố.

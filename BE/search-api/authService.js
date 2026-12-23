@@ -1,3 +1,4 @@
+// Auth Service — đăng nhập, JWT, phân quyền Admin/Viewer, đổi mật khẩu, thu hồi token
 /**
  * Authentication & Authorization Service (JWT + Role-Based Access Control)
  * Quản lý xác thực người dùng và phân quyền (Admin / Viewer) tích hợp SQLite Database.

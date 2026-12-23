@@ -1,3 +1,5 @@
+# Chạy: python ml_api.py — FastAPI cổng 8000, tầng 3 ML (Logistic Regression / Isolation Forest)
+# Được gọi tự động bởi index.js khi ENABLE_ML_API != 'false'
 """
 ML Prediction API Server
 ========================

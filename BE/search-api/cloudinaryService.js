@@ -1,3 +1,4 @@
+// Cloudinary Service — upload ảnh avatar qua Cloudinary API (cần env CLOUDINARY_*)
 /**
  * Cloudinary Image Upload Service (Signed HTTP API v1.1 via Node crypto + fetch)
  * Không hardcode secret: đọc từ process.env.CLOUDINARY_CLOUD_NAME / API_KEY / API_SECRET.

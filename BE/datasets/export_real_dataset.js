@@ -1,3 +1,4 @@
+// Chạy: node datasets/export_real_dataset.js — xuất toàn bộ log HDFS+BGL ra file JSON
 /**
  * Export 100% Real Logs from HDFS & BGL Datasets to real_logs_dataset.json
  */

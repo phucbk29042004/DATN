@@ -1,3 +1,4 @@
+// BGL Loader — đọc file BGL_2k.log, parse từng dòng thành object log chuẩn
 import fs from 'fs';
 import readline from 'readline';
 

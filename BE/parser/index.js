@@ -1,3 +1,4 @@
+// Parser Worker — lấy job từ BullMQ, chuẩn hóa log, phát hiện bất thường 3 tầng, ghi vào OpenSearch
 import { Worker } from 'bullmq';
 import dotenv from 'dotenv';
 import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL, PARSER_CONFIG } from '../queue/config.js';

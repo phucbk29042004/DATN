@@ -1,3 +1,4 @@
+# Chạy: python train_and_evaluate.py — huấn luyện + đánh giá mô hình ML, lưu file .pkl
 """
 ML Models — Isolation Forest & Logistic Regression
 ====================================================

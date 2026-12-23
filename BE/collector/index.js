@@ -1,3 +1,4 @@
+// Collector HTTP Server — cổng 4000, nhận log từ các dịch vụ rồi đẩy vào hàng đợi Redis/BullMQ
 import express from 'express';
 import dotenv from 'dotenv';
 import { rawLogsQueue, redisConnection } from '../queue/config.js';

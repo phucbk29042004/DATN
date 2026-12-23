@@ -1,3 +1,4 @@
+// Chạy: node BE/benchmark/pipeline_benchmark.js
 /**
  * Benchmark Script — Pipeline Ingestion & Anomaly Detection Latency Test
  * =====================================================================

@@ -1,3 +1,4 @@
+// OpenSearch Queries — truy vấn log, KPI, biểu đồ, mẫu Drain; fallback dữ liệu mẫu khi offline
 import { opensearchClient } from '../storage/opensearch.js';
 import db from '../database/sqlite.js';
 import fs from 'fs';

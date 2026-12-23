@@ -1,3 +1,4 @@
+// HDFS Loader — đọc file HDFS_2k.log, parse từng dòng thành object log chuẩn
 import fs from 'fs';
 import path from 'path';
 import readline from 'readline';

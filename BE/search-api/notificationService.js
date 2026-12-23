@@ -1,3 +1,4 @@
+// Notification Service — chuông thông báo: lưu SQLite, phát Socket.IO, đánh dấu đã đọc
 /**
  * Notification Center Service (Enterprise SRE SQLite + Socket.IO Edition)
  * Lưu trữ bền vững thông báo nghiệp vụ (phân công, tiếp nhận, ghi chú, nghiệm thu, chat)
