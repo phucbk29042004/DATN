@@ -9,6 +9,7 @@
  *   4. Anomaly Engine (3-Tier Engine)
  */
 
+import 'dotenv/config';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -19,9 +20,14 @@ const __dirname = path.dirname(__filename);
 const services = [
   { name: 'Search API', script: 'search-api/index.js', cmd: 'node' },
   { name: 'Collector', script: 'collector/index.js', cmd: 'node' },
-  { name: 'Parser Worker', script: 'parser/index.js', cmd: 'node' },
-  { name: 'Log Generator', script: 'log_generator.js', cmd: 'node' }
+  { name: 'Parser Worker', script: 'parser/index.js', cmd: 'node' }
 ];
+
+if (process.env.ENABLE_LOG_GENERATOR !== 'false') {
+  services.push({ name: 'Log Generator', script: 'log_generator.js', cmd: 'node' });
+} else {
+  console.log('[-] Log Generator đã tắt (ENABLE_LOG_GENERATOR=false)');
+}
 
 if (process.env.ENABLE_ML_API !== 'false') {
   services.push({ name: 'ML FastAPI', script: 'anomaly-engine/ml-models/ml_api.py', cmd: 'python' });

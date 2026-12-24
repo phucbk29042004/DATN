@@ -267,6 +267,7 @@ export function checkDeduplication(logEntry, channel = 'global') {
 /**
  * Gửi cảnh báo qua Discord Webhook
  */
+// P6.1 Gửi cảnh báo qua Discord Webhook (kèm Deduplication 60s)
 export async function sendDiscordAlert(logEntry) {
   if (!alertConfig.discordEnabled || !alertConfig.discordWebhookUrl) {
     return;
@@ -471,6 +472,7 @@ export function buildAlertEmailHtml(logEntry) {
 /**
  * Gửi cảnh báo qua Email (SMTP)
  */
+// P6.2 Gửi email cảnh báo HTML chống XSS qua Gmail SMTP
 export async function sendEmailAlert(logEntry) {
   if (!alertConfig.emailEnabled || !alertConfig.smtpUser || !alertConfig.smtpPass || !alertConfig.receiverEmail) {
     return;
@@ -530,6 +532,7 @@ export async function sendEmailAlert(logEntry) {
 /**
  * Điều phối phát cảnh báo song song đa kênh
  */
+// P6.3 Điều phối cảnh báo đa kênh (Discord, Gmail, FCM)
 export function dispatchAlerts(logEntry) {
   const currentMaint = getMaintenanceMode();
   if (currentMaint.enabled) {
@@ -564,6 +567,7 @@ function describeEscalated(rec) {
  * Gửi cảnh báo leo thang SLA: cả lượt kiểm tra gộp thành 1 tin Discord và 1 email.
  * @param {Object|Object[]} escalatedRecords - 1 bản ghi hoặc danh sách sự cố vừa leo thang
  */
+// P6.4 Gửi cảnh báo leo thang SLA lên P1
 export async function sendEscalationAlert(escalatedRecords) {
   const list = (Array.isArray(escalatedRecords) ? escalatedRecords : [escalatedRecords]).filter(Boolean);
   const currentMaint = getMaintenanceMode();

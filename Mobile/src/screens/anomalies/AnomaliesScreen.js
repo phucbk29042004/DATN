@@ -104,6 +104,12 @@ export default function AnomaliesScreen({ navigation, route }) {
   const [assignedUserFilter, setAssignedUserFilter] = useState('ALL');
   const [anomalies, setAnomalies] = useState([]);
   const [statusCounts, setStatusCounts] = useState(null);
+  const [assigneeCounts, setAssigneeCounts] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadedCountRef = useRef(0);
+  const lastQueryKeyRef = useRef('');
+  const requestIdRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -146,19 +152,47 @@ export default function AnomaliesScreen({ navigation, route }) {
   };
 
   // ── Fetch Anomalies List ──
-  const fetchAnomalies = useCallback(async () => {
+  // Danh sách lọc trên máy chủ (cùng nguồn với status_counts); append = tải trang kế tiếp khi cuộn
+  const assignedQuery = assignedListOnly && isAdmin ? 'any' : (assignedToMeOnly && !isAdmin ? 'me' : '');
+  const statusQuery = assignedQuery ? 'ALL' : filter;
+  const fetchAnomalies = useCallback(async ({ append = false } = {}) => {
+    const queryKey = `${statusQuery}|${assignedQuery}|${envFilter}`;
+    const sameQuery = lastQueryKeyRef.current === queryKey;
+    lastQueryKeyRef.current = queryKey;
+    const offset = append && sameQuery ? loadedCountRef.current : 0;
+    // Làm mới định kỳ giữ nguyên số dòng đã tải để danh sách không bị cắt khi đang cuộn
+    const size = append ? 50 : (sameQuery ? Math.min(200, Math.max(50, loadedCountRef.current)) : 50);
+    let qs = `?status=${encodeURIComponent(statusQuery)}&size=${size}&offset=${offset}`;
+    if (assignedQuery) qs += `&assigned=${assignedQuery}`;
+    if (envFilter && envFilter !== 'ALL') qs += `&environment=${encodeURIComponent(envFilter)}`;
+    const reqId = ++requestIdRef.current;
+    if (append) setLoadingMore(true);
     try {
-      const qs = envFilter && envFilter !== 'ALL' ? `?environment=${encodeURIComponent(envFilter)}` : '';
       const data = await apiClient(`/anomalies${qs}`);
-      setAnomalies(data?.anomalies || []);
+      if (reqId !== requestIdRef.current) return;
+      const pageItems = data?.anomalies || [];
+      if (append) {
+        setAnomalies((prev) => {
+          const seen = new Set(prev.map((a) => a.id || a.hash_id));
+          return [...prev, ...pageItems.filter((a) => !seen.has(a.id || a.hash_id))];
+        });
+      } else {
+        setAnomalies(pageItems);
+      }
+      loadedCountRef.current = offset + pageItems.length;
+      setHasMore(Boolean(data?.has_more));
       setStatusCounts(data?.status_counts || null);
+      setAssigneeCounts(data?.assignee_counts || null);
     } catch (err) {
       console.warn('Lỗi tải danh sách sự cố:', err);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
     }
-  }, [envFilter]);
+  }, [envFilter, statusQuery, assignedQuery]);
 
   // ── Fetch Analytics Data ──
   const fetchAnalytics = useCallback(async (isUserAction = false) => {
@@ -217,8 +251,8 @@ export default function AnomaliesScreen({ navigation, route }) {
     const unsubscribers = [
       onLogBatch((batch) => {
         const incoming = batch.filter((logEntry) =>
-          // Cùng luật với REST và Web: bất thường hoặc điểm ≥ 0.5
-          (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.5) &&
+          // Cùng luật với REST và Web: bất thường hoặc điểm ≥ 0.75
+          (logEntry.is_anomaly || (logEntry.anomaly_score ?? 0) >= 0.75) &&
           (envFilter === 'ALL' || logEntry.environment === envFilter)
         );
         if (incoming.length === 0) return;
@@ -298,6 +332,8 @@ export default function AnomaliesScreen({ navigation, route }) {
         )
       );
       Alert.alert('Thành công', `Đã cập nhật trạng thái sự cố sang: ${STATUS_NAMES_VI[newStatus] || newStatus}`);
+      // Lấy lại số đếm theo trạng thái và vị trí sự cố trong bộ lọc từ máy chủ
+      fetchAnomalies();
     } catch (err) {
       Alert.alert('Lỗi cập nhật', err.message);
     }
@@ -631,7 +667,9 @@ export default function AnomaliesScreen({ navigation, route }) {
 
           {isAdmin && assignedListOnly && (
             (() => {
-              const assignedUsers = [...new Set(anomalies.map((a) => a.assigned_to).filter(Boolean))];
+              const assignedUsers = assigneeCounts
+                ? Object.keys(assigneeCounts)
+                : [...new Set(anomalies.map((a) => a.assigned_to).filter(Boolean))];
               if (assignedUsers.length === 0) return null;
               return (
                 <ScrollView
@@ -655,7 +693,7 @@ export default function AnomaliesScreen({ navigation, route }) {
                     </Text>
                   </TouchableOpacity>
                   {assignedUsers.map((u) => {
-                    const cnt = anomalies.filter((a) => a.assigned_to === u).length;
+                    const cnt = assigneeCounts ? assigneeCounts[u] : anomalies.filter((a) => a.assigned_to === u).length;
                     const active = assignedUserFilter === u;
                     return (
                       <TouchableOpacity
@@ -707,6 +745,13 @@ export default function AnomaliesScreen({ navigation, route }) {
               contentContainerStyle={{ paddingVertical: 8, paddingBottom: 110 }}
               refreshing={refreshing}
               onRefresh={onRefreshList}
+              onEndReachedThreshold={0.4}
+              onEndReached={() => {
+                if (hasMore && !loadingMore && !loading) fetchAnomalies({ append: true });
+              }}
+              ListFooterComponent={loadingMore ? (
+                <ActivityIndicator style={{ marginVertical: 12 }} color={colors.primary} />
+              ) : null}
             />
           )}
         </>

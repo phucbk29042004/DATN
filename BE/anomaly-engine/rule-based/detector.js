@@ -16,6 +16,7 @@ const MALICIOUS_PATTERNS = [
   { tag: 'SECURITY_PATH_TRAVERSAL', regex: /(?:\.\.\/|\.\.\\){2,}/i, score: 0.88 }
 ];
 
+// P4.3 Tầng 1: Quét payload tấn công mạng (XSS, SQLi, CMDi, Log4Shell)
 export function detectMaliciousPayload(message) {
   const text = String(message || '');
   if (!text) return { matched: false };
@@ -101,6 +102,7 @@ const ALERT_LEVELS = new Set(['ERROR', 'FATAL', 'CRITICAL']);
  * @param {number} options.windowMs        - Kích thước time window (ms) cho việc đếm tần suất (mặc định 60000 = 1 phút)
  * @returns {Object} Kết quả phân tích: { isAnomaly, reasons, stats }
  */
+// P4.4 Tầng 1: Phát hiện bất thường theo từ khóa & luật nghiệp vụ
 export function detectRuleBased(logs, { errorThreshold = 10, windowMs = 60_000 } = {}) {
   const reasons = [];
   const stats = {
@@ -152,6 +154,18 @@ export function detectRuleBased(logs, { errorThreshold = 10, windowMs = 60_000 }
     reasons,
     stats
   };
+}
+
+/**
+ * Log FATAL luôn là bất thường khi chạy realtime (điểm 0.8, vượt ngưỡng sự cố 0.75), không phụ thuộc lô có bị phát hiện hay không.
+ * Tách riêng khỏi checkLogLineSingle để chỉ số đánh giá tầng luật trong benchmark không đổi.
+ */
+export function markFatalAsAnomaly(log) {
+  if (!log || String(log.level || '').toUpperCase() !== 'FATAL') return log;
+  log.is_anomaly = true;
+  log.rule_triggered = log.rule_triggered || 'LEVEL_FATAL';
+  log.anomaly_score = Math.max(Number(log.anomaly_score) || 0, 0.8);
+  return log;
 }
 
 /**

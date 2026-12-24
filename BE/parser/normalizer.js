@@ -48,6 +48,7 @@ export function normalizeEnvironment(raw, fallback = 'production') {
   return ENV_ALIASES.get(key) || null;
 }
 
+// P3.1 Che dữ liệu nhạy cảm (Bearer, password, api_key -> ***REDACTED***)
 export function maskSensitiveData(input) {
   if (input === null || input === undefined) return '';
   return String(input)
@@ -97,6 +98,7 @@ function sanitizeAttributes(obj, depth = 0) {
 /**
  * Làm sạch toàn bộ bản ghi log trước khi phân tích bất thường & lưu vào OpenSearch.
  */
+// P3.2 Lọc ký tự độc hại chống Log Injection (CRLF/ANSI) & che secret
 export function sanitizeLogEntry(logEntry) {
   if (!logEntry || typeof logEntry !== 'object') return logEntry;
   const msgResult = sanitizeLogMessage(logEntry.message || '');
@@ -280,6 +282,7 @@ export function parseSyslog(rawLine, defaultService = 'syslog') {
 /**
  * Universal Log Parser Router
  */
+// P3.3 Chuẩn hóa log đa định dạng (JSON, Nginx, Syslog)
 export function parseLog(payload, defaultService = 'unknown', defaultEnvironment = 'production') {
   if (!payload) return null;
 

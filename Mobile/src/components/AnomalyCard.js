@@ -131,7 +131,10 @@ function AnomalyCard({ item, isAdmin = false, onUpdateStatus, onAddNote, onPress
 
       {/* Timestamp */}
       <Text style={[styles.timeText, { color: colors.textMuted }]}>
-        {item.timestamp ? new Date(item.timestamp).toLocaleString('vi-VN') : '—'}
+        {occCount > 1 && item.last_seen
+          // Sự cố gom nhiều log: hiện lần lặp gần nhất cho khớp tab Tìm kiếm log
+          ? `Lần cuối ${new Date(item.last_seen).toLocaleString('vi-VN')} · từ ${new Date(item.first_seen || item.timestamp).toLocaleString('vi-VN')}`
+          : (item.timestamp ? new Date(item.timestamp).toLocaleString('vi-VN') : '—')}
       </Text>
 
       {/* Actions Row (Căn ngang chuẩn chỉnh) */}

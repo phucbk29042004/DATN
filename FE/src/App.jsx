@@ -354,6 +354,15 @@ export default function App() {
 
   // ── Incident Lifecycle & Maintenance State ──
   const [anomalyStatusFilter, setAnomalyStatusFilter] = useState('ALL');
+  const [anomalyLoadingMore, setAnomalyLoadingMore] = useState(false);
+  const anomalyQuery = {
+    status: (assignedListOnly || assignedToMeOnly) ? 'ALL' : anomalyStatusFilter,
+    assigned: assignedListOnly ? 'any' : (assignedToMeOnly ? 'me' : null)
+  };
+  const anomalyQueryRef = useRef(anomalyQuery);
+  anomalyQueryRef.current = anomalyQuery;
+  const anomalyNextOffsetRef = useRef(0);
+  const anomalyRequestIdRef = useRef(0);
   const [noteModalAnomaly, setNoteModalAnomaly] = useState(null);
   const [maintenanceState, setMaintenanceState] = useState({ enabled: false, until: null, reason: '' });
   const [newKeywordInput, setNewKeywordInput] = useState('');
@@ -502,7 +511,9 @@ export default function App() {
       if (found) {
         setNoteModalAnomaly(found);
       } else {
-        const refreshed = await fetchAnomalies();
+        const refreshed = await fetchAnomalies({
+          query: { status: 'ALL', assigned: meta.filterAssignedToMe && currentUser?.role === 'viewer' ? 'me' : null }
+        });
         const foundLater = (refreshed?.anomalies || []).find(a => (a.id || a.hash_id) === meta.incidentId);
         if (foundLater) {
           setNoteModalAnomaly(foundLater);
@@ -617,6 +628,8 @@ export default function App() {
             : (isVi ? 'Đã tiếp nhận xử lý sự cố' : 'Incident acknowledged'),
           'success'
         );
+        // Số đếm theo trạng thái và vị trí sự cố trong bộ lọc lấy lại từ máy chủ
+        fetchAnomalies();
         return true;
       } else {
         throw new Error(data.error || (isVi ? 'Không thể cập nhật trạng thái' : 'Failed to update status'));
@@ -676,6 +689,7 @@ export default function App() {
           : (isVi ? 'Đã gỡ phân công sự cố' : 'Incident unassigned'),
         'success'
       );
+      fetchAnomalies();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -1184,9 +1198,9 @@ export default function App() {
         setRealtimeLogs(prev => [log, ...prev].slice(0, 200));
       }
 
-      // Cùng luật với danh sách REST (/anomalies?threshold=0.5): log ERROR điểm thấp không vào danh sách sự cố
+      // Cùng ngưỡng tạo sự cố (0.75 = ít nhất 1 tầng đã xác nhận): log điểm thấp không vào danh sách sự cố
       const logScore = Number(log.anomaly_score ?? log.anomalyScore ?? 0) || 0;
-      const isAnomaly = Boolean(log.is_anomaly) || logScore >= 0.5;
+      const isAnomaly = Boolean(log.is_anomaly) || logScore >= 0.75;
       // KPI "bất thường 1h" của máy chủ đếm điểm ≥ 0.7
       const countsAsKpiAnomaly = logScore >= 0.7;
       const isFatal = log.level === 'FATAL';
@@ -1207,6 +1221,7 @@ export default function App() {
               const merged = {
                 ...current,
                 occurrence_count: log.occurrence_count ?? current.occurrence_count,
+                last_seen: log.timestamp || current.last_seen,
                 related_log_ids: Array.isArray(log.related_log_ids) ? log.related_log_ids : current.related_log_ids,
                 incident_priority: log.incident_priority || current.incident_priority
               };
@@ -1433,24 +1448,52 @@ export default function App() {
   }, [currentUser?.username, fetchKpiStats, fetchStats, fetchMaintenance, fetchPipelineHealth]);
 
   // ── Fetch Anomalies (khi chuyển tab) ────────────────────────────────────
-  const fetchAnomalies = useCallback(async () => {
-    setAnomalyLoading(true);
+  // Danh sách lọc ngay trên máy chủ (cùng nguồn với status_counts); append = tải trang kế tiếp
+  const fetchAnomalies = useCallback(async ({ query, append = false } = {}) => {
+    const q = query || anomalyQueryRef.current;
+    const offset = append ? anomalyNextOffsetRef.current : 0;
+    const reqId = ++anomalyRequestIdRef.current;
+    if (append) setAnomalyLoadingMore(true); else setAnomalyLoading(true);
     try {
-      const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-      const to = new Date().toISOString();
-      const res = await fetch(`${API_BASE}/anomalies?from=${from}&to=${to}&threshold=0.5&size=50`, { headers: authHeaders() });
+      const params = new URLSearchParams({ status: q.status || 'ALL', size: '50', offset: String(offset) });
+      if (q.assigned) params.set('assigned', q.assigned);
+      const res = await fetch(`${API_BASE}/anomalies?${params.toString()}`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await safeParseJson(res, isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Failed to load anomaly events');
-      setAnomalies(data);
+      if (reqId !== anomalyRequestIdRef.current) return data;
+      const pageItems = Array.isArray(data?.anomalies) ? data.anomalies : [];
+      anomalyNextOffsetRef.current = offset + pageItems.length;
+      if (append) {
+        setAnomalies(prev => {
+          const existing = prev?.anomalies || [];
+          const seen = new Set(existing.map(a => a.id || a.hash_id));
+          return { ...data, anomalies: [...existing, ...pageItems.filter(a => !seen.has(a.id || a.hash_id))] };
+        });
+      } else {
+        setAnomalies(data);
+      }
       return data;
     } catch (err) {
+      if (reqId !== anomalyRequestIdRef.current) return null;
       addToast(isVi ? 'Không thể tải dữ liệu sự kiện bất thường' : 'Unable to load anomaly events', 'error');
-      setAnomalies({ total: 0, anomalies: [] });
+      if (!append) setAnomalies({ total: 0, anomalies: [] });
       return null;
     } finally {
-      setAnomalyLoading(false);
+      if (reqId === anomalyRequestIdRef.current) {
+        setAnomalyLoading(false);
+        setAnomalyLoadingMore(false);
+      }
     }
   }, [addToast, isVi]);
+
+  // Đổi bộ lọc thì tải lại trang đầu từ máy chủ
+  const anomalyFilterKey = `${anomalyQuery.status}|${anomalyQuery.assigned || ''}`;
+  const prevAnomalyFilterKeyRef = useRef(anomalyFilterKey);
+  useEffect(() => {
+    if (prevAnomalyFilterKeyRef.current === anomalyFilterKey) return;
+    prevAnomalyFilterKeyRef.current = anomalyFilterKey;
+    if (activeTab === 'anomalies') fetchAnomalies();
+  }, [anomalyFilterKey, activeTab, fetchAnomalies]);
 
   // ── Fetch Analytics (cho sub-tab charts) ─────────────────────────────────
   const fetchAnalytics = useCallback(async (showToast = false) => {
@@ -2979,7 +3022,10 @@ export default function App() {
                 {/* Thanh lọc phụ theo từng người phụ trách khi Admin đang mở Danh sách log đã gán */}
                 {currentUser?.role === 'admin' && assignedListOnly && anomalies?.anomalies && (
                   (() => {
-                    const assignedUsers = [...new Set(anomalies.anomalies.map(a => a.assigned_to).filter(Boolean))];
+                    const serverAssigneeCounts = anomalies.assignee_counts && typeof anomalies.assignee_counts === 'object' ? anomalies.assignee_counts : null;
+                    const assignedUsers = serverAssigneeCounts
+                      ? Object.keys(serverAssigneeCounts)
+                      : [...new Set(anomalies.anomalies.map(a => a.assigned_to).filter(Boolean))];
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-color)' }}>
                         <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
@@ -2993,7 +3039,9 @@ export default function App() {
                           <span>{isVi ? 'Tất cả nhân sự' : 'All members'}</span>
                         </button>
                         {assignedUsers.map(u => {
-                          const cnt = anomalies.anomalies.filter(a => a.assigned_to === u).length;
+                          const cnt = serverAssigneeCounts
+                            ? serverAssigneeCounts[u]
+                            : anomalies.anomalies.filter(a => a.assigned_to === u).length;
                           return (
                             <button
                               key={u}
@@ -3039,6 +3087,11 @@ export default function App() {
                           const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
                           if (scrollTop + clientHeight >= scrollHeight - 35) {
                             setVisibleAnomalyCount(prev => Math.min(prev + 10, filteredAnomalies.length));
+                            // Đã hiện hết phần đang tải mà máy chủ còn dữ liệu thì tải trang kế
+                            if (visibleAnomalyCount >= filteredAnomalies.length && anomalies?.has_more && !anomalyLoadingMore) {
+                              setVisibleAnomalyCount(prev => prev + 50);
+                              fetchAnomalies({ append: true });
+                            }
                           }
                         }}
                       >
@@ -3072,7 +3125,15 @@ export default function App() {
                                 return (
                                   <tr key={`anomaly-${a.id || a.hash_id || 'item'}-${idx}`} className="clickable-row" onClick={() => setSelectedLog(a)}>
                                     <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                      {formatDateTimeByLang(a.timestamp, lang)}
+                                      {(a.occurrence_count || 1) > 1 && a.last_seen ? (
+                                        <>
+                                          {/* Sự cố gom nhiều log: hiện lần lặp gần nhất cho khớp tab Tìm kiếm log */}
+                                          <div title={isVi ? 'Lần lặp gần nhất' : 'Last occurrence'}>{formatDateTimeByLang(a.last_seen, lang)}</div>
+                                          <div style={{ fontSize: '0.72rem', opacity: 0.8 }}>
+                                            {isVi ? 'từ ' : 'since '}{formatDateTimeByLang(a.first_seen || a.timestamp, lang)}
+                                          </div>
+                                        </>
+                                      ) : formatDateTimeByLang(a.timestamp, lang)}
                                     </td>
                                     <td>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
@@ -3202,13 +3263,21 @@ export default function App() {
                             )}
                           </tbody>
                         </table>
-                        {filteredAnomalies.length > 10 && (
-                          <div style={{ textAlign: 'center', padding: '0.65rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            {isVi
-                              ? `Đang hiển thị ${Math.min(visibleAnomalyCount, filteredAnomalies.length)} / ${filteredAnomalies.length} sự cố (Cuộn xuống để xem thêm)`
-                              : `Showing ${Math.min(visibleAnomalyCount, filteredAnomalies.length)} / ${filteredAnomalies.length} incidents (Scroll down to load more)`}
-                          </div>
-                        )}
+                        {(filteredAnomalies.length > 10 || anomalies?.has_more) && (() => {
+                          const shown = Math.min(visibleAnomalyCount, filteredAnomalies.length);
+                          const totalForFilter = typeof anomalies?.total === 'number' && anomalies?.has_more !== undefined
+                            ? Math.max(anomalies.total, filteredAnomalies.length)
+                            : filteredAnomalies.length;
+                          return (
+                            <div style={{ textAlign: 'center', padding: '0.65rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                              {anomalyLoadingMore
+                                ? (isVi ? 'Đang tải thêm sự cố...' : 'Loading more incidents...')
+                                : isVi
+                                  ? `Đang hiển thị ${formatNumberByLang(shown, lang)} / ${formatNumberByLang(totalForFilter, lang)} sự cố${shown < totalForFilter ? ' (Cuộn xuống để xem thêm)' : ''}`
+                                  : `Showing ${formatNumberByLang(shown, lang)} / ${formatNumberByLang(totalForFilter, lang)} incidents${shown < totalForFilter ? ' (Scroll down to load more)' : ''}`}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })()

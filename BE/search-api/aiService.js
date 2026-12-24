@@ -247,6 +247,7 @@ async function callAI(messages, image = null) {
  * Đọc trực tiếp dữ liệu sự cố đã phân công / có tương tác từ SQLite + OpenSearch
  * để AI Chatbot trả lời chính xác câu hỏi nghiệp vụ theo từng role.
  */
+// P7.1 Tạo ngữ cảnh sự cố thật từ SQLite để chống AI bịa (Grounding)
 export async function buildLiveIncidentAiContext(user = null) {
   try {
     const users = db.prepare('SELECT ten_dang_nhap, ten_hien_thi, vai_tro FROM nguoi_dung').all();
@@ -380,6 +381,7 @@ export async function buildServerStatsAiContext(user = null) {
   return lines.join('\n');
 }
 
+// P7.2 Trò chuyện & hỏi đáp AI Copilot (Groq / Gemini Vision, che secret)
 export async function chatWithAI(userMessages, systemContext = '', image = null, user = null) {
   const [serverStats, liveDbContext] = await Promise.all([
     buildServerStatsAiContext(user).catch(() => ''),
@@ -408,6 +410,7 @@ export async function chatWithAI(userMessages, systemContext = '', image = null,
  * Phân tích nguyên nhân 1 dòng log cụ thể
  * @param {Object} logEntry - {message, level, service, anomaly_score, rule_triggered, timestamp, ...}
  */
+// P7.3 Phân tích nguyên nhân gốc rễ 1 dòng log (RCA)
 export async function explainLog(logEntry) {
   const score = ((logEntry.anomaly_score ?? logEntry.anomalyScore ?? 0) * 100).toFixed(0);
   const safeService = sanitizeAiPayloadText(logEntry.service || logEntry.service_name || 'Không rõ');

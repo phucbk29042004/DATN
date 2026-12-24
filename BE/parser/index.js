@@ -5,7 +5,7 @@ import { redisConnection, LOG_QUEUE_NAME, redisPub, REALTIME_LOG_CHANNEL, PARSER
 import { parseLog, sanitizeLogEntry } from './normalizer.js';
 import { createBatchBuffer } from './batchBuffer.js';
 import { bulkIndexLogs } from '../storage/opensearch.js';
-import { checkLogLineSingle, refreshDynamicKeywords } from '../anomaly-engine/rule-based/detector.js';
+import { checkLogLineSingle, markFatalAsAnomaly, refreshDynamicKeywords } from '../anomaly-engine/rule-based/detector.js';
 import { runAnomalyDetection, computeHybridAnomalyScore } from '../anomaly-engine/index.js';
 import { createErrorRateTracker } from '../anomaly-engine/statistical/detector.js';
 
@@ -123,6 +123,8 @@ export const logParserWorker = new Worker(
         normalizedLog.security_threat = ruleCheck.security_tag;
       }
     }
+    // Log Nghiêm trọng không có từ khóa nguy hiểm vẫn phải thành sự cố (trước đây chỉ có điểm khi cả lô bị phát hiện)
+    markFatalAsAnomaly(normalizedLog);
 
     // 3. Đưa vào buffer và chờ lô được lưu xong — job chỉ hoàn thành khi log đã nằm trong OpenSearch/SQLite
     try {

@@ -80,6 +80,7 @@ async function enqueueWithTimeout(queueObj, fn) {
 }
 
 // Single log ingestion endpoint
+// P2.1 Tiếp nhận 1 dòng log qua HTTP POST (kèm fallback Redis -> SQLite 202)
 app.post('/api/v1/logs', async (req, res) => {
   try {
     const logData = req.body;
@@ -121,6 +122,7 @@ app.post('/api/v1/logs', async (req, res) => {
 });
 
 // Batch log ingestion endpoint (dành cho tải cao / agent gửi theo lô)
+// P2.2 Tiếp nhận lô nhiều dòng log qua HTTP POST (/batch)
 app.post('/api/v1/logs/batch', async (req, res) => {
   try {
     const { logs } = req.body;

@@ -120,6 +120,7 @@ async function callMlPredict(vector) {
  * Tính điểm bất thường tổng hợp 3 tầng:
  *   S_hybrid = min(1, max(S_rule, 0.35*S_rule + 0.25*S_stat + 0.40*S_ml, S_ml))
  */
+// P4.1 Công thức tổng hợp điểm bất thường Hybrid 3 tầng
 export function computeHybridAnomalyScore({ ruleScore = 0, statScore = 0, mlScore = 0 } = {}) {
   const r = Math.max(0, Math.min(1, Number(ruleScore) || 0));
   const s = Math.max(0, Math.min(1, Number(statScore) || 0));
@@ -139,6 +140,7 @@ export function computeHybridAnomalyScore({ ruleScore = 0, statScore = 0, mlScor
  * @param {number} options.zThreshold  - Ngưỡng Z-Score (mặc định 2.5)
  * @param {Object} options.errorRate   - Kết quả createErrorRateTracker().record() khi chạy realtime (thay cho thống kê trong lô)
  */
+// P4.2 Điều phối phát hiện bất thường 3 tầng (Rule -> Z-Score -> ML)
 export async function runAnomalyDetection(logs, {
   service = 'unknown',
   errorThreshold = 10,

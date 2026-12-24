@@ -1,140 +1,179 @@
-# Graph Report - DATN  (2026-12-20)
+# Graph Report - DATN  (2026-12-23)
 
 ## Corpus Check
-- 111 files · ~716,352 words
+- 111 files · ~719,122 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 20 file(s) not represented in the graph (top: .pkl 4, (none) 3, .log 3)
 
 ## Summary
-- 500 nodes · 1201 edges · 18 communities (14 shown, 4 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 10 edges (avg confidence: 0.85)
+- 666 nodes · 1589 edges · 22 communities
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 27 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `122d552f`
+- Built from commit: `998eb7f0`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- broadcastNewLog
+- anomaly-engine/index.js
+- ml_api.py
 - authService.js
+- parser/index.js
 - App.jsx
+- DrainParser
 - incidentService.js
+- hdfs/generate_vectors.js
 - search-api/index.js
 - opensearchQueries.js
 - expo
-- restoreDatabaseFromBackup
+- notificationService.js
+- pushService.js
 - sqlite.js
-- aiService.js
+- bglLoader.js
+- log_generator.js
+- full_evaluation.js
 - api_security.test.js
-- parser/index.js
-- anomaly-engine/index.js
+- rule-based/detector.js
+- statistical/detector.js
+- aiService.js
 - AnomaliesScreen.js
 
 ## God Nodes (most connected - your core abstractions)
-1. `App()` - 23 edges
+1. `App()` - 24 edges
 2. `ghiNhatKyHeThong()` - 18 edges
-3. `normalizeEnvironment()` - 16 edges
-4. `CronTab()` - 15 edges
-5. `expo` - 12 edges
-6. `sendEmailAlert()` - 11 edges
-7. `resolveEnvFilter()` - 11 edges
-8. `CustomSelect()` - 11 edges
-9. `UsersTab()` - 11 edges
-10. `useAuth()` - 11 edges
+3. `normalizeEnvironment()` - 17 edges
+4. `parseLog()` - 14 edges
+5. `CronTab()` - 14 edges
+6. `DrainParser` - 13 edges
+7. `runFullEvaluation()` - 13 edges
+8. `useAuth()` - 13 edges
+9. `expo` - 12 edges
+10. `runAnomalyDetection()` - 11 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `saveBatch()` --calls--> `runAnomalyDetection()`  [EXTRACTED]
-  BE/parser/index.js → BE/anomaly-engine/index.js
-- `logParserWorker` --calls--> `checkLogLineSingle()`  [EXTRACTED]
-  BE/parser/index.js → BE/anomaly-engine/rule-based/detector.js
-- `persistFallbackLogs()` --calls--> `luuLogDuPhong()`  [EXTRACTED]
-  BE/collector/index.js → BE/database/sqlite.js
-- `setMaintenanceMode()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
-  BE/search-api/alertService.js → BE/database/sqlite.js
-- `changePassword()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
-  BE/search-api/authService.js → BE/database/sqlite.js
+- `buildIncidentGroupKey()` --calls--> `normalizeEnvironment()`  [EXTRACTED]
+  BE/search-api/incidentService.js → BE/parser/normalizer.js
+- `serializeSnapshot()` --calls--> `normalizeEnvironment()`  [EXTRACTED]
+  BE/search-api/incidentService.js → BE/parser/normalizer.js
+- `updateIncidentStatus()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
+  BE/search-api/incidentService.js → BE/database/sqlite.js
+- `addIncidentNote()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
+  BE/search-api/incidentService.js → BE/database/sqlite.js
+- `assignIncident()` --calls--> `ghiNhatKyHeThong()`  [EXTRACTED]
+  BE/search-api/incidentService.js → BE/database/sqlite.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (18 total, 4 thin omitted)
+## Communities (22 total, 0 thin omitted)
 
-### Community 0 - "broadcastNewLog"
-Cohesion: 0.40
-Nodes (5): broadcastNewLog(), getRealLogsPool(), startCloudLogStreamer(), incrementDynamicTotalLogs(), recordRuntimeAnomaly()
+### Community 0 - "anomaly-engine/index.js"
+Cohesion: 0.20
+Nodes (13): callMlPredict(), __dirname, DRAIN_WORKER_PATH, exportVectorsForML(), __filename, FROZEN_VOCAB_PATH, loadFrozenVocab(), ML_API_TIMEOUT_MS (+5 more)
+
+### Community 1 - "ml_api.py"
+Cohesion: 0.07
+Nodes (12): health(), lifespan(), _load_models(), predict(), PredictRequest, PredictResponse, reload_model(), _build_report() (+4 more)
 
 ### Community 2 - "authService.js"
-Cohesion: 0.15
-Nodes (17): db, authenticateToken(), changePassword(), createUser(), deleteUser(), getUserProfileById(), JWT_SECRET, listChatDirectory() (+9 more)
+Cohesion: 0.19
+Nodes (17): ghiNhatKyHeThong(), authenticateToken(), changePassword(), createUser(), deleteUser(), getUserProfileById(), JWT_SECRET, listChatDirectory() (+9 more)
+
+### Community 3 - "parser/index.js"
+Cohesion: 0.08
+Nodes (35): computeHybridAnomalyScore(), refreshDynamicKeywords(), danhDauLogDuPhongDaDongBo(), layLogDuPhongChuaDongBo(), luuLogDuPhong(), createBatchBuffer(), add(), flush() (+27 more)
 
 ### Community 4 - "App.jsx"
-Cohesion: 0.07
-Nodes (51): App(), getServiceHealth(), KpiSkeleton(), LEVEL_COLORS, Skeleton(), ToastContainer(), toLocalDatetimeInputString(), useToast() (+43 more)
+Cohesion: 0.06
+Nodes (53): App(), getServiceHealth(), KpiSkeleton(), LEVEL_COLORS, Skeleton(), ToastContainer(), toLocalDatetimeInputString(), useToast() (+45 more)
 
-### Community 7 - "incidentService.js"
-Cohesion: 0.28
-Nodes (15): ghiNhatKyHeThong(), addIncidentNote(), assignIncident(), backfillIncidentSnapshot(), buildIncidentGroupKey(), correlateAnomalyToIncident(), enrichAnomaliesWithIncidentState(), getIncidentState() (+7 more)
+### Community 5 - "DrainParser"
+Cohesion: 0.19
+Nodes (9): DrainParser, LogCluster, mergeTemplates(), similarity(), tokenize(), fitDrain(), calculatePercentiles(), generateMockLogs() (+1 more)
+
+### Community 6 - "incidentService.js"
+Cohesion: 0.25
+Nodes (16): addIncidentNote(), assignIncident(), backfillIncidentSnapshot(), buildIncidentGroupKey(), checkAndEscalateOverdueIncidents(), correlateAnomalyToIncident(), enrichAnomaliesWithIncidentState(), getIncidentState() (+8 more)
+
+### Community 7 - "hdfs/generate_vectors.js"
+Cohesion: 0.27
+Nodes (9): __dirname, LABEL_FILE, LOG_FILE, main(), OUT_FILE, buildHdfsSequences(), loadHdfsDataset(), loadHdfsLabels() (+1 more)
 
 ### Community 8 - "search-api/index.js"
-Cohesion: 0.05
-Nodes (15): aiLimiter, allowedOrigins, app, AUDIT_ACTION_TEXT_VI, authLimiter, corsOptions, currentFile, __dirname (+7 more)
+Cohesion: 0.07
+Nodes (26): getIncidentStatusCounts(), aiLimiter, allowedOrigins, app, AUDIT_ACTION_TEXT_VI, authLimiter, broadcastNewLog(), corsOptions (+18 more)
 
 ### Community 9 - "opensearchQueries.js"
-Cohesion: 0.18
-Nodes (28): buildTemplatesFromLogs(), __dirname, extractDrainTemplate(), fallbackAnomalyAnalytics(), fallbackDrainTemplates(), fallbackKpiStats(), fallbackLogStats(), fallbackRecentAnomalies() (+20 more)
+Cohesion: 0.17
+Nodes (30): buildServerStatsAiContext(), buildTemplatesFromLogs(), __dirname, extractDrainTemplate(), fallbackAnomalyAnalytics(), fallbackDrainTemplates(), fallbackKpiStats(), fallbackLogStats() (+22 more)
 
 ### Community 10 - "expo"
 Cohesion: 0.09
 Nodes (21): backgroundColor, adaptiveIcon, googleServicesFile, package, projectId, expo, android, extra (+13 more)
 
-### Community 11 - "restoreDatabaseFromBackup"
-Cohesion: 0.67
-Nodes (3): createDatabaseBackup(), resolveBackupFilePath(), restoreDatabaseFromBackup()
+### Community 11 - "notificationService.js"
+Cohesion: 0.22
+Nodes (10): db, notifyChatRecipients(), clearAllNotifications(), createAndEmitNotifications(), deleteNotificationById(), formatNotificationRow(), getUsernamesByRole(), listNotificationsForUser() (+2 more)
+
+### Community 12 - "pushService.js"
+Cohesion: 0.05
+Nodes (43): calcStats(), __dirname, runE2EAndFaultBenchmark(), testDbPath, __dirname, tempDbPath, TEST_CASES, getPushTokens() (+35 more)
 
 ### Community 13 - "sqlite.js"
-Cohesion: 0.11
-Nodes (24): BACKUP_DIR, danhDauLogDuPhongDaDongBo(), DATA_DIR, dbDir, __dirname, ensureSchemaMigrations(), __filename, initDatabase() (+16 more)
+Cohesion: 0.13
+Nodes (17): BACKUP_DIR, createDatabaseBackup(), DATA_DIR, dbDir, __dirname, ensureSchemaMigrations(), __filename, initDatabase() (+9 more)
 
-### Community 15 - "aiService.js"
-Cohesion: 0.18
-Nodes (19): maskSensitiveData(), sanitizeLogMessage(), buildLiveIncidentAiContext(), buildServerStatsAiContext(), callAI(), callGemini(), callGroq(), chatWithAI() (+11 more)
+### Community 14 - "bglLoader.js"
+Cohesion: 0.47
+Nodes (4): buildBglTimeWindows(), loadBglDataset(), parseBglLogFile(), main()
+
+### Community 15 - "log_generator.js"
+Cohesion: 0.33
+Nodes (5): generateRandomBatch(), LEVELS, MESSAGES, sendLogsToCollector(), SERVICES
+
+### Community 16 - "full_evaluation.js"
+Cohesion: 0.17
+Nodes (15): BGL_LOG, BGL_STRUCTURED, calculateMetrics(), calculatePercentiles(), __dirname, evaluateDrainQuality(), generateMockLogs(), HDFS_LABEL (+7 more)
 
 ### Community 17 - "api_security.test.js"
-Cohesion: 0.07
-Nodes (44): ghiLichSuCron(), alertConfig, alertDeduplicationMap, alertThrottleState, buildAlertEmailHtml(), canSendChannelAlert(), canSendFatalAlert(), checkDeduplication() (+36 more)
-
-### Community 20 - "parser/index.js"
 Cohesion: 0.08
-Nodes (35): computeHybridAnomalyScore(), refreshDynamicKeywords(), app, persistFallbackLogs(), VALID_LEVELS, validateLogPayload(), errorRateTracker, logBuffer (+27 more)
+Nodes (43): ghiLichSuCron(), alertConfig, alertDeduplicationMap, alertThrottleState, buildAlertEmailHtml(), canSendChannelAlert(), canSendFatalAlert(), checkDeduplication() (+35 more)
 
-### Community 31 - "anomaly-engine/index.js"
-Cohesion: 0.08
-Nodes (26): callMlPredict(), __dirname, DRAIN_WORKER_PATH, __filename, FROZEN_VOCAB_PATH, loadFrozenVocab(), ML_API_TIMEOUT_MS, runAnomalyDetection() (+18 more)
+### Community 18 - "rule-based/detector.js"
+Cohesion: 0.26
+Nodes (11): ALERT_LEVELS, cachedDynamicKeywords, checkLogLineSingle(), CRITICAL_KEYWORDS, detectMaliciousPayload(), detectRuleBased(), getEffectiveKeywords(), keywordRegexCache (+3 more)
+
+### Community 19 - "statistical/detector.js"
+Cohesion: 0.50
+Nodes (7): buildTimeSeries(), createErrorRateTracker(), detectMovingAverage(), detectStatistical(), detectZScore(), mean(), stdDev()
+
+### Community 20 - "aiService.js"
+Cohesion: 0.11
+Nodes (33): app, persistFallbackLogs(), VALID_LEVELS, validateLogPayload(), logParserWorker, ENV_ALIASES, generateLogHashId(), LEVEL_ALIASES (+25 more)
 
 ### Community 37 - "AnomaliesScreen.js"
 Cohesion: 0.05
-Nodes (48): getCacheKey(), LEVEL_LABELS_VI, readThreadCache(), resolveThreadKey(), SreMessengerModal(), styles, writeThreadCache(), AuthContext (+40 more)
+Nodes (51): AnomalyCard(), LEVEL_LABELS_VI, styles, getCacheKey(), LEVEL_LABELS_VI, readThreadCache(), resolveThreadKey(), SreMessengerModal() (+43 more)
 
 ## Knowledge Gaps
-- **2 isolated node(s):** `RFC-3164`, `./database/sqlite.js`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 177 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **2 isolated node(s):** `./database/sqlite.js`, `RFC-3164`
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 212 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `normalizeEnvironment()` connect `parser/index.js` to `broadcastNewLog`, `incidentService.js`, `search-api/index.js`, `opensearchQueries.js`, `aiService.js`?**
+- **Why does `DrainParser` connect `DrainParser` to `anomaly-engine/index.js`, `full_evaluation.js`?**
   _High betweenness centrality (0.006) - this node is a cross-community bridge._
-- **What connects `RFC-3164`, `./database/sqlite.js` to the rest of the system?**
+- **What connects `./database/sqlite.js`, `RFC-3164` to the rest of the system?**
   _2 weakly-connected nodes found - possible missing edges._
-- **Should `authService.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.14736842105263157 - nodes in this community are weakly interconnected._
-- **Why does `runAnomalyDetection()` connect `anomaly-engine/index.js` to `api_security.test.js`, `parser/index.js`?**
-  _High betweenness centrality (0.004) - this node is a cross-community bridge._
+- **Should `ml_api.py` be split into smaller, more focused modules?**
+  _Cohesion score 0.0707070707070707 - nodes in this community are weakly interconnected._
+- **Why does `checkLogLineSingle()` connect `rule-based/detector.js` to `parser/index.js`, `DrainParser`, `full_evaluation.js`, `api_security.test.js`, `aiService.js`?**
+  _High betweenness centrality (0.006) - this node is a cross-community bridge._
+- **Should `parser/index.js` be split into smaller, more focused modules?**
+  _Cohesion score 0.07822410147991543 - nodes in this community are weakly interconnected._
+- **Why does `normalizeEnvironment()` connect `aiService.js` to `search-api/index.js`, `opensearchQueries.js`, `incidentService.js`?**
+  _High betweenness centrality (0.005) - this node is a cross-community bridge._
 - **Should `App.jsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.06736842105263158 - nodes in this community are weakly interconnected._
-- **Why does `luuLogDuPhong()` connect `sqlite.js` to `search-api/index.js`, `parser/index.js`?**
-  _High betweenness centrality (0.004) - this node is a cross-community bridge._
-- **Should `search-api/index.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.05 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06327006327006326 - nodes in this community are weakly interconnected._

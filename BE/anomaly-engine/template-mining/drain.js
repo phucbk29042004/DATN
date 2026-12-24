@@ -128,6 +128,7 @@ export class DrainParser {
       }
     }
 
+    // P3.4 Thuật toán Drain 3 tầng: tìm cụm giống nhất & cập nhật mẫu template
     // Nếu similarity đạt ngưỡng → update template
     if (bestCluster && bestSim >= this.simThreshold) {
       bestCluster.updateTemplate(tokens);

@@ -1699,3 +1699,90 @@ test('Rà soát lần 2 / đợt B-C: SLA theo giờ tạo, báo cáo ngày, gi�
   const sim = await reqJson(`${apiBaseUrl}/simulator/generate`, { method: 'POST', headers: { Authorization: `Bearer ${viewerToken}` }, body: JSON.stringify({ count: 5 }) });
   assert.equal(sim.status, 403);
 });
+
+test('Danh sách sự cố lọc theo máy chủ: khớp status_counts dù có hơn 200 sự cố NEW leo thang mới hơn; phân trang offset', async (t) => {
+  t.mock.method(opensearchClient, 'search', async () => { throw new Error('offline'); });
+  const tag = `lst_${Date.now()}`;
+  const env = 'development';
+  const insert = db.prepare(`
+    INSERT INTO su_co (id, trang_thai, muc_do_uu_tien, ngay_cap_nhat, nguoi_phu_trach, tom_tat_log, escalated)
+    VALUES (?, ?, 'P2', ?, ?, ?, ?)
+  `);
+  const snap = JSON.stringify({ service: 'svc-list', environment: env, level: 'ERROR', message: 'list test', anomaly_score: 0.8 });
+  const oldIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  for (let i = 0; i < 3; i++) insert.run(`${tag}_ack_${i}`, 'ACKNOWLEDGED', oldIso, null, snap, 0);
+  for (let i = 0; i < 5; i++) insert.run(`${tag}_res_${i}`, 'RESOLVED', oldIso, null, snap, 0);
+  insert.run(`${tag}_asg_0`, 'NEW', oldIso, 'viewer', snap, 0);
+  insert.run(`${tag}_asg_1`, 'RESOLVED', oldIso, 'viewer', snap, 0);
+  const newIso = new Date().toISOString();
+  for (let i = 0; i < 250; i++) insert.run(`${tag}_esc_${i}`, 'NEW', newIso, null, snap, 1);
+
+  const asAdmin = { headers: { Authorization: `Bearer ${adminToken}` } };
+  const q = (qs) => reqJson(`${apiBaseUrl}/anomalies?environment=${env}&${qs}`, asAdmin);
+
+  const ack = await q('status=ACKNOWLEDGED');
+  assert.equal(ack.status, 200);
+  assert.equal(ack.body.anomalies.length, ack.body.status_counts.ACKNOWLEDGED);
+  assert.equal(ack.body.total, ack.body.status_counts.ACKNOWLEDGED);
+  assert.ok(ack.body.anomalies.every(a => a.incident_status === 'ACKNOWLEDGED'));
+  assert.equal(ack.body.anomalies.filter(a => String(a.id).startsWith(tag)).length, 3);
+
+  const res = await q('status=RESOLVED');
+  assert.equal(res.body.total, res.body.status_counts.RESOLVED);
+  assert.ok(res.body.anomalies.every(a => a.incident_status === 'RESOLVED'));
+
+  const assigned = await q('assigned=any');
+  assert.equal(assigned.body.total, assigned.body.status_counts.assigned);
+  assert.ok(assigned.body.anomalies.some(a => a.id === `${tag}_asg_1`), 'Sự cố đã gán và đã đóng vẫn có trong danh sách đã gán');
+  assert.equal(Object.values(assigned.body.assignee_counts).reduce((s, n) => s + n, 0), assigned.body.total);
+
+  const mine = await reqJson(`${apiBaseUrl}/anomalies?environment=${env}&assigned=me`, { headers: { Authorization: `Bearer ${viewerToken}` } });
+  assert.equal(mine.body.total, mine.body.status_counts.assigned_to_me);
+  assert.ok(mine.body.anomalies.every(a => a.incident_status !== 'RESOLVED'));
+
+  const page1 = await q('status=NEW&size=50');
+  const page2 = await q('status=NEW&size=50&offset=50');
+  assert.equal(page1.body.anomalies.length, 50);
+  assert.equal(page1.body.has_more, true);
+  const ids1 = new Set(page1.body.anomalies.map(a => a.id));
+  assert.ok(page2.body.anomalies.every(a => !ids1.has(a.id)), 'Trang 2 không trùng trang 1');
+  assert.equal(page1.body.total, page1.body.status_counts.NEW);
+
+  const legacy = await q('');
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.body.has_more, undefined, 'Không có tham số lọc thì giữ cách trả cũ');
+});
+
+test('Log FATAL không có từ khóa vẫn được chấm điểm ≥ 0.75 để thành sự cố; ERROR và log đã có điểm cao giữ nguyên', async () => {
+  const { markFatalAsAnomaly } = await import('../anomaly-engine/rule-based/detector.js');
+  const fatal = markFatalAsAnomaly({ level: 'FATAL', message: 'ciod: Error creating node map from file' });
+  assert.equal(fatal.is_anomaly, true);
+  assert.ok(fatal.anomaly_score >= 0.75);
+  assert.equal(fatal.rule_triggered, 'LEVEL_FATAL');
+  assert.equal(markFatalAsAnomaly({ level: 'FATAL', message: 'x', anomaly_score: 0.97, rule_triggered: 'oom' }).anomaly_score, 0.97);
+  assert.equal(markFatalAsAnomaly({ level: 'FATAL', message: 'x', rule_triggered: 'oom' }).rule_triggered, 'oom');
+  const err = markFatalAsAnomaly({ level: 'ERROR', message: 'HTTP 500' });
+  assert.equal(err.is_anomaly, undefined, 'ERROR không tự thành bất thường');
+  assert.equal(checkLogLineSingle({ level: 'FATAL', message: 'ciod: Error creating node map' }).is_anomaly, false, 'Luật đánh giá benchmark không đổi');
+});
+
+test('Gom sự cố: log đến trễ không kéo last_seen lùi; log ngoài khoảng sự cố tạo sự cố riêng', async () => {
+  const { correlateAnomalyToIncident } = await import('../search-api/incidentService.js');
+  const tag = `late_${Date.now()}`;
+  const base = Date.parse('2026-12-23T11:20:00.000Z');
+  const mk = (n, offsetMin) => ({ id: `${tag}_${n}`, timestamp: new Date(base + offsetMin * 60000).toISOString(), service: `svc-${tag}`, environment: 'production', level: 'FATAL', message: 'Database connection failed at node 7', anomaly_score: 0.9 });
+  const row = id => db.prepare('SELECT first_seen, last_seen, occurrence_count FROM su_co WHERE id = ?').get(id);
+
+  const first = correlateAnomalyToIncident(mk('a', 0));
+  assert.equal(correlateAnomalyToIncident(mk('b', 20)).incidentId, first.incidentId);
+  const late = correlateAnomalyToIncident(mk('c', -5));
+  assert.equal(late.incidentId, first.incidentId, 'Log trễ 5 phút vẫn thuộc sự cố');
+  const r = row(first.incidentId);
+  assert.equal(r.last_seen, new Date(base + 20 * 60000).toISOString(), 'last_seen giữ mốc muộn nhất');
+  assert.equal(r.first_seen, new Date(base - 5 * 60000).toISOString(), 'first_seen lùi về log sớm nhất');
+  assert.equal(r.occurrence_count, 3);
+
+  const old = correlateAnomalyToIncident(mk('d', -120));
+  assert.notEqual(old.incidentId, first.incidentId, 'Log cũ hơn 2 giờ không gom vào sự cố mới hơn');
+  assert.equal(row(first.incidentId).last_seen, new Date(base + 20 * 60000).toISOString());
+});

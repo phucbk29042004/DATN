@@ -2,6 +2,60 @@
 
 ## Nhật Ký Cập Nhật (Chronological Log)
 
+### [23/12/2026 20:10] — Sửa Lỗi Gom Sự Cố Kéo last_seen Lùi Khi Log Đến Trễ
+- **Loại**: Khắc phục lỗi logic gom sự cố (BE) + sửa dữ liệu
+- **File**: `BE/search-api/incidentService.js`, `BE/tests/api_security.test.js`
+- **Mô tả**:
+  - `correlateAnomalyToIncident` chỉ gom log vào sự cố mở có khoảng `[first_seen - cửa sổ, last_seen + cửa sổ]` chứa giờ log; `last_seen` chỉ tiến, `first_seen` chỉ lùi.
+  - Tính lại khoảng thời gian 18 sự cố đã bị đảo ngược từ giờ log thật trong OpenSearch (sao lưu `pre_fix_inverted_window_2026-12-23T13-01-57-314Z.sqlite`).
+- **Kết quả**: BE 52/52 test, 0 sự cố đảo ngược.
+
+### [23/12/2026 20:05] — Bổ Sung Điểm & Sự Cố Cho Log FATAL Cũ (7 Ngày, Dữ Liệu)
+- **Loại**: Dọn/bổ sung dữ liệu (không đổi code)
+- **Mô tả**:
+  - Từ lúc chạy code mới (19:52), 17/17 log FATAL đều có sự cố; phần lệch chỉ ở log cũ.
+  - 27 log FATAL chưa có điểm trong 7 ngày: ghi `anomaly_score=0.8`, `is_anomaly`, `LEVEL_FATAL` vào OpenSearch; 15 đã có sự cố, tạo mới 12 sự cố NEW (log lệch quá 30 phút so với sự cố mở cùng nhóm thì tạo riêng).
+  - Thêm 1 log `payment-api` 18:18:32 bị sót. Lần gom này kéo `last_seen` của sự cố `85703d0e` lùi về quá khứ; đã khôi phục từ bản sao lưu.
+  - Sao lưu: `BE/data/backups/pre_backfill_fatal_2026-12-23T12-58-57-770Z.sqlite`.
+- **Kết quả**: 0 log FATAL thiếu điểm trong 7 ngày; 2.000 log FATAL gần nhất đều có sự cố (299 riêng, 1.319 theo ID gom, 382 theo khoảng thời gian gom).
+
+### [23/12/2026 19:55] — Đồng Bộ Danh Sách Sự Cố Với Tab Tìm Kiếm Log (FATAL & Giờ Lặp Gần Nhất)
+- **Loại**: Khắc phục lỗi logic phát hiện & hiển thị (BE + Web + Mobile)
+- **File**: `BE/anomaly-engine/rule-based/detector.js`, `BE/parser/index.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `Mobile/src/components/AnomalyCard.js`
+- **Mô tả**:
+  - Log FATAL không có từ khóa trước đây chỉ có điểm khi cả lô bị phát hiện (3.221 log FATAL không điểm). Thêm `markFatalAsAnomaly` (điểm 0.8, `LEVEL_FATAL`) gọi trong Parser; `checkLogLineSingle` giữ nguyên để chỉ số benchmark không đổi.
+  - Sự cố gom nhiều log hiện lần lặp gần nhất (`last_seen`) kèm "từ <giờ đầu>" trên Web và Mobile; Web cập nhật `last_seen` khi log lặp đến qua socket.
+- **Kết quả**: BE 51/51 test, FE build OK, Mobile esbuild OK. Log FATAL cũ không được chấm lại.
+
+### [23/12/2026 12:30] — Ngưỡng Realtime Danh Sách Sự Cố Web & Mobile Đổi Thành 0.75
+- **Loại**: Đồng bộ ngưỡng phát hiện (Web + Mobile)
+- **File**: `FE/src/App.jsx`, `FE/src/components/TabHelpModal.jsx`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`
+- **Mô tả**: Log realtime chỉ vào danh sách sự cố khi `is_anomaly` hoặc điểm ≥ 0.75 (khớp ngưỡng đánh giá và mức 1 tầng đã xác nhận). Admin cần đặt "Ngưỡng điểm bất thường" trong Cấu hình = 0.75.
+- **Kết quả**: FE build OK, Mobile esbuild OK.
+
+### [23/12/2026 12:10] — Thêm Biến ENABLE_LOG_GENERATOR Để Tắt Bộ Phát Log Mẫu
+- **Loại**: Cấu hình khởi động (BE)
+- **File**: `BE/index.js`, `BE/.env.example`
+- **Mô tả**: `ENABLE_LOG_GENERATOR=false` thì `npm start` / `start_all.bat` không chạy `log_generator.js`; mặc định vẫn bật. `BE/index.js` nạp `dotenv/config` để đọc biến từ `BE/.env` (trước đây `ENABLE_ML_API` trong `.env` cũng không có tác dụng).
+- **Kết quả**: `node --check` OK.
+
+### [23/12/2026 11:50] — Dọn 1.799 Sự Cố NEW Leo Thang Tồn Đọng (Dữ Liệu SQLite)
+- **Loại**: Dọn dữ liệu (không đổi code)
+- **Mô tả**:
+  - Sao lưu trước tại `BE/data/backups/pre_cleanup_escalated_2026-12-23T11-47-55-192Z.sqlite`.
+  - Đóng RESOLVED (người đóng `system-cleanup`, có ghi chú RESOLUTION và nhật ký `BULK_RESOLVE_ESCALATED`).
+  - Giữ lại sự cố đã gán, có ghi chú của người hoặc tạo trong 24h (47 sự cố).
+- **Kết quả**: NEW 1.874 → 75, RESOLVED 1.745 → 3.544, ACK giữ 6.
+
+### [23/12/2026 10:00] — Danh Sách Sự Cố Khớp Số Đếm Theo Bộ Lọc (BE + Web + Mobile)
+- **Loại**: Khắc phục lỗi logic hiển thị
+- **File**: `BE/search-api/{incidentService,index}.js`, `BE/tests/api_security.test.js`, `FE/src/App.jsx`, `Mobile/src/screens/anomalies/AnomaliesScreen.js`
+- **Mô tả**:
+  - Nguyên nhân: số đếm lấy từ toàn bảng `su_co`, còn danh sách chỉ có 200 sự cố theo dõi mới nhất (đầy sự cố NEW leo thang), nên ACK, RESOLVED và đã gán không tải về được.
+  - Thêm `listIncidentRecords`. `GET /anomalies` nhận `status`, `assigned` (any|me), `offset`; trả `total`, `has_more`, `assignee_counts`.
+  - Web và Mobile lọc trên máy chủ, cuộn tải thêm, tải lại sau khi tiếp nhận, nghiệm thu hoặc gán.
+- **Kết quả**: BE 50/50 test, FE build OK, Mobile esbuild OK. Chưa thử trên thiết bị.
+
 ### [20/12/2026 23:59] — Rà Soát Lần 2: Sửa 25 Lỗi Logic Mới (BE + Web + Mobile)
 - **Loại**: Khắc phục lỗi logic (mất dữ liệu, phân quyền, cảnh báo, hiển thị)
 - **Chi tiết**: `rasoat.md` mục 5 (R1–R25)
@@ -186,58 +240,3 @@
   2. `fallbackLogStats` xếp mốc thời gian tăng dần và giữ 30 mốc mới nhất khi OpenSearch ngắt.
   3. `nghiepvu.md` ghi đúng: cảnh báo bất thường gửi qua Discord/Gmail, push FCM chỉ cho tin nhắn SRE và phân công sự cố.
 - **Kết quả**: `BE npm test` đạt **29/29 pass**. ML API chạy với output ghi ra file, `/health` và `/predict` trả kết quả đúng.
-
-### [18/12/2026 00:20] — Sửa Các Chức Năng Chưa Chạy Được & Bắt Buộc Đăng Nhập Với API Đọc
-- **Loại**: Khắc phục lỗi & bảo mật (Backend, Web, Mobile)
-- **File**: `BE/datasets/stream_real_hdfs.js`, `BE/anomaly-engine/`, `BE/parser/index.js`, `BE/queue/config.js`, `BE/search-api/`, `BE/tests/api_security.test.js`, `FE/src/` (`App.jsx`, `config.js`, `AiAssistant.jsx`, `PipelineHealthWidget.jsx`), `Mobile/src/` (`client.js`, `AuthContext.js`, `DashboardScreen.js`, `QuickActionScreen.js`), `README.md`, `kientruchethong.md`
-- **Mô tả**:
-  1. `npm run stream:real` đọc đúng định dạng HDFS, dùng `environment: development`, phát xen kẽ HDFS/BGL và báo lỗi khi Collector từ chối.
-  2. Tầng Z-Score realtime so số ERROR/FATAL của phút hiện tại với tối đa 30 phút trước (cần ít nhất 5 phút lịch sử).
-  3. API đọc, AI, giả lập log và Socket.IO bắt buộc JWT; Web/Mobile tự quay về màn hình đăng nhập khi token hết hạn.
-  4. Lưu bật/tắt báo cáo ngày, bật/tắt dọn log, số ngày lưu vào SQLite; báo cáo 24h trả kết quả thật của từng kênh.
-  5. Bỏ số liệu dựng sẵn khi OpenSearch ngắt, đánh dấu `data_source: fallback` và hiện thông báo trên Web/Mobile.
-- **Kết quả**: `BE npm test` đạt **28/28 pass**, `vite build` thành công. Chạy thật với Redis/OpenSearch/SQLite tạm: log HDFS và BGL vào OpenSearch, đủ 3 tầng `rule`/`z-score`/`ml` gắn cờ, Web mở được mọi tab. Mobile mới kiểm tra cú pháp, chưa thử trên điện thoại.
-
-### [17/12/2026 23:46] — Bổ Sung Hướng Dẫn Graphify Vào `CLAUDE.md`
-- **Loại**: Cập nhật tài liệu hướng dẫn AI Agent
-- **File**: `CLAUDE.md`, `tiendo.md`
-- **Mô tả**: Thêm cách truy vấn graphify (từ khóa tiếng Anh/tên hàm, `explain`, `path`, xử lý `TRUNCATED`), lưu ý đồ thị không chứa `.md` và đường dẫn tới skill `/graphify`.
-- **Kết quả**: Đã chạy thử các lệnh ví dụ trên đồ thị hiện tại.
-
-### [17/12/2026 23:43] — Tạo `CLAUDE.md` Cho Claude Code
-- **Loại**: Bổ sung tài liệu hướng dẫn AI Agent
-- **File**: `CLAUDE.md`, `tiendo.md`
-- **Mô tả**: Tự nạp `rule.md` và `graphify.md`; thêm giới thiệu dự án, cấu trúc, luồng dữ liệu, lệnh thường dùng, điểm dễ làm hỏng và danh mục tài liệu.
-- **Kết quả**: Đã đối chiếu cổng và lệnh với code thực tế.
-
-### [17/12/2026 23:36] — Sửa Lỗi Mất Log Khi Parser Worker Bị Sập Giữa Lô
-- **Loại**: Khắc phục lỗi mất dữ liệu (Backend)
-- **File**: `BE/parser/index.js`, `BE/parser/batchBuffer.js`, `BE/storage/opensearch.js`, `BE/tests/api_security.test.js`, `kientruchethong.md`, `tiendo.md`
-- **Mô tả**:
-  1. Job BullMQ chỉ hoàn thành sau khi lô đã lưu vào OpenSearch/SQLite; lưu lỗi thì job thất bại để BullMQ thử lại (tối đa 3 lần). Tăng `concurrency` `5` → `20` để lô vẫn đủ 10 log.
-  2. `bulkIndexLogs()` trả thêm `unsaved` (log chưa nằm trong cả OpenSearch lẫn SQLite).
-- **Kết quả**: `BE npm test` đạt **21/21 pass**. Tắt ngang parser với 25 log (Redis thật, OpenSearch giả lập): code cũ mất `25/25`, code mới giữ đủ `25/25`, không ghi trùng, phục hồi sau khoảng `64 giây`.
-
-### [12/12/2026 09:47] — Tạo `BE/requirements.txt` Cho ML API & Huấn Luyện Mô Hình
-- **Loại**: Bổ sung danh sách thư viện Python chuẩn theo hồ sơ nộp ĐATN
-- **File**: `BE/requirements.txt`, `README.md`, `tiendo.md`
-- **Mô tả**: Tạo `BE/requirements.txt` liệt kê 6 thư viện dùng trực tiếp trong `ml_api.py` và `train_and_evaluate.py` (`fastapi`, `uvicorn`, `pydantic`, `scikit-learn`, `joblib`, `numpy`) kèm ghi chú phiên bản kiểm chứng trên Python 3.14; bổ sung lệnh `pip install -r requirements.txt` vào `README.md`.
-- **Kết quả**: Xác minh import đủ 6 gói thành công trên môi trường Python hiện tại.
-
-### [12/12/2026 09:20] — Đồng Bộ Hóa Toàn Bộ Tài Liệu `.md` Theo Hệ Thống Thực Tế
-- **Loại**: Cập nhật tài liệu dự án (`README.md`, `nghiepvu.md`, `PROJECT_CONTEXT.md`, `Mobile/README.md`, `kientruchethong.md`)
-- **File**: `README.md`, `nghiepvu.md`, `PROJECT_CONTEXT.md`, `Mobile/README.md`, `kientruchethong.md`, `tiendo.md`
-- **Mô tả**:
-  1. `README.md` & `Mobile/README.md`: Cập nhật SQLite `11 bảng`, hướng dẫn chạy Mobile Expo, các benchmark mới, quyền Viewer ACK, gom 30p, SLA 15p, đa môi trường, Backup SQLite, Notification Center, Push FCM, Export `.xlsx`, ẩn mật khẩu mẫu lộ thiên.
-  2. `nghiepvu.md` & `PROJECT_CONTEXT.md`: Đổi `CSV` → `.xlsx`, `Telegram Bot` → Discord/Gmail/FCM, `Z > 3` → `Z > 2.5`, cập nhật model Groq/Gemini + che secret `***REDACTED***`, xóa email cá nhân, đồng bộ roadmap `16 tuần` và số liệu thực nghiệm.
-  3. `kientruchethong.md`: Chỉnh tên model Gemini dự phòng khớp `aiService.js` (`gemini-2.5-flash` / `gemini-3.6-flash`); giữ nguyên `desgin.md` theo yêu cầu.
-- **Kết quả**: Không còn nội dung lỗi thời hay lộ thông tin nhạy cảm trong hệ thống tài liệu `.md`.
-
-### [10/12/2026 01:25] — Rà Soát `v7.docx` & Viết Lại Tự Nhiên `BaoCaoGiaiTrinh_DATN_HoanChinh.docx`
-- **Loại**: Rà soát `DATN_BanHoanChinh_v7.docx` & Viết lại bảng giải trình GVHD (`BaoCaoGiaiTrinh_DATN_HoanChinh.docx`)
-- **File**: `DATN_BanHoanChinh_v7.docx`, `BaoCaoGiaiTrinh_DATN_HoanChinh.docx`, `tiendo.md`
-- **Mô tả**:
-  1. Xác nhận `DATN_BanHoanChinh_v7.docx` đã dọn sạch dòng trống `bang` (`BAD_STYLES = []`, `0` lỗi XML, `3` OMML, `35` hình, `17` bảng).
-  2. Sửa lỗi tiêu đề mẫu gốc (`CHỈNH SỬA ĐỒ ÁN`), bỏ gạch đầu dòng lẻ ở Mục II, và viết lại 12 dòng giải trình bằng văn phong sinh viên tự nhiên (`0` dấu `—`, `0` tên hàm JS), khớp số trang `v7.docx`.
-- **Kết quả**: `BaoCaoGiaiTrinh_DATN_HoanChinh.docx` đạt `XML_ERRORS = 0`, 13 dòng bảng.
-

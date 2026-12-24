@@ -135,6 +135,7 @@ export function getIncidentState(id) {
  * @param {string} [noteText] 
  * @param {Object} [meta] - { priority, root_cause, action_taken }
  */
+// P5.1 Chuyển trạng thái vòng đời sự cố (NEW -> ACK -> RESOLVED)
 export function updateIncidentStatus(id, status, user = {}, noteText = '', meta = {}) {
   if (!id) throw new Error('Thiếu mã sự cố');
   const validStatuses = ['NEW', 'ACKNOWLEDGED', 'RESOLVED'];
@@ -286,6 +287,7 @@ export function addIncidentNote(id, user = {}, noteText = '', noteType = 'NOTE',
  * @param {string|null} assigneeUsername
  * @param {Object} [actor]
  */
+// P5.2 Phân công người phụ trách sự cố (Assignee)
 export function assignIncident(id, assigneeUsername, actor = {}, snapshot = null) {
   if (!id) throw new Error('Thiếu mã sự cố');
   const cleanAssignee = assigneeUsername ? String(assigneeUsername).trim() : '';
@@ -389,6 +391,61 @@ export function getIncidentStatusCounts({ environment, username } = {}) {
 }
 
 /**
+ * Danh sách sự cố theo bộ lọc, cùng điều kiện với getIncidentStatusCounts để danh sách luôn khớp số đếm.
+ * status: NEW | ACKNOWLEDGED | RESOLVED (ALL/bỏ trống = mọi trạng thái)
+ * assigned: 'any' = có người phụ trách; 'me' = giao cho username và chưa RESOLVED
+ */
+export function listIncidentRecords({ status, assigned, username, environment, limit = 50, offset = 0 } = {}) {
+  const where = [];
+  const params = [];
+  const envFilter = environment && String(environment).trim().toUpperCase() !== 'ALL'
+    ? normalizeEnvironment(environment, null)
+    : null;
+  if (envFilter) {
+    where.push(`COALESCE(CASE WHEN json_valid(tom_tat_log) THEN json_extract(tom_tat_log, '$.environment') END, 'production') = ?`);
+    params.push(envFilter);
+  }
+  const statusKey = String(status || '').trim().toUpperCase();
+  if (['NEW', 'ACKNOWLEDGED', 'RESOLVED'].includes(statusKey)) {
+    where.push('trang_thai = ?');
+    params.push(statusKey);
+  }
+  const assignedKey = String(assigned || '').trim().toLowerCase();
+  if (assignedKey === 'any') {
+    where.push(`nguoi_phu_trach IS NOT NULL AND TRIM(nguoi_phu_trach) != ''`);
+  } else if (assignedKey === 'me') {
+    where.push(`LOWER(nguoi_phu_trach) = LOWER(?) AND trang_thai != 'RESOLVED'`);
+    params.push(String(username || '').trim() || '\u0000');
+  }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+  const safeLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
+  const safeOffset = Math.max(0, parseInt(offset, 10) || 0);
+
+  const total = db.prepare(`SELECT COUNT(*) AS c FROM su_co ${whereSql}`).get(...params)?.c || 0;
+  const rows = db.prepare(`
+    SELECT id, tom_tat_log, ngay_cap_nhat FROM su_co
+    ${whereSql}
+    ORDER BY ngay_cap_nhat DESC, id DESC
+    LIMIT ? OFFSET ?
+  `).all(...params, safeLimit, safeOffset);
+
+  let assigneeCounts = null;
+  if (assignedKey === 'any') {
+    assigneeCounts = {};
+    for (const r of db.prepare(`SELECT nguoi_phu_trach AS u, COUNT(*) AS c FROM su_co ${whereSql} GROUP BY nguoi_phu_trach`).all(...params)) {
+      assigneeCounts[r.u] = r.c;
+    }
+  }
+
+  return {
+    records: rows.map(row => ({ id: row.id, snapshot: parseSnapshot(row.tom_tat_log), updatedAt: row.ngay_cap_nhat })),
+    total,
+    has_more: safeOffset + rows.length < total,
+    assignee_counts: assigneeCounts
+  };
+}
+
+/**
  * Điền bù snapshot log cho các bản ghi su_co cũ chưa có tom_tat_log
  */
 export function backfillIncidentSnapshot(id, item) {
@@ -407,6 +464,7 @@ export function backfillIncidentSnapshot(id, item) {
  * Gom nhiều bản ghi log bất thường cùng (environment, service, drain_template) trong cửa sổ thời gian
  * vào cùng 1 sự cố duy nhất trong bảng su_co.
  */
+// P5.3 Gom cụm nhiều log trùng mẫu thành 1 sự cố (cửa sổ 30 phút, xN)
 export function correlateAnomalyToIncident(logEntry = {}, { windowMinutes = 30 } = {}) {
   const logId = String(logEntry?.id || logEntry?.hash_id || logEntry?._id || '').trim();
   if (!logId) return null;
@@ -417,31 +475,39 @@ export function correlateAnomalyToIncident(logEntry = {}, { windowMinutes = 30 }
   const seenMs = Number.isNaN(Date.parse(seenIso)) ? Date.now() : Date.parse(seenIso);
   const windowMs = Math.max(1, parseInt(windowMinutes, 10) || 30) * 60 * 1000;
 
-  const existingByGroup = db.prepare(`
+  // Log đến trễ (phát lại từ dự phòng, lô chậm) chỉ gom vào sự cố có khoảng [first_seen - cửa sổ, last_seen + cửa sổ] chứa nó
+  const openInGroup = db.prepare(`
     SELECT * FROM su_co
     WHERE group_key = ? AND trang_thai IN ('NEW', 'ACKNOWLEDGED')
     ORDER BY COALESCE(last_seen, ngay_cap_nhat) DESC
-    LIMIT 1
-  `).get(groupKey);
+  `).all(groupKey);
+  const existingByGroup = openInGroup.find(row => {
+    const lastMs = Date.parse(row.last_seen || row.ngay_cap_nhat || '') || 0;
+    const firstMs = Date.parse(row.first_seen || '') || lastMs;
+    return seenMs <= lastMs + windowMs && seenMs >= firstMs - windowMs;
+  });
 
   if (existingByGroup) {
-    const refMs = Date.parse(existingByGroup.last_seen || existingByGroup.ngay_cap_nhat || '') || 0;
-    if (seenMs - refMs <= windowMs) {
-      const related = parseRelatedIds(existingByGroup.related_log_ids);
-      if (existingByGroup.id === logId || related.includes(logId)) {
-        return { incidentId: existingByGroup.id, grouped: true, state: getIncidentState(existingByGroup.id) };
-      }
-      const updatedRelated = [...related, logId].slice(-50);
-      db.prepare(`
-        UPDATE su_co
-        SET occurrence_count = COALESCE(occurrence_count, 1) + 1,
-            related_log_ids = ?,
-            last_seen = ?,
-            ngay_cap_nhat = ?
-        WHERE id = ?
-      `).run(JSON.stringify(updatedRelated), seenIso, nowIso, existingByGroup.id);
+    const related = parseRelatedIds(existingByGroup.related_log_ids);
+    if (existingByGroup.id === logId || related.includes(logId)) {
       return { incidentId: existingByGroup.id, grouped: true, state: getIncidentState(existingByGroup.id) };
     }
+    const updatedRelated = [...related, logId].slice(-50);
+    const lastMs = Date.parse(existingByGroup.last_seen || '');
+    const firstMs = Date.parse(existingByGroup.first_seen || '');
+    // last_seen chỉ tiến lên, first_seen chỉ lùi về: log trễ không làm khoảng thời gian sự cố bị đảo ngược
+    const nextLast = Number.isFinite(lastMs) && lastMs > seenMs ? existingByGroup.last_seen : seenIso;
+    const nextFirst = Number.isFinite(firstMs) && firstMs <= seenMs ? existingByGroup.first_seen : seenIso;
+    db.prepare(`
+      UPDATE su_co
+      SET occurrence_count = COALESCE(occurrence_count, 1) + 1,
+          related_log_ids = ?,
+          first_seen = ?,
+          last_seen = ?,
+          ngay_cap_nhat = ?
+      WHERE id = ?
+    `).run(JSON.stringify(updatedRelated), nextFirst, nextLast, nowIso, existingByGroup.id);
+    return { incidentId: existingByGroup.id, grouped: true, state: getIncidentState(existingByGroup.id) };
   }
 
   const existingById = getIncidentStmt.get(logId);
@@ -477,6 +543,7 @@ export function correlateAnomalyToIncident(logEntry = {}, { windowMinutes = 30 }
 /**
  * Kiểm tra và tự động leo thang SLA lên P1 cho các sự cố NEW chưa được tiếp nhận quá hạn.
  */
+// P5.4 Tự động leo thang SLA lên P1 nếu NEW quá 15 phút
 export async function checkAndEscalateOverdueIncidents({ escalateMinutes = 15, nowMs = Date.now(), onEscalate = null } = {}) {
   const thresholdMin = Math.max(1, parseInt(escalateMinutes, 10) || 15);
   const cutoffMs = thresholdMin * 60 * 1000;

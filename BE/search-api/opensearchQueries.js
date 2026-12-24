@@ -465,6 +465,7 @@ function fallbackAnomalyAnalytics({ from, to, service, level }) {
 /**
  * Truy vấn log với bộ lọc đầy đủ: full-text, level, service, time range, pagination
  */
+// P8.1 Tìm kiếm toàn văn & lọc log đa môi trường (OpenSearch >10.000 hits)
 export async function searchLogs({ query, level, service, environment, from, to, page, size }) {
   const from_offset = (page - 1) * size;
   const envFilter = resolveEnvFilter(environment);
@@ -931,6 +932,7 @@ export async function getDrainTemplates({ size = 100 } = {}) {
 /**
  * Truy vấn dữ liệu phân tích bất thường đa chiều (Anomaly Analytics Dashboard)
  */
+// P8.2 Thống kê biểu đồ 24h, Heatmap & Top mẫu lỗi
 export async function getAnomalyAnalytics({ from, to, service, level }) {
   const filters = [
     { range: { timestamp: { gte: from, lte: to } } }

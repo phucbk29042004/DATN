@@ -25,7 +25,7 @@ import { alertConfig, dispatchAlerts, sendDiscordAlert, sendEmailAlert, setMaint
 import db, { ghiNhatKyHeThong, luuTinNhanNoiBo, layDanhSachTinNhanNoiBo, luuLogDuPhong, upsertPushToken, removePushToken, createDatabaseBackup, listDatabaseBackups, resolveBackupFilePath, restoreDatabaseFromBackup } from '../database/sqlite.js';
 import { loginUser, changePassword, listUsers, getUserProfileById, listChatDirectory, createUser, updateUser, updateUserAvatar, deleteUser, authenticateToken, requireAdmin, resolveTokenUser, JWT_SECRET } from './authService.js';
 import { getPipelineHealth, recordPipelineLog } from './pipelineMetrics.js';
-import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, correlateAnomalyToIncident, enrichAnomaliesWithIncidentState, getIncidentStatusCounts } from './incidentService.js';
+import { getIncidentState, getTrackedIncidentRecords, backfillIncidentSnapshot, updateIncidentStatus, addIncidentNote, assignIncident, correlateAnomalyToIncident, enrichAnomaliesWithIncidentState, getIncidentStatusCounts, listIncidentRecords } from './incidentService.js';
 import {
   createAndEmitNotifications,
   getUsernamesByRole,
@@ -601,9 +601,43 @@ app.get('/api/v1/stats/kpi', authenticateToken, async (req, res) => {
   }
 });
 
+// Điền dữ liệu log cho các bản ghi su_co: lấy từ OpenSearch, không có thì dùng snapshot đã lưu
+async function hydrateIncidentRecords(records) {
+  if (!records.length) return [];
+  const fetched = await getAnomaliesByIds(records.map(r => r.id));
+  return records.map(rec => {
+    const recId = String(rec.id);
+    const hit = fetched.find(item => String(item.id || '') === recId || String(item.hash_id || '') === recId);
+    if (hit) {
+      if (!rec.snapshot) backfillIncidentSnapshot(recId, hit);
+      return hit;
+    }
+    return {
+      id: rec.id,
+      timestamp: rec.snapshot?.timestamp || rec.updatedAt || new Date().toISOString(),
+      service: rec.snapshot?.service || 'system-incident',
+      level: rec.snapshot?.level || 'ERROR',
+      message: rec.snapshot?.message || `Sự cố #${recId}`,
+      anomaly_score: rec.snapshot?.anomaly_score ?? 0.65,
+      detection_method: rec.snapshot?.detection_method || null,
+      environment: rec.snapshot?.environment
+    };
+  });
+}
+
+function safeStatusCounts(environment, username) {
+  try {
+    return getIncidentStatusCounts({ environment, username });
+  } catch (err) {
+    console.warn('[Anomalies API] Lỗi đếm sự cố theo trạng thái:', err.message);
+    return null;
+  }
+}
+
 // ── GET /api/v1/anomalies ─────────────────────────────────────────────────────
 /**
  * Query params: from, to, threshold (mặc định 0.5), size (mặc định 50), environment
+ * Lọc theo máy chủ (khớp status_counts): status (ALL|NEW|ACKNOWLEDGED|RESOLVED), assigned (any|me), offset
  */
 app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
   try {
@@ -612,8 +646,32 @@ app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
       to = new Date().toISOString(),
       threshold = 0.5,
       size = 50,
-      environment
+      environment,
+      status,
+      assigned,
+      offset
     } = req.query;
+
+    if (status !== undefined || assigned !== undefined || offset !== undefined) {
+      const page = listIncidentRecords({
+        status,
+        assigned,
+        username: req.user?.username,
+        environment,
+        limit: size,
+        offset
+      });
+      const hydrated = await hydrateIncidentRecords(page.records);
+      const enriched = enrichAnomaliesWithIncidentState(hydrated);
+      return res.status(200).json({
+        total: page.total,
+        has_more: page.has_more,
+        offset: Math.max(0, parseInt(offset, 10) || 0),
+        anomalies: enriched,
+        status_counts: safeStatusCounts(environment, req.user?.username),
+        assignee_counts: page.assignee_counts
+      });
+    }
 
     const result = await getRecentAnomalies({
       from,
@@ -628,31 +686,7 @@ app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
     const seenIds = new Set(baseAnomalies.map(a => String(a.id || a.hash_id || a._id || '')).filter(Boolean));
     const trackedRecords = getTrackedIncidentRecords();
     const missingRecords = trackedRecords.filter(r => r.id && !seenIds.has(String(r.id)));
-
-    let extraAnomalies = [];
-    if (missingRecords.length > 0) {
-      const fetchedExtras = await getAnomaliesByIds(missingRecords.map(r => r.id));
-      for (const rec of missingRecords) {
-        const recId = String(rec.id);
-        const hit = fetchedExtras.find(
-          item => String(item.id || '') === recId || String(item.hash_id || '') === recId
-        );
-        if (hit) {
-          if (!rec.snapshot) backfillIncidentSnapshot(recId, hit);
-          extraAnomalies.push(hit);
-        } else {
-          extraAnomalies.push({
-            id: rec.id,
-            timestamp: rec.snapshot?.timestamp || rec.updatedAt || new Date().toISOString(),
-            service: rec.snapshot?.service || 'system-incident',
-            level: rec.snapshot?.level || 'ERROR',
-            message: rec.snapshot?.message || `Sự cố #${recId}`,
-            anomaly_score: rec.snapshot?.anomaly_score ?? 0.65,
-            detection_method: rec.snapshot?.detection_method || null
-          });
-        }
-      }
-    }
+    const extraAnomalies = await hydrateIncidentRecords(missingRecords);
 
     // Bổ sung thông tin vòng đời sự cố (NEW / ACKNOWLEDGED / RESOLVED, notes, correlation, SLA)
     const rawEnvFilter = environment && String(environment).trim().toUpperCase() !== 'ALL'
@@ -675,17 +709,10 @@ app.get('/api/v1/anomalies', authenticateToken, async (req, res) => {
       return 0;
     });
 
-    let statusCounts = null;
-    try {
-      statusCounts = getIncidentStatusCounts({ environment, username: req.user?.username });
-    } catch (err) {
-      console.warn('[Anomalies API] Lỗi đếm sự cố theo trạng thái:', err.message);
-    }
-
     return res.status(200).json({
       total: Math.max(result.total || 0, enriched.length),
       anomalies: enriched,
-      status_counts: statusCounts
+      status_counts: safeStatusCounts(environment, req.user?.username)
     });
   } catch (error) {
     console.error('[Anomalies API Error]:', error.message);

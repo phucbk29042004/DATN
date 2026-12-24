@@ -158,6 +158,7 @@ export function detectMovingAverage(series, windowSize = 5, multiplier = 2.0) {
  * @param {number} options.maWindow          - Kích thước cửa sổ Moving Average
  * @param {number} options.maMultiplier      - Bội số ngưỡng Moving Average
  */
+// P4.6 Tầng 2: Phát hiện đột biến tần suất bằng Z-Score (cửa sổ 60s, ngưỡng 2,5)
 export function detectStatistical(logs, {
   bucketMs = 60_000,
   filterLevel = 'ERROR',

@@ -350,6 +350,7 @@ async function sendEmailDigest(data) {
 /**
  * Thực hiện gửi báo cáo Daily Digest tổng hợp (gọi cả Discord lẫn Email)
  */
+// P10.1 Cron gửi báo cáo tổng hợp ca trực 24h (Daily Digest)
 export async function sendDailyDigestReport() {
   const startTime = Date.now();
   console.log('[Cron Digest] Bắt đầu tổng hợp và phát hành báo cáo Daily Digest 24h...');
@@ -378,6 +379,7 @@ export async function sendDailyDigestReport() {
  * Xóa các log cũ hơn N ngày trong OpenSearch (Log Retention Cleanup)
  * @param {number} days 
  */
+// P10.2 Cron tự động dọn dẹp log quá hạn (Retention Cleanup)
 export async function runLogRetentionCleanup(days = cronConfig.retentionDays) {
   const startTime = Date.now();
   const retentionDays = clampRetentionDays(days, 30);

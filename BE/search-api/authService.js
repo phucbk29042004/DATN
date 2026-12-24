@@ -23,6 +23,7 @@ const TOKEN_EXPIRES_IN = '24h';
  * @param {string} [ipAddress]
  * @returns {Promise<Object>} { token, user }
  */
+// P1.1 Đăng nhập & cấp JWT
 export async function loginUser(username, password, ipAddress = '') {
   if (!username || !password) {
     throw new Error('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu');
@@ -74,6 +75,7 @@ function signUserToken(payload, tokenVersion) {
  * @param {string} currentPassword 
  * @param {string} newPassword 
  */
+// P1.2 Đổi mật khẩu người dùng
 export async function changePassword(userId, currentPassword, newPassword) {
   if (!userId || !currentPassword || !newPassword) {
     throw new Error('Vui lòng điền đầy đủ mật khẩu hiện tại và mật khẩu mới');
@@ -179,6 +181,7 @@ export function listChatDirectory() {
 /**
  * Admin tạo tài khoản mới (admin hoặc viewer)
  */
+// P1.3 Tạo mới & phân quyền tài khoản
 export function createUser({ username, password, displayName, role = 'viewer', avatarUrl = null }, actorUsername = 'admin') {
   const cleanUsername = (username || '').toString().trim();
   if (!/^[a-zA-Z0-9._-]{3,32}$/.test(cleanUsername)) {
@@ -360,6 +363,7 @@ export function resolveTokenUser(decoded) {
 /**
  * Middleware xác thực JWT Token từ Header Authorization: Bearer <token>
  */
+// P1.4 Middleware xác thực JWT
 export function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -381,6 +385,7 @@ export function authenticateToken(req, res, next) {
 /**
  * Middleware yêu cầu quyền Admin
  */
+// P1.5 Middleware kiểm tra quyền Admin (RBAC)
 export function requireAdmin(req, res, next) {
   authenticateToken(req, res, () => {
     if (req.user && req.user.role === 'admin') {

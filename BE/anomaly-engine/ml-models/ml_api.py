@@ -135,6 +135,7 @@ def health():
     }
 
 
+# // P4.5 Tầng 3: API FastAPI dự đoán ML (Isolation Forest & Logistic Regression)
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest):
     """

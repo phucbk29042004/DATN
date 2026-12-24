@@ -411,6 +411,7 @@ export function ghiLichSuCron(tenTacVu, trangThai, thoiLuongMs = 0, ketQua = '')
 /**
  * Lưu tin nhắn nội bộ SRE (Kênh chung ALL hoặc chat 1-1 giữa Admin / Viewer)
  */
+// P9.1 Lưu tin nhắn nội bộ SRE Messenger (Kênh Chung & Chat 1-1)
 export function luuTinNhanNoiBo({ id, nguoiGui, vaiTro, tenHienThi, noiDung, dinhKemLog, nguoiNhan = 'ALL' }) {
   try {
     const msgId = id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -611,6 +612,7 @@ export function resolveBackupFilePath(filename) {
 /**
  * Tạo bản sao lưu SQLite an toàn (WAL-safe) qua better-sqlite3 db.backup()
  */
+// P8.3 Sao lưu nóng CSDL SQLite (WAL-safe db.backup)
 export async function createDatabaseBackup(prefix = 'sre_backup', actor = 'system') {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const cleanPrefix = String(prefix || 'sre_backup').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -651,6 +653,7 @@ export function listDatabaseBackups() {
 /**
  * Phục hồi dữ liệu nghiệp vụ từ file backup SQLite (tạo trước 1 bản pre_restore để an toàn)
  */
+// P8.4 Phục hồi CSDL SQLite từ bản sao lưu
 export async function restoreDatabaseFromBackup(filename, actor = 'admin') {
   const { safeName, fullPath } = resolveBackupFilePath(filename);
   if (!fs.existsSync(fullPath)) {

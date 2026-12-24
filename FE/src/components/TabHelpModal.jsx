@@ -58,7 +58,7 @@ const TAB_INFO = {
     sectionsVi: [
       {
         heading: 'Phát Hiện Sự Kiện Bất Thường',
-        content: 'Kết hợp Tập luật, Thống kê Z-Score và mô hình học máy Isolation Forest (ngưỡng điểm bất thường >= 0.5) để nhận diện sự cố chuẩn xác. Dữ liệu đồng bộ tức thì với bộ đếm KPI và Trợ lý AI.'
+        content: 'Kết hợp Tập luật, Thống kê Z-Score và mô hình học máy Isolation Forest (ngưỡng điểm bất thường >= 0.75) để nhận diện sự cố chuẩn xác. Dữ liệu đồng bộ tức thì với bộ đếm KPI và Trợ lý AI.'
       },
       {
         heading: 'Vòng Đời Xử Lý Sự Cố',
@@ -76,7 +76,7 @@ const TAB_INFO = {
     sectionsEn: [
       {
         heading: 'Anomaly Event Detection',
-        content: 'Combines Rule-Based checks, Z-Score statistics, and Isolation Forest (anomaly score >= 0.5) to accurately catch anomalies, synced live with KPI counters and AI Assistant.'
+        content: 'Combines Rule-Based checks, Z-Score statistics, and Isolation Forest (anomaly score >= 0.75) to accurately catch anomalies, synced live with KPI counters and AI Assistant.'
       },
       {
         heading: 'Incident Lifecycle Management',
